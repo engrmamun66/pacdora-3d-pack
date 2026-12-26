@@ -38,3 +38,17 @@ python3 test_core.py        # or: python3 -m pytest
 ```
 
 Only use it on images you own or have the right to use.
+
+## Shortcuts
+
+| Key | Action |
+| --- | --- |
+| Ctrl/Cmd+O | Open image |
+| Ctrl/Cmd+S | Save SVG |
+| Ctrl/Cmd+0 | Fit |
+| Ctrl/Cmd+1 | 100% |
+| Ctrl/Cmd +/− | Zoom in/out |
+| Ctrl/Cmd+Z | Undo last erase box or picked colour |
+| V | Switch Result / Original |
+
+The status bar shows the pixel position and colour under the pointer. **Reset** puts all sliders back to defaults.

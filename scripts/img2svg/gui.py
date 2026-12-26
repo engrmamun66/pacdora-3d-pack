@@ -19,7 +19,7 @@ class App:
         self.root = root
         root.title("Image to SVG")
         root.geometry("1180x760")
-        root.minsize(900, 560)
+        root.minsize(900, 620)
 
         self.rgb: np.ndarray | None = None
         self.bg: core.RGB = (255, 255, 255)
@@ -53,6 +53,7 @@ class App:
         v.tool = tk.StringVar(value="pan")
         v.view = tk.StringVar(value="result")
 
+        self.slider_sync: list = []
         self.build_ui()
         self.status.set("Open an image to start.")
 
@@ -68,6 +69,7 @@ class App:
         top.pack(fill="x")
         ttk.Button(top, text="Open image…", command=self.open_image).pack(side="left", expand=True, fill="x")
         ttk.Button(top, text="Save SVG…", command=self.save_svg).pack(side="left", expand=True, fill="x", padx=(6, 0))
+        ttk.Button(top, text="Reset", width=6, command=self.reset_settings).pack(side="left", padx=(6, 0))
 
         box = ttk.LabelFrame(side, text="Trace", padding=6)
         box.pack(fill="x", pady=(10, 0))
@@ -113,6 +115,8 @@ class App:
         bar.pack(fill="x", padx=6, pady=6)
         ttk.Radiobutton(bar, text="Result", value="result", variable=self.view, command=self.render).pack(side="left")
         ttk.Radiobutton(bar, text="Original", value="original", variable=self.view, command=self.render).pack(side="left", padx=8)
+        self.zoom_label = ttk.Label(bar, width=6, anchor="e")
+        self.zoom_label.pack(side="right", padx=(0, 6))
         ttk.Button(bar, text="+", width=3, command=lambda: self.set_zoom(self.zoom * 1.25)).pack(side="right")
         ttk.Button(bar, text="−", width=3, command=lambda: self.set_zoom(self.zoom / 1.25)).pack(side="right", padx=4)
         ttk.Button(bar, text="100%", width=5, command=self.actual_size).pack(side="right")
@@ -124,7 +128,11 @@ class App:
         self.canvas.pack(fill="both", expand=True)
 
         self.status = tk.StringVar()
-        ttk.Label(main, textvariable=self.status, anchor="w").pack(fill="x", padx=8, pady=6)
+        self.pointer = tk.StringVar()
+        foot = ttk.Frame(main)
+        foot.pack(fill="x", padx=8, pady=6)
+        ttk.Label(foot, textvariable=self.pointer, anchor="e", width=26).pack(side="right")
+        ttk.Label(foot, textvariable=self.status, anchor="w").pack(side="left", fill="x", expand=True)
 
         c = self.canvas
         c.bind("<ButtonPress-1>", self.on_press)
@@ -135,6 +143,21 @@ class App:
         c.bind("<Button-5>", lambda e: self.zoom_by(1 / 1.1))
         c.bind("<Double-Button-1>", lambda e: self.fit() if self.tool.get() == "pan" else None)
         c.bind("<Configure>", lambda e: self.schedule_render())
+        c.bind("<Motion>", self.on_hover)
+        c.bind("<Leave>", lambda e: self.pointer.set(""))
+        r = self.root
+        mod = "Command" if r.tk.call("tk", "windowingsystem") == "aqua" else "Control"
+        r.bind(f"<{mod}-o>", lambda e: self.open_image())
+        r.bind(f"<{mod}-s>", lambda e: self.save_svg())
+        r.bind(f"<{mod}-0>", lambda e: self.fit())
+        r.bind(f"<{mod}-1>", lambda e: self.actual_size())
+        r.bind(f"<{mod}-equal>", lambda e: self.zoom_by(1.25))
+        r.bind(f"<{mod}-plus>", lambda e: self.zoom_by(1.25))
+        r.bind(f"<{mod}-minus>", lambda e: self.zoom_by(1 / 1.25))
+        r.bind(f"<{mod}-z>", lambda e: self.undo_mark())
+        r.bind("<Key-v>", lambda e: self.toggle_view() if e.widget.winfo_class() != "Entry" else None)
+        r.bind("<Key-V>", lambda e: self.toggle_view())
+        self.draw_hint()
         self.on_mode()
         self.on_auto()
 
@@ -150,6 +173,8 @@ class App:
         def changed(_=None):
             val.config(text=fmt.format(var.get()))
             self.schedule()
+
+        self.slider_sync.append(lambda: val.config(text=fmt.format(var.get())))
 
         scale = ttk.Scale(inner, from_=lo, to=hi, variable=var, command=changed)
         scale.pack(side="left", fill="x", expand=True)
@@ -184,13 +209,63 @@ class App:
         self.job = None
         if self.rgb is None:
             return
-        self.result = core.process(self.rgb, self.collect(), self.bg, self.orig_size)
+        self.canvas.config(cursor="watch")
+        self.root.update_idletasks()
+        try:
+            self.result = core.process(self.rgb, self.collect(), self.bg, self.orig_size)
+        finally:
+            self.on_tool()
         self.render()
         o = self.opts
         ink = int(sum(layer.mask.sum() for layer in self.result.layers))
         self.status.set(
             f"{os.path.basename(self.path)}  {self.result.size[0]}×{self.result.size[1]}px   "
             f"{len(self.result.layers)} layer(s), {ink} px   erased {len(o.erase_boxes)} box(es), {len(o.key_colors)} colour(s)"
+        )
+
+    def reset_settings(self):
+        d = core.Options()
+        self.mode.set("color")
+        self.auto.set(True)
+        self.thr.set(128)
+        self.invert.set(False)
+        self.ncolors.set(8)
+        self.edge.set(40)
+        self.dist.set(30)
+        self.transparent.set(False)
+        self.simplify.set(d.simplify)
+        self.smooth.set(True)
+        self.auto_wm.set(True)
+        self.tol.set(40)
+        self.ink = "#000000"
+        self.ink_btn.config(bg=self.ink)
+        for fn in self.slider_sync:
+            fn()
+        self.on_mode()
+        self.on_auto()
+
+    def toggle_view(self):
+        self.view.set("original" if self.view.get() == "result" else "result")
+        self.render()
+
+    def on_hover(self, e):
+        if self.rgb is None:
+            return
+        x, y = self.to_image(e)
+        if self.inside(x, y):
+            r, g, b = (int(v) for v in self.rgb[y, x])
+            self.pointer.set(f"{x}, {y}   #{r:02x}{g:02x}{b:02x}")
+        else:
+            self.pointer.set("")
+
+    def draw_hint(self):
+        if self.rgb is not None:
+            return
+        cw, ch = self.view_size()
+        self.canvas.delete("hint")
+        self.canvas.create_text(
+            cw / 2, ch / 2, fill="#bbbbbb", font=("TkDefaultFont", 14), justify="center", tags="hint",
+            text="Open an image to start\n(Open image…  or  Ctrl/Cmd+O)",
         )
 
     def on_mode(self):
@@ -374,10 +449,12 @@ class App:
 
     def set_zoom(self, z: float):
         self.zoom = max(0.05, min(z, 16.0))
+        self.zoom_label.config(text=f"{self.zoom * 100:.0f}%")
         self.render()
 
     def schedule_render(self):
         if self.rgb is None:
+            self.draw_hint()
             return
         if self.redraw_job:
             self.root.after_cancel(self.redraw_job)
@@ -387,6 +464,7 @@ class App:
         """Draw only the visible part of the image, centred on (cx, cy)."""
         self.redraw_job = None
         if self.rgb is None:
+            self.draw_hint()
             return
         if self.view.get() == "original":
             arr = self.rgb.copy()
