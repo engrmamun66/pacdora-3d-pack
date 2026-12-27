@@ -38,7 +38,8 @@ input[type="text"], textarea { font-family: ui-monospace, SFMono-Regular, Menlo,
 textarea { resize: vertical; white-space: pre; overflow: auto; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.pair .all { height: 32px; }
 button {
   padding: 6px 12px; font: inherit; font-weight: 550; color: var(--ink);
   border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer;

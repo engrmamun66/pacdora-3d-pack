@@ -265,6 +265,12 @@ async function init() {
     $("settings").hidden = !open;
     $("gear").setAttribute("aria-expanded", String(open));
   });
+  $("allRange").addEventListener("click", () => {
+    const last = $("rows").children.length; // the highest Sr in the table
+    $("fromSr").value = last ? 1 : "";
+    $("toSr").value = last || "";
+    saveSettingsSoon();
+  });
   $("parse").addEventListener("click", parse);
   $("clear").addEventListener("click", async () => {
     const n = $("rows").children.length;
