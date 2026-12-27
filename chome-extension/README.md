@@ -1,0 +1,40 @@
+# SVG Batch Downloader (Chrome extension)
+
+1. Parse links from the page you are on, with a CSS selector you type.
+2. Visit each saved URL one by one and save one SVG element from it as `<page title>.svg`, with no save dialog.
+
+## Install
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. **Load unpacked** and pick this folder (`chome-extension`).
+3. In `chrome://settings/downloads`, turn **off** "Ask where to save each file before downloading". Chrome does not let an extension skip that dialog when it is on.
+
+## Use
+
+1. Open the page that lists the links, click the extension icon.
+2. **Link selector**: any CSS selector (`a[href]`, `.grid a`, `.card`). If it matches a link, that link is used. If it matches something else, the links inside it are used. Only `http(s)` links are kept, duplicates are dropped.
+3. **Parse and replace list** or **Add to list** (to collect several pages). The URLs are kept in `chrome.storage.local` and shown in the box, where you can edit them.
+4. **SVG selector** (default `#knife-traditional svg`), **Pause between pages**, **Wait for the SVG up to**.
+5. **Start download**. A work tab opens and goes through the list. The popup can be closed; the badge shows the count, `OK` or `ERR` at the end. **Stop** or closing the work tab cancels.
+
+## What gets saved
+
+- The `outerHTML` of the first element the SVG selector matches, read once the page has loaded, the element exists and its markup has stopped changing for 0.5 s.
+- If the root `<svg>` has no `xmlns`, it is added so the file opens on its own.
+- Before saving, the same fixes as `.claude/skills/fix-svg/scripts/fix_svg.py` are applied (`fixSvg` in `lib.js` is a port, keep the two in step): every `<image>` removed, `<input>` `<br>` `<hr>` `<img>` closed, `var(--...)` colours replaced, `&nbsp;` turned into `&#160;`. The result is checked as XML; if it is still invalid, the file is saved as it was and the popup log shows a warning (same as the script, which leaves such a file unchanged). The log also shows what was fixed per file.
+- File name is the page title, with `\ / : * ? " < > |` turned into ` - `. Empty title falls back to the last part of the URL. Same title twice gives `Title (1).svg`.
+- Files go to the Chrome download folder. Files over about 1.4 MB are handed over through an offscreen document (blob URL) because Chrome refuses long data URLs.
+
+## Try it without a real site
+
+```bash
+python3 -m http.server 8765 -d chome-extension/demo
+```
+
+Open `http://127.0.0.1:8765/list.html`, link selector `.items a`, then Start. Expect 4 saved and 1 failed (`missing.html` has no SVG).
+
+## Notes
+
+- `<all_urls>` host permission is needed to read the pages the work tab visits.
+- Keep the work tab visible; Chrome slows pages in hidden tabs.
+- Use it only on sites whose terms allow saving their content.

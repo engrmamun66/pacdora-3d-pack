@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>Big box</title>
+<div id="knife-traditional"></div>
+<script>
+var p = [], i;
+for (i = 0; i < 60000; i++) p.push('<path d="M' + i + ' 0L' + (i + 1) + ' 10L' + i + ' 20" fill="none"/>');
+document.getElementById('knife-traditional').innerHTML = '<svg width="10" height="10">' + p.join('') + '</svg>';
+</script>

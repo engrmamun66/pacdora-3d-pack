@@ -1,0 +1,108 @@
+// Pure helpers shared by the service worker (and testable in Node).
+
+const SEPARATORS = /\s*[\u0000-\u001f\u007f<>:"/\\|?*]+\s*/g;
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+const MAX_NAME_BYTES = 180; // file systems allow 255 bytes; keep room for " (1).svg"
+
+export function truncateBytes(text, max) {
+  const enc = new TextEncoder();
+  if (enc.encode(text).length <= max) return text;
+  let out = "";
+  for (const ch of text) {
+    if (enc.encode(out + ch).length > max) break;
+    out += ch;
+  }
+  return out;
+}
+
+/** "Gable Box | Site" -> "Gable Box - Site.svg". Falls back to the URL, then to a number. */
+export function fileNameFromTitle(title, url, index) {
+  const clean = (s) =>
+    String(s || "")
+      .replace(SEPARATORS, " - ") // "A | B" -> "A - B"
+      .replace(/\s+/g, " ")
+      .replace(/(?: -)+ /g, " - ") // "? \"" gave two separators in a row
+      .replace(/^[\s.-]+|[\s.-]+$/g, "");
+  let base = clean(title);
+  if (!base) {
+    try {
+      const last = new URL(url).pathname.split("/").filter(Boolean).pop() || new URL(url).hostname;
+      base = clean(decodeURIComponent(last));
+    } catch {
+      base = "";
+    }
+  }
+  if (!base) base = `page-${index + 1}`;
+  base = truncateBytes(base, MAX_NAME_BYTES).replace(/[\s.]+$/g, "");
+  if (RESERVED.test(base)) base += "_";
+  return `${base}.svg`;
+}
+
+/** outerHTML of an inline <svg> often has no xmlns when the app never wrote one; add it so the file opens alone. */
+export function withSvgNamespace(markup) {
+  const text = String(markup).trim();
+  const m = /^<svg\b[^>]*>/i.exec(text);
+  if (!m) return text;
+  let tag = m[0];
+  const add = [];
+  if (!/\sxmlns\s*=/.test(tag)) add.push('xmlns="http://www.w3.org/2000/svg"');
+  if (/\bxlink:/.test(text) && !/\sxmlns:xlink\s*=/.test(tag)) {
+    add.push('xmlns:xlink="http://www.w3.org/1999/xlink"');
+  }
+  if (!add.length) return text;
+  tag = tag.replace(/^<svg\b/i, `<svg ${add.join(" ")}`);
+  return tag + text.slice(m[0].length);
+}
+
+/** base64 data URL from UTF-8 bytes (no size limit check here). */
+export function toDataUrl(bytes) {
+  let bin = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  }
+  return "data:image/svg+xml;base64," + btoa(bin);
+}
+
+// ---------- port of .claude/skills/fix-svg/scripts/fix_svg.py (keep the two in step) ----------
+const ATTRS = `(?:"[^"]*"|'[^']*'|[^'">])*?`;
+const IMAGE = new RegExp(`<image(?=[\\s/>])${ATTRS}(?:/>|>(?:(?:(?!<image[\\s/>]).)*?</image\\s*>)?)`, "gs");
+const VOID = new RegExp(`<(input|br|hr|img)(?=[\\s/>])(${ATTRS})\\s*/?>`, "gs");
+const VOID_END = /<\/(?:input|br|hr|img)\s*>/g;
+const CSS_VAR = /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]+?)\s*)?\)/g;
+const COLORS = { "--primary-color": "#731eff", "--secondary-background-active": "#f1e8ff" };
+
+/** Remove <image>, close <input>/<br>/<hr>/<img>, replace var(--x) colours, &nbsp; -> &#160;. */
+export function fixSvg(text) {
+  const counts = {};
+  let n = 0;
+  text = text.replace(IMAGE, () => (n++, ""));
+  counts["image removed"] = n;
+
+  let closed = 0;
+  text = text.replace(VOID, (all, tag, attrs) => {
+    if (all.endsWith("/>")) return all;
+    closed++;
+    return `<${tag}${attrs.trimEnd()} />`;
+  });
+  text = text.replace(VOID_END, "");
+  counts["tags closed"] = closed;
+
+  let replaced = 0;
+  text = text.replace(CSS_VAR, (all, name, fallback) => {
+    const value = COLORS[name] || fallback;
+    if (!value) return all;
+    replaced++;
+    return value;
+  });
+  counts["css vars replaced"] = replaced;
+
+  n = 0;
+  text = text.replace(/&nbsp;/g, () => (n++, "&#160;"));
+  counts["&nbsp; replaced"] = n;
+  return { text, counts };
+}
+
+export function describeFix(counts) {
+  return Object.entries(counts).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(", ");
+}

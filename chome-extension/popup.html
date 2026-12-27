@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SVG Batch Downloader</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <section aria-labelledby="h1">
+    <h2 id="h1"><span class="step">1</span>Collect links from this page</h2>
+    <label for="linkSelector">Link selector</label>
+    <input id="linkSelector" type="text" spellcheck="false" autocomplete="off" placeholder="a[href], .grid a, ...">
+    <div class="row">
+      <button id="parseReplace" class="primary">Parse and replace list</button>
+      <button id="parseAdd">Add to list</button>
+    </div>
+    <p id="parseMsg" class="msg" role="status"></p>
+
+    <label for="urls">Saved URLs <span id="count" class="muted"></span></label>
+    <textarea id="urls" rows="6" spellcheck="false" placeholder="One URL per line. You can edit this list."></textarea>
+    <div class="row"><button id="clear" class="link">Clear list</button></div>
+  </section>
+
+  <section aria-labelledby="h2">
+    <h2 id="h2"><span class="step">2</span>Visit each URL and save the SVG</h2>
+    <label for="svgSelector">SVG selector</label>
+    <input id="svgSelector" type="text" spellcheck="false" autocomplete="off">
+    <div class="pair">
+      <div>
+        <label for="delaySec">Pause between pages (s)</label>
+        <input id="delaySec" type="number" min="0" step="0.5">
+      </div>
+      <div>
+        <label for="waitSec">Wait for the SVG up to (s)</label>
+        <input id="waitSec" type="number" min="1" step="1">
+      </div>
+    </div>
+    <div class="row">
+      <button id="start" class="primary">Start download</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+    <p id="startMsg" class="msg" role="status"></p>
+
+    <div id="progress" hidden>
+      <div class="bar"><div id="barFill"></div></div>
+      <p id="progressText" class="muted"></p>
+      <p id="current" class="current"></p>
+      <ul id="log"></ul>
+    </div>
+  </section>
+  <script src="popup.js"></script>
+</body>
+</html>

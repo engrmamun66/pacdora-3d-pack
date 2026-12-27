@@ -1,0 +1,366 @@
+// Service worker: walks the saved URLs one by one in a single work tab,
+// reads the SVG element from each page and downloads it named after the page title.
+import { fileNameFromTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl } from "./lib.js";
+
+const MAX_DATA_URL_BYTES = 1_400_000; // Chrome refuses data URLs over ~2 MB (after base64)
+const LOAD_TIMEOUT_MS = 60_000;
+const DOWNLOAD_TIMEOUT_MS = 20_000;
+const SETTLE_MS = 500; // the SVG markup must stay unchanged this long before we read it
+const LOG_LIMIT = 300;
+
+let running = false; // a loop is active in this worker instance
+let ctl = null; // AbortController of the active loop
+let stopNote = "";
+
+// ---------- storage ----------
+const getJob = async () => (await chrome.storage.local.get("job")).job || null;
+const setJob = (job) => chrome.storage.local.set({ job });
+
+// ---------- small utils ----------
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error("Stopped"));
+    const t = setTimeout(done, ms);
+    function done() {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }
+    function onAbort() {
+      clearTimeout(t);
+      reject(new Error("Stopped"));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function raceAbort(promise, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("Stopped"));
+    const onAbort = () => reject(new Error("Stopped"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+async function setBadge(text, color) {
+  await chrome.action.setBadgeText({ text });
+  if (color) await chrome.action.setBadgeBackgroundColor({ color });
+}
+
+// ---------- the function that runs inside each page ----------
+// Must be self-contained: it is serialized and injected.
+async function grabSvg(selector, maxWaitMs, settleMs) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const find = () => document.querySelector(selector);
+  try {
+    find();
+  } catch (e) {
+    return { ok: false, error: "Invalid selector: " + e.message, title: document.title };
+  }
+  const t0 = Date.now();
+  let el = find();
+  while (!el && Date.now() - t0 < maxWaitMs) {
+    await sleep(200);
+    el = find();
+  }
+  if (!el) {
+    return { ok: false, error: `Nothing matches "${selector}" after ${Math.round(maxWaitMs / 1000)} s`, title: document.title };
+  }
+  // The app may still be drawing: wait until the markup stops changing.
+  let last = el.outerHTML;
+  let stableSince = Date.now();
+  while (Date.now() - stableSince < settleMs && Date.now() - t0 < maxWaitMs + 5000) {
+    await sleep(100);
+    el = find() || el;
+    const now = el.outerHTML;
+    if (now !== last) {
+      last = now;
+      stableSince = Date.now();
+    }
+  }
+  return { ok: true, html: last, title: document.title };
+}
+
+// ---------- steps ----------
+async function ensureTab(job) {
+  if (job.tabId != null) {
+    try {
+      return (await chrome.tabs.get(job.tabId)).id;
+    } catch {
+      /* closed: fall through */
+    }
+  }
+  const tab = await chrome.tabs.create({ url: "about:blank", active: true });
+  job.tabId = tab.id;
+  return tab.id;
+}
+
+function navigate(tabId, url, signal) {
+  return new Promise((resolve, reject) => {
+    let sawLoading = false;
+    const timer = setTimeout(finish, LOAD_TIMEOUT_MS); // go on anyway; the element wait decides
+    const onUpdated = (id, change) => {
+      if (id !== tabId) return;
+      if (change.status === "loading") sawLoading = true;
+      if (change.status === "complete" && sawLoading) finish();
+    };
+    const onAbort = () => finish(new Error("Stopped"));
+    function finish(err) {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      signal.removeEventListener("abort", onAbort);
+      err ? reject(err) : resolve();
+    }
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    signal.addEventListener("abort", onAbort, { once: true });
+    chrome.tabs.update(tabId, { url }).catch(finish);
+  });
+}
+
+async function waitComplete(tabId, signal) {
+  const end = Date.now() + 15_000;
+  while (Date.now() < end) {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status === "complete") return;
+    await sleep(200, signal);
+  }
+}
+
+async function grab(tabId, job, signal) {
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const [res] = await raceAbort(
+        chrome.scripting.executeScript({
+          target: { tabId },
+          func: grabSvg,
+          args: [job.svgSelector, job.waitSec * 1000, SETTLE_MS],
+        }),
+        signal
+      );
+      if (res?.result) return res.result;
+      lastErr = new Error("The page gave no answer");
+    } catch (e) {
+      if (signal.aborted) throw e;
+      lastErr = e; // often a redirect replaced the page: wait for it and try again
+    }
+    await sleep(1000, signal);
+    await waitComplete(tabId, signal).catch(() => {});
+  }
+  throw lastErr;
+}
+
+// Offscreen document: only used for files too big for a data URL.
+async function ensureOffscreen() {
+  const found = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+  if (found.length) return;
+  await chrome.offscreen.createDocument({
+    url: "offscreen.html",
+    reasons: ["BLOBS"],
+    justification: "Create a blob URL for SVG files too large for a data URL",
+  });
+}
+
+async function makeBlobUrl(text) {
+  await ensureOffscreen();
+  const res = await chrome.runtime.sendMessage({ target: "offscreen", type: "blob", text });
+  if (!res?.url) throw new Error("Could not prepare the large file");
+  return res.url;
+}
+
+async function waitDownload(id, signal) {
+  const end = Date.now() + DOWNLOAD_TIMEOUT_MS;
+  while (Date.now() < end) {
+    const [item] = await chrome.downloads.search({ id });
+    if (item?.state === "complete") return item;
+    if (item?.state === "interrupted") throw new Error("Download failed: " + (item.error || "interrupted"));
+    await sleep(150, signal);
+  }
+  throw new Error('Download did not finish. Turn off "Ask where to save each file" in Chrome settings > Downloads.');
+}
+
+async function saveSvg(text, name, signal) {
+  const bytes = new TextEncoder().encode(text);
+  let blobUrl = null;
+  let url;
+  if (bytes.length > MAX_DATA_URL_BYTES) {
+    blobUrl = await makeBlobUrl(text);
+    url = blobUrl;
+  } else {
+    url = toDataUrl(bytes);
+  }
+  try {
+    const id = await chrome.downloads.download({
+      url,
+      filename: name,
+      saveAs: false, // direct download, no file chooser
+      conflictAction: "uniquify", // same title twice -> "Title (1).svg"
+    });
+    const item = await waitDownload(id, signal);
+    return item.filename.split(/[\\/]/).pop();
+  } finally {
+    if (blobUrl) chrome.runtime.sendMessage({ target: "offscreen", type: "revoke", url: blobUrl }).catch(() => {});
+  }
+}
+
+// Runs inside the page: DOMParser is not available in the service worker.
+function xmlError(text) {
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const bad = doc.querySelector("parsererror");
+  return bad ? bad.textContent.trim().split("\n")[0].slice(0, 200) : "";
+}
+
+// Same steps as .claude/skills/fix-svg: if the result is still not valid XML, the markup is saved as it was.
+async function repair(tabId, markup, signal) {
+  const fixed = fixSvg(markup);
+  const [res] = await raceAbort(
+    chrome.scripting.executeScript({ target: { tabId }, func: xmlError, args: [fixed.text] }),
+    signal
+  );
+  const error = res?.result;
+  if (error) return { text: markup, note: "not fixed, still invalid XML: " + error, bad: true };
+  return { text: fixed.text, note: describeFix(fixed.counts) };
+}
+
+async function processOne(job, url, signal) {
+  const tabId = await ensureTab(job);
+  await navigate(tabId, url, signal);
+  const r = await grab(tabId, job, signal);
+  if (!r.ok) throw new Error(r.error);
+  const name = fileNameFromTitle(r.title, url, job.index);
+  const fixed = await repair(tabId, withSvgNamespace(r.html), signal);
+  const saved = await saveSvg(fixed.text, name, signal);
+  return { saved, note: fixed.note, bad: !!fixed.bad };
+}
+
+// ---------- the loop ----------
+async function runJob() {
+  if (running) return;
+  running = true;
+  ctl = new AbortController();
+  const { signal } = ctl;
+  const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20_000); // resets the 30 s idle timer
+  try {
+    const job = await getJob();
+    const { queue } = await chrome.storage.local.get("queue");
+    if (!job || job.status !== "running" || !Array.isArray(queue)) return;
+    await setBadge(String(job.index), "#0b6bcb");
+
+    while (!signal.aborted && job.index < queue.length) {
+      const url = queue[job.index];
+      job.current = url;
+      await setJob(job);
+      const entry = { i: job.index + 1, url };
+      try {
+        const r = await processOne(job, url, signal);
+        entry.name = r.saved;
+        entry.note = r.note;
+        entry.warn = r.bad;
+        entry.ok = true;
+        job.ok++;
+      } catch (e) {
+        if (signal.aborted) break;
+        entry.ok = false;
+        entry.error = e?.message || String(e);
+        job.failed++;
+      }
+      job.log.push(entry);
+      if (job.log.length > LOG_LIMIT) job.log.splice(0, job.log.length - LOG_LIMIT);
+      job.index++;
+      job.current = "";
+      await setJob(job);
+      await setBadge(String(job.index), "#0b6bcb");
+      if (job.index < queue.length) await sleep(job.delayMs, signal).catch(() => {});
+    }
+
+    job.status = signal.aborted ? "stopped" : "done";
+    job.current = "";
+    job.finishedAt = Date.now();
+    if (signal.aborted && stopNote) job.note = stopNote;
+    const tabId = job.tabId;
+    job.tabId = null;
+    await setJob(job);
+    if (job.status === "done") await setBadge(job.failed ? "ERR" : "OK", job.failed ? "#c2410c" : "#15803d");
+    else await setBadge("", null);
+    if (tabId != null) chrome.tabs.remove(tabId).catch(() => {});
+  } catch (e) {
+    const job = await getJob();
+    if (job) {
+      job.status = "stopped";
+      job.note = "Error: " + (e?.message || e);
+      await setJob(job);
+    }
+    await setBadge("ERR", "#c2410c");
+  } finally {
+    clearInterval(keepAlive);
+    running = false;
+    ctl = null;
+    stopNote = "";
+  }
+}
+
+async function startJob() {
+  if (running) return { ok: false, error: "A download is already running." };
+  const { urls = [], settings = {} } = await chrome.storage.local.get(["urls", "settings"]);
+  if (!urls.length) return { ok: false, error: "The URL list is empty." };
+  const svgSelector = String(settings.svgSelector || "").trim();
+  if (!svgSelector) return { ok: false, error: "Enter the SVG selector." };
+  const job = {
+    status: "running",
+    total: urls.length,
+    index: 0,
+    ok: 0,
+    failed: 0,
+    current: "",
+    log: [],
+    note: "",
+    tabId: null,
+    svgSelector,
+    delayMs: Math.max(0, Number(settings.delaySec ?? 1)) * 1000,
+    waitSec: Math.max(1, Number(settings.waitSec ?? 20)),
+    startedAt: Date.now(),
+  };
+  await chrome.storage.local.set({ queue: urls, job });
+  runJob();
+  return { ok: true };
+}
+
+async function stopJob(note = "") {
+  stopNote = note;
+  if (ctl) {
+    ctl.abort();
+    return;
+  }
+  const job = await getJob(); // no loop in this worker (it was restarted): just mark it
+  if (job?.status === "running") {
+    job.status = "stopped";
+    job.note = note;
+    job.tabId = null;
+    await setJob(job);
+    await setBadge("", null);
+  }
+}
+
+// ---------- wiring ----------
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!msg || msg.target) return; // not for us
+  if (msg.type === "start") {
+    startJob().then(sendResponse);
+    return true;
+  }
+  if (msg.type === "stop") {
+    stopJob().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+});
+
+// The user closed the work tab: that means "cancel".
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const job = await getJob();
+  if (job?.status === "running" && job.tabId === tabId) stopJob("Stopped: the work tab was closed.");
+});
+
+// If the worker was killed mid-job, continue where it stopped.
+getJob().then((job) => {
+  if (job?.status === "running" && !running) runJob();
+});
