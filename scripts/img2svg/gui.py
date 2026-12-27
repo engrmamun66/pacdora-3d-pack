@@ -9,6 +9,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 import numpy as np
 from PIL import Image, ImageTk
 
+import cli
 import core
 
 FILETYPES = [("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.gif"), ("All files", "*.*")]
@@ -24,6 +25,9 @@ class App:
         self.rgb: np.ndarray | None = None
         self.bg: core.RGB = (255, 255, 255)
         self.path = ""
+        self.dest = ""  # where Save SVG last wrote; empty = next to the image
+        self.command = ""
+        self.cmd_width = 0
         self.orig_size = (0, 0)
         self.result: core.Result | None = None
         self.opts = core.Options()
@@ -69,12 +73,13 @@ class App:
         top.pack(fill="x")
         ttk.Button(top, text="Open image…", command=self.open_image).pack(side="left", expand=True, fill="x")
         ttk.Button(top, text="Save SVG…", command=self.save_svg).pack(side="left", expand=True, fill="x", padx=(6, 0))
-        ttk.Button(top, text="Reset", width=6, command=self.reset_settings).pack(side="left", padx=(6, 0))
 
         box = ttk.LabelFrame(side, text="Trace", padding=6)
         box.pack(fill="x", pady=(10, 0))
         row = ttk.Frame(box)
         row.pack(fill="x")
+        # three buttons do not fit the top row (a macOS button is at least 94 px wide), so Reset sits here: it was squeezed to a blank stub
+        ttk.Button(row, text="Reset", command=self.reset_settings).pack(side="right")
         ttk.Radiobutton(row, text="Line art", value="line", variable=self.mode, command=self.on_mode).pack(side="left")
         ttk.Radiobutton(row, text="Colour", value="color", variable=self.mode, command=self.on_mode).pack(side="left", padx=10)
         self.line_box = ttk.Frame(box)
@@ -127,6 +132,21 @@ class App:
         self.canvas = tk.Canvas(wrap, bg="#3a3a3a", highlightthickness=0, cursor="fleur")
         self.canvas.pack(fill="both", expand=True)
 
+        # the run that repeats the current settings, ready to paste in a terminal
+        cmd = ttk.Frame(main)
+        cmd.pack(fill="x", padx=6, pady=(6, 0))
+        ttk.Label(cmd, text="Command").pack(side="left", anchor="n", padx=(0, 8), pady=(4, 0))
+        self.copy_btn = ttk.Button(cmd, text="Copy", width=7, command=self.copy_command)
+        self.copy_btn.pack(side="right", anchor="n", padx=(8, 0))
+        self.cmd_box = tk.Text(
+            cmd, height=3, wrap="word", font="TkFixedFont", state="disabled", cursor="xterm", relief="solid", borderwidth=1,
+            highlightthickness=0, padx=6, pady=4, background="#f6f6f6", foreground="#222222",
+        )
+        self.cmd_box.pack(side="left", fill="x", expand=True)
+        self.cmd_box.bind("<Button-1>", lambda _e: self.cmd_box.focus_set())  # a disabled box takes the focus only on request, and needs it for Cmd/Ctrl+C
+        self.cmd_box.bind("<<Copy>>", self.copy_selection)
+        self.cmd_box.bind("<Configure>", self.on_cmd_resize)
+
         self.status = tk.StringVar()
         self.pointer = tk.StringVar()
         foot = ttk.Frame(main)
@@ -155,8 +175,8 @@ class App:
         r.bind(f"<{mod}-plus>", lambda e: self.zoom_by(1.25))
         r.bind(f"<{mod}-minus>", lambda e: self.zoom_by(1 / 1.25))
         r.bind(f"<{mod}-z>", lambda e: self.undo_mark())
-        r.bind("<Key-v>", lambda e: self.toggle_view() if e.widget.winfo_class() != "Entry" else None)
-        r.bind("<Key-V>", lambda e: self.toggle_view())
+        r.bind("<Key-v>", lambda e: self.toggle_view() if e.widget.winfo_class() not in ("Entry", "Text") else None)
+        r.bind("<Key-V>", lambda e: self.toggle_view() if e.widget.winfo_class() not in ("Entry", "Text") else None)
         self.draw_hint()
         self.on_mode()
         self.on_auto()
@@ -189,7 +209,7 @@ class App:
         o.invert = self.invert.get()
         o.colors = int(round(self.ncolors.get()))
         o.ink_distance = int(round(self.dist.get()))
-        o.edge = self.edge.get() / 100
+        o.edge = round(self.edge.get()) / 100  # whole percents, as the label shows, so the command repeats the preview exactly
         o.transparent = self.transparent.get()
         o.ink_color = self.ink
         o.simplify = round(self.simplify.get(), 1)
@@ -199,14 +219,66 @@ class App:
         return o
 
     def schedule(self, *_):
+        self.show_command()
         if self.rgb is None:
             return
         if self.job:
             self.root.after_cancel(self.job)
         self.job = self.root.after(180, self.refresh)
 
+    def show_command(self):
+        """Put the run that repeats the current settings in the Command box: image and SVG paths come last."""
+        cmd = cli.command_line(self.collect(), self.path or None, self.dest or None)
+        if cmd == self.command:
+            return
+        self.command = cmd
+        box = self.cmd_box
+        box.config(state="normal")
+        box.delete("1.0", "end")
+        box.insert("1.0", cmd)
+        box.config(state="disabled")
+        self.fit_command_box()
+
+    def on_cmd_resize(self, event):
+        if event.width != self.cmd_width:  # not on our own height change
+            self.cmd_width = event.width
+            self.fit_command_box()
+
+    def fit_command_box(self):
+        """Show every wrapped line of the command (2 to 8 lines, it scrolls beyond that): the paths at the end must not be cut off."""
+        box = self.cmd_box
+        if box.winfo_width() < 50:  # not laid out yet; the first resize calls this again
+            return
+        try:
+            lines = int((box.count("1.0", "end-1c", "displaylines") or (0,))[0]) + 1  # it counts the steps between two lines
+        except tk.TclError:
+            return
+        height = max(2, min(lines, 8))
+        if height != int(box.cget("height")):
+            box.config(height=height)
+
+    def to_clipboard(self, text: str):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+
+    def copy_command(self):
+        self.to_clipboard(self.command)
+        self.copy_btn.config(text="Copied")
+        self.root.after(1500, lambda: self.copy_btn.config(text="Copy"))
+        self.status.set("Command copied. Paste it in a terminal.")
+
+    def copy_selection(self, _event=None):
+        """Cmd/Ctrl+C in the box: the selected part, or all of it. Never the box's last newline: pasted in a terminal it would run the command."""
+        try:
+            text = self.cmd_box.get("sel.first", "sel.last")
+        except tk.TclError:  # nothing selected
+            text = self.command
+        self.to_clipboard(text.rstrip("\n"))
+        return "break"
+
     def refresh(self):
         self.job = None
+        self.show_command()
         if self.rgb is None:
             return
         self.canvas.config(cursor="watch")
@@ -303,7 +375,8 @@ class App:
         except Exception as exc:  # unreadable file
             messagebox.showerror("Cannot open image", str(exc))
             return
-        self.rgb, self.path, self.orig_size = rgb, path, orig
+        self.rgb, self.path, self.orig_size = rgb, os.path.abspath(path), orig
+        self.dest = ""
         self.bg = core.estimate_background(rgb)
         self.opts.erase_boxes.clear()
         self.opts.key_colors.clear()
@@ -317,13 +390,15 @@ class App:
         if self.rgb is None:
             messagebox.showinfo("Save SVG", "Open an image first.")
             return
-        initial = os.path.splitext(os.path.basename(self.path))[0] + ".svg"
+        suggested = self.dest or cli.default_output(self.path)
         out = filedialog.asksaveasfilename(
-            title="Save SVG", defaultextension=".svg", initialfile=initial, initialdir=os.path.dirname(self.path),
+            title="Save SVG", defaultextension=".svg", initialfile=os.path.basename(suggested), initialdir=os.path.dirname(suggested),
             filetypes=[("SVG", "*.svg")],
         )
         if not out:
             return
+        self.dest = out
+        self.show_command()
         self.status.set("Tracing…")
         self.root.update_idletasks()
         opts = self.collect()

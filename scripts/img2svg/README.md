@@ -8,9 +8,15 @@ Desktop app (Python + Tk) that traces an image into a real vector SVG and leaves
 ./run.sh                    # window (first run makes .venv and installs the deps)
 ./run.sh in.png             # window with an image loaded
 ./run.sh in.png out.svg      # no window, watermark removed automatically (same as -o out.svg)
+
+./run.sh -n in.png                                      # no window, no output given: writes in.svg next to the image
+./run.sh '/path/shots/*.png'                            # every png of the folder, one .svg next to each
+./run.sh '/path/shots/*.png' /path/svg-files/           # same, all .svg into that folder
+./run.sh '/path/shots/*.png' '/path/svg-files/*.svg'    # same, * stands for the name of each image
+./run.sh --colors 9 --edge 0.26 --simplify 3 in.png out.svg   # with settings (the window prints this for you, see Command line)
 ```
 
-`run.sh` needs a Python with tkinter. Homebrew Python has none: `brew install python-tk`, or `PYTHON=/path/to/python3 ./run.sh`.
+`run.sh` needs a Python with tkinter. Homebrew Python has none: `brew install python-tk`, or `PYTHON=/path/to/python3 ./run.sh`. Relative paths are read from the folder you run it in.
 
 ## Use
 
@@ -32,10 +38,47 @@ Colour mode tuning: *Max colours* (more = closer colours), *Line thickness* (low
 
 Mouse wheel zooms in and out around the centre of the view; drag with the Move tool to pan, double-click to fit. Images over 4096 px are scaled down on load.
 
+## Command line
+
+The **Command** box under the preview shows the current settings as a shell command and follows every change you make on the left. The image and the SVG come last: until you use **Save SVG…** the SVG is the image's own path with `.svg`, after it the file you saved. **Copy** (or Cmd/Ctrl+C in the box) puts it on the clipboard, so you can repeat the run in a terminal, or put a pattern in place of the image to do many at once.
+
+```bash
+/path/to/img2svg/run.sh --mode color --colors 9 --edge 0.26 --distance 30 --simplify 3 --tolerance 40 '/Users/me/Downloads/shot 1.png' '/Users/me/Downloads/shot 1.svg'
+```
+
+**Images** are every path except the output. A path can be a pattern with `*`, `?`, `[abc]` and `**` (sub-folders); only image files match (png, jpg, webp, bmp, tif, gif). Quote patterns so the shell leaves them to the program (zsh refuses an output pattern that matches nothing yet). Several images, a pattern or `-n` run without the window; one plain image with no output opens it.
+
+**Output** is the last path when at least one image comes before it and it ends in `.svg`, ends in `/` or is an existing folder (or give it with `-o`):
+
+| Output | What is written |
+| --- | --- |
+| `out.svg` | that file (one image only) |
+| `svg-files/` or an existing folder | `svg-files/<image name>.svg` for each image; the folder is made if missing |
+| `svg-files/*.svg` | the same, `*` stands for the image name |
+| none | `<image>.svg` next to each image |
+
+An existing SVG is overwritten. Two images that would write one file, or an output that would replace the image itself, stop the run before anything is written. An image that cannot be read is reported and the others go on (exit code 1).
+
+| Window | Flag |
+| --- | --- |
+| Line art / Colour | `--mode line` / `--mode color` |
+| Max colours | `--colors N` |
+| Line thickness (%) | `--edge 0.NN` (the percent divided by 100) |
+| Faint line pickup | `--distance N` |
+| Transparent background | `--transparent` |
+| Auto-remove pale grey watermark, off | `--keep-grey` |
+| Path simplify (px) | `--simplify PX` |
+| Smooth curves, off | `--no-smooth` |
+| Threshold, Light lines on dark, Line colour (Line art) | `--threshold N`, `--invert`, `--ink '#rrggbb'` |
+| Picked colours, Colour tolerance | `--key '#rrggbb'` (once per colour), `--tolerance N` |
+| Erase boxes | `--erase x0,y0,x1,y1` (once per box, in image pixels as loaded) |
+
+Settings the current mode does not use are left out of the command. `--help` lists everything, including `--bridge` and `--min-area`, which have no slider.
+
 ## Test
 
 ```bash
-python3 test_core.py        # or: python3 -m pytest
+python3 test_core.py && python3 test_cli.py        # or: python3 -m pytest
 ```
 
 Only use it on images you own or have the right to use.
