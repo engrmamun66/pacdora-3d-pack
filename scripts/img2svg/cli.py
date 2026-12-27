@@ -55,7 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--transparent", action="store_true", help="color mode: no background rect")
     p.add_argument("--ink", default="#000000", help="line mode: line colour")
     p.add_argument("--min-area", type=int, default=None, help="drop specks smaller than this many pixels (default: automatic)")
-    p.add_argument("--simplify", type=float, default=0.5, help="path tolerance in pixels, 0 = exact")
+    p.add_argument("--simplify", type=float, default=0.5, help="path tolerance in pixels for big shapes (a thin line gets a fraction of its width), 0 = exact")
     p.add_argument("--bridge", type=int, default=None, help="color mode: join line ends across gaps up to this many pixels (0 = off, default: automatic)")
     p.add_argument("--no-smooth", action="store_true", help="straight segments only, no curves")
     p.add_argument("--keep-grey", action="store_true", help="color mode: do not auto-drop pale grey marks")

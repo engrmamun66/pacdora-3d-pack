@@ -1,5 +1,6 @@
 """Run: python3 -m pytest scripts/img2svg  (or python3 scripts/img2svg/test_core.py)"""
 
+import math
 import os
 import re
 import sys
@@ -35,6 +36,47 @@ def svg_ink_pixels(svg: str, size=(400, 300)) -> int:
         rr, cc = polygon(ys, xs, canvas.shape)
         canvas[rr, cc] ^= True
     return int(canvas.sum())
+
+
+def svg_polygons(svg: str) -> list[np.ndarray]:
+    """Corner points of every sub-path. Convert with smooth=False, so a path is a plain polygon."""
+    out = []
+    for d in re.findall(r' d="([^"]+)"', svg):
+        for sub in re.findall(r"M[^Z]+Z", d):
+            out.append(np.array([float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", sub)]).reshape(-1, 2))
+    return out
+
+
+def polygon_area(p: np.ndarray) -> float:
+    x, y = p[:, 0], p[:, 1]
+    return 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+def thin_line_image(x0: float, y0: float, x1: float, y1: float, width: float = 1.0, dash: tuple[float, float] | None = None, size=(180, 100)) -> tuple[np.ndarray, int]:
+    """A soft (anti-aliased) green line, solid or dashed (on, off). Returns the image and how many pieces were drawn."""
+    k = 8
+    big = Image.new("RGB", (size[0] * k, size[1] * k), "white")
+    d = ImageDraw.Draw(big)
+
+    def seg(ax, ay, bx, by):
+        d.line((ax * k, ay * k, bx * k, by * k), fill=(40, 170, 70), width=round(width * k))
+
+    if dash is None:
+        seg(x0, y0, x1, y1)
+        return np.asarray(big.resize(size, Image.BOX)), 1
+    length = math.hypot(x1 - x0, y1 - y0)
+    ux, uy = (x1 - x0) / length, (y1 - y0) / length
+    t, pieces = 0.0, 0
+    while t + dash[0] <= length:
+        seg(x0 + ux * t, y0 + uy * t, x0 + ux * (t + dash[0]), y0 + uy * (t + dash[0]))
+        t += dash[0] + dash[1]
+        pieces += 1
+    return np.asarray(big.resize(size, Image.BOX)), pieces
+
+
+def convert_polygons(img: np.ndarray, simplify: float = 0.5) -> list[np.ndarray]:
+    opts = core.Options(mode="color", colors=2, simplify=simplify, smooth=False)
+    return svg_polygons(core.build_svg(core.process(img, opts), opts)[0])
 
 
 def test_line_trace_gives_paths():
@@ -192,6 +234,61 @@ def test_small_break_in_a_line_is_joined_with_the_same_width():
     free = float(a[:, 40:80].sum(axis=0).mean())
     width = a[:, 92:109].sum(axis=0)
     assert width.min() > free - 0.4 and width.max() < free + 0.4, (free, width)  # closed, and not fatter than the line
+
+
+def test_one_pixel_line_stays_one_piece_at_any_angle_and_simplify():
+    # A line 1 px wide is about as wide as the blur of its own edge: on the pixel grid it breaks into pieces, and a
+    # coarse simplify folds it flat. The saved file must keep it whole, as the preview shows it.
+    half = 38
+    for angle in (0, 20, 45, 70, 90):
+        for shift in (0.0, 0.25, 0.5):
+            a = math.radians(angle)
+            cx, cy = 90 + shift, 50 + shift
+            img, _ = thin_line_image(cx - half * math.cos(a), cy - half * math.sin(a), cx + half * math.cos(a), cy + half * math.sin(a))
+            for simplify in (0.5, 3.0):
+                polys = convert_polygons(img, simplify)
+                width = sum(polygon_area(p) for p in polys) / (2 * half)
+                assert len(polys) == 1, (angle, shift, simplify, len(polys))
+                assert 0.7 < width < 2.0, (angle, shift, simplify, width)
+
+
+def test_dashes_of_a_one_pixel_line_all_stay():
+    for angle in (0, 20, 45, 70, 90):
+        a, half = math.radians(angle), 38
+        img, drawn = thin_line_image(90.3 - half * math.cos(a), 50.3 - half * math.sin(a), 90.3 + half * math.cos(a), 50.3 + half * math.sin(a), dash=(8, 5))
+        polys = convert_polygons(img)
+        assert len(polys) == drawn, (angle, drawn, len(polys))
+        assert min(polygon_area(p) for p in polys) > 3.5, (angle, [round(polygon_area(p), 1) for p in polys])  # drawn 8 px long, 1 px wide
+
+
+def test_a_faint_thin_line_is_not_cut_where_its_peak_dips():
+    # The blurred peak of a 1 px line wavers around the contour level with the pixel phase (here 0.3 .. 0.55 against 0.4).
+    # The preview shows such a line as a pale trail; the saved file must not break it into dots.
+    img, _ = thin_line_image(20, 80, 150, 20)
+    cov = (255 - img[..., 0].astype(np.float32)) / (255 - 40)  # 0..1, the line colour is (40, 170, 70)
+    cov /= cov.max()
+    wave = 0.95 + 0.2 * np.sin(np.arange(cov.shape[1])[None, :] / 5.0)
+    field = ndi.gaussian_filter(cov * wave, 0.8)
+    assert field.max() > 0.5 and field[cov > 0.3].min() < 0.36  # the test line really dips under the level
+    d, _ = core.trace(field, 0.4, 0.5, smooth=False)
+    assert len(svg_polygons(f'<path d="{d}"/>')) == 1
+
+
+def test_big_shapes_keep_their_size():
+    k, w, h = 8, 140, 100
+    big = Image.new("RGB", (w * k, h * k), "white")
+    d = ImageDraw.Draw(big)
+    d.rectangle((round(20.3 * k), round(15.6 * k), round(80.3 * k) - 1, round(45.6 * k) - 1), fill=(40, 170, 70))  # 60 x 30
+    d.ellipse((round(95.2 * k), round(55.4 * k), round(125.2 * k) - 1, round(85.4 * k) - 1), fill=(40, 170, 70))  # d = 30
+    polys = sorted((polygon_area(p) for p in convert_polygons(np.asarray(big.resize((w, h), Image.BOX)))), reverse=True)
+    assert len(polys) == 2, polys
+    assert abs(polys[0] / 1800 - 1) < 0.05 and abs(polys[1] / (math.pi * 15**2) - 1) < 0.07, polys
+
+
+def test_sub_pixel_grid_is_only_used_where_it_fits_in_memory():
+    assert core._upsample_factor((500, 500)) == 3
+    assert core._upsample_factor((1500, 1500)) == 2
+    assert core._upsample_factor((5000, 5000)) == 1
 
 
 if __name__ == "__main__":

@@ -749,22 +749,70 @@ def _relax(contour: np.ndarray, window: int = 5) -> np.ndarray:
     return np.vstack([acc, acc[:1]])
 
 
+UPSAMPLE = (3, 2)  # sub-pixel grids `trace` tries, finest first
+UPSAMPLE_BUDGET = 16_000_000  # most points of the sub-pixel grid (memory); a bigger layer is traced on the pixel grid
+THIN = 3.0  # px: a contour this narrow is a thin line, not a shape, so it is not smoothed
+TOL_PER_WIDTH = (0.3, 0.4)  # simplify tolerance is at most this part of the contour's own width (at simplify 0.5 and 3), so a thin line cannot collapse
+MIN_CONTOUR_AREA = 0.15  # px2: smaller blobs are noise of the sub-pixel grid
+PEAK_FRACTION = 0.8  # a line whose own peak is below level / this is traced at this part of its peak
+PEAK_WINDOW = 3  # px: how far around a pixel its line's peak is looked for
+PEAK_SMOOTH = 0.7  # px: blur of that peak map, so the boost changes smoothly
+MAX_BOOST = 1.6  # ... but only when it reaches 1 / this of the level, so noise stays out
+
+
+def _upsample_factor(shape: tuple[int, int]) -> int:
+    for up in UPSAMPLE:
+        if shape[0] * shape[1] * up * up <= UPSAMPLE_BUDGET:
+            return up
+    return 1
+
+
+def _poly_area(contour: np.ndarray) -> float:
+    y, x = contour[:, 0], contour[:, 1]
+    return 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
 def trace(field: np.ndarray, level: float = 0.5, simplify: float = 0.5, smooth: bool = True, ox: int = 0, oy: int = 0) -> tuple[str, int]:
-    """Trace a coverage field (or bool mask) into one SVG path (fill-rule evenodd). Returns (d, node count)."""
+    """Trace a coverage field (or bool mask) into one SVG path (fill-rule evenodd). Returns (d, node count).
+
+    A line about 1 px wide barely rises above `level` on the pixel grid, so contouring the samples breaks it into
+    pieces and cuts its width (the preview, which colours every pixel by its own value, still shows it whole). The
+    field is interpolated (cubic) to a finer grid first, so the contour follows the line the preview shows.
+    Smoothing and simplifying stay inside the width of each contour: `simplify` is the largest error allowed for a
+    big shape, a thin line only gets a fraction of its width, so it keeps its thickness and never vanishes.
+    """
     parts: list[str] = []
     nodes = 0
     padded = np.pad(field.astype(np.float32), 1)
+    # A line about 1 px wide blurs to a peak near `level`: it would be cut wherever the samples dip below it. Where
+    # the local peak is low, raise the field so the line is cut at PEAK_FRACTION of its own peak. Big shapes (peak 1) stay.
+    peak = ndi.gaussian_filter(ndi.maximum_filter(padded, size=PEAK_WINDOW), PEAK_SMOOTH)
+    padded *= np.clip(level / (PEAK_FRACTION * np.maximum(peak, 1e-3)), 1.0, MAX_BOOST)
+    up = _upsample_factor(padded.shape)
+    if up > 1:
+        padded = ndi.zoom(padded, up, order=3, grid_mode=True, mode="nearest")
+    lo, hi = TOL_PER_WIDTH
+    per_width = lo + (hi - lo) * min(1.0, max(0.0, (simplify - 0.5) / 2.5))
     for contour in measure.find_contours(padded, level):
-        if smooth and len(contour) > 12 and np.allclose(contour[0], contour[-1]):
-            contour = _relax(contour)
+        if up > 1:
+            contour = (contour + 0.5) / up - 0.5  # back to pixel units of the padded field
+        area = _poly_area(contour)
+        if area < MIN_CONTOUR_AREA:
+            continue
+        width = 2 * area / max(float(np.linalg.norm(np.diff(contour, axis=0), axis=1).sum()), 1e-9)
+        if smooth and len(contour) > 12 and width >= THIN and np.allclose(contour[0], contour[-1]):
+            contour = _relax(contour, 4 * up + 1)
+        poly = contour
         if simplify > 0:
-            contour = measure.approximate_polygon(contour, simplify)
-        if len(contour) > 1 and np.allclose(contour[0], contour[-1]):
-            contour = contour[:-1]
-        if len(contour) < 3:
+            poly = measure.approximate_polygon(contour, min(simplify, max(0.05, per_width * width)))
+            if len(poly) < 4:  # closed: the first point is repeated, so this is fewer than three corners
+                poly = contour
+        if len(poly) > 1 and np.allclose(poly[0], poly[-1]):
+            poly = poly[:-1]
+        if len(poly) < 3:
             continue
         # find_contours gives (row, col) of pixel centres in the padded array; SVG pixel centre is +0.5.
-        pts = contour[:, ::-1] - 1 + 0.5 + np.array([ox, oy])
+        pts = poly[:, ::-1] - 1 + 0.5 + np.array([ox, oy])
         nodes += len(pts)
         parts.append(_closed_path(pts, smooth))
     return "".join(parts), nodes

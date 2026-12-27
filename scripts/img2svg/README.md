@@ -34,6 +34,8 @@ One line keeps one colour (colours are grouped by hue, so a blurry line does not
 
 Curves are smoothed from sub-pixel edges; sharp corners and straight runs stay sharp (untick *Smooth curves* for plain segments).
 
+Thin lines (about 1 px wide, solid or dashed, at any angle) are kept whole in the saved file, as the preview shows them. *Path simplify* is the largest error allowed for a big shape; a thin line only gets a fraction of its own width, so a high value rounds shapes but cannot break or delete a line. Saving looks at the image on a 3x finer grid (2x for images over about 1300 px, none over about 2000 px per colour), so a save takes a second or two.
+
 Colour mode tuning: *Max colours* (more = closer colours), *Line thickness* (lower % = thicker), *Faint line pickup* (lower = catches paler lines).
 
 Mouse wheel zooms in and out around the centre of the view; drag with the Move tool to pan, double-click to fit. Images over 4096 px are scaled down on load.
