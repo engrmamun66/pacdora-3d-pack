@@ -23,7 +23,7 @@
 - The `outerHTML` of the first element the SVG selector matches, read once the page has loaded, the element exists and its markup has stopped changing for 0.5 s.
 - If the root `<svg>` has no `xmlns`, it is added so the file opens on its own.
 - Before saving, the same fixes as `.claude/skills/fix-svg/scripts/fix_svg.py` are applied (`fixSvg` in `lib.js` is a port, keep the two in step): every `<image>` removed, `<input>` `<br>` `<hr>` `<img>` closed, `var(--...)` colours replaced, `&nbsp;` turned into `&#160;`. The result is checked as XML; if it is still invalid, the file is saved as it was and the popup log shows a warning (same as the script, which leaves such a file unchanged). The log also shows what was fixed per file.
-- File name is the page title, with `\ / : * ? " < > |` turned into ` - `. Empty title falls back to the last part of the URL. Same title twice gives `Title (1).svg`.
+- File name is the page title, with `\ / : * ? " < > |` turned into ` - `. Empty title falls back to the last part of the URL, written like a title (`custom-box-150010` becomes `Custom Box 150010`). If a page reports the same title as the page before it, the extension waits for the title to change (6 s, then 1.5 s if that keeps happening). If it never changes, the file is named from the URL instead and the popup log says so. The log also shows the title that was read for every file. Same title twice gives `Title (1).svg`.
 - Files go to the Chrome download folder. Files over about 1.4 MB are handed over through an offscreen document (blob URL) because Chrome refuses long data URLs.
 
 ## Try it without a real site

@@ -15,6 +15,21 @@ export function truncateBytes(text, max) {
   return out;
 }
 
+/** "https://x/dielines-detail/custom-box-150010?a=1" -> "Custom Box 150010" (same look as a page title). */
+export function titleFromUrl(url) {
+  try {
+    const last = new URL(url).pathname.split("/").filter(Boolean).pop() || new URL(url).hostname;
+    return decodeURIComponent(last)
+      .replace(/\.(html?|php|aspx?)$/i, "")
+      .replace(/[-_+]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/(^|\s)(\p{L})/gu, (_, sp, ch) => sp + ch.toUpperCase());
+  } catch {
+    return "";
+  }
+}
+
 /** "Gable Box | Site" -> "Gable Box - Site.svg". Falls back to the URL, then to a number. */
 export function fileNameFromTitle(title, url, index) {
   const clean = (s) =>
@@ -24,14 +39,7 @@ export function fileNameFromTitle(title, url, index) {
       .replace(/(?: -)+ /g, " - ") // "? \"" gave two separators in a row
       .replace(/^[\s.-]+|[\s.-]+$/g, "");
   let base = clean(title);
-  if (!base) {
-    try {
-      const last = new URL(url).pathname.split("/").filter(Boolean).pop() || new URL(url).hostname;
-      base = clean(decodeURIComponent(last));
-    } catch {
-      base = "";
-    }
-  }
+  if (!base) base = clean(titleFromUrl(url));
   if (!base) base = `page-${index + 1}`;
   base = truncateBytes(base, MAX_NAME_BYTES).replace(/[\s.]+$/g, "");
   if (RESERVED.test(base)) base += "_";

@@ -5,6 +5,8 @@ import { fileNameFromTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl, no
 const MAX_DATA_URL_BYTES = 1_400_000; // Chrome refuses data URLs over ~2 MB (after base64)
 const LOAD_TIMEOUT_MS = 60_000;
 const DOWNLOAD_TIMEOUT_MS = 20_000;
+const TITLE_WAIT_MS = 6000; // a title equal to the previous page's may just be late
+const TITLE_WAIT_AGAIN_MS = 1500; // ...but if that already happened, do not wait long every time
 const SETTLE_MS = 500; // the SVG markup must stay unchanged this long before we read it
 const LOG_LIMIT = 300;
 
@@ -61,7 +63,7 @@ async function setBadge(text, color) {
 
 // ---------- the function that runs inside each page ----------
 // Must be self-contained: it is serialized and injected.
-async function grabSvg(selector, maxWaitMs, settleMs) {
+async function grabSvg(selector, maxWaitMs, settleMs, prevTitle, titleWaitMs) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const find = () => document.querySelector(selector);
   try {
@@ -90,7 +92,16 @@ async function grabSvg(selector, maxWaitMs, settleMs) {
       stableSince = Date.now();
     }
   }
-  return { ok: true, html: last, title: document.title };
+  // Some sites keep the old title for a while (or for good). Give a title equal to the previous page's time to change.
+  let title = document.title;
+  let stale = false;
+  if (prevTitle && title.trim() === prevTitle.trim()) {
+    const t1 = Date.now();
+    while (Date.now() - t1 < titleWaitMs && document.title.trim() === prevTitle.trim()) await sleep(200);
+    title = document.title;
+    stale = title.trim() === prevTitle.trim();
+  }
+  return { ok: true, html: last, title, stale };
 }
 
 // ---------- steps ----------
@@ -146,7 +157,7 @@ async function grab(tabId, job, signal) {
         chrome.scripting.executeScript({
           target: { tabId },
           func: grabSvg,
-          args: [job.svgSelector, job.waitSec * 1000, SETTLE_MS],
+          args: [job.svgSelector, job.waitSec * 1000, SETTLE_MS, job.lastTitle || "", job.staleRun ? TITLE_WAIT_AGAIN_MS : TITLE_WAIT_MS],
         }),
         signal
       );
@@ -238,11 +249,17 @@ async function processOne(job, url, signal) {
   const tabId = await ensureTab(job);
   await navigate(tabId, url, signal);
   const r = await grab(tabId, job, signal);
+  if (r.title) job.lastTitle = r.title;
   if (!r.ok) throw new Error(r.error);
-  const name = fileNameFromTitle(r.title, url, job.index);
+  job.staleRun = r.stale ? (job.staleRun || 0) + 1 : 0;
+  // A title that never changed from the previous page is not this page's title: name the file from the URL instead.
+  const name = fileNameFromTitle(r.stale ? "" : r.title, url, job.index);
   const fixed = await repair(tabId, withSvgNamespace(r.html), signal);
   const saved = await saveSvg(fixed.text, name, signal);
-  return { saved, note: fixed.note, bad: !!fixed.bad };
+  const named = r.stale
+    ? `title "${r.title}" is the same as the previous page, named from the URL`
+    : `title: ${r.title}`;
+  return { saved, note: [named, fixed.note].filter(Boolean).join("; "), bad: !!fixed.bad || !!r.stale };
 }
 
 // ---------- the loop ----------
@@ -347,6 +364,8 @@ async function startJob() {
     svgSelector,
     delayMs: Math.max(0, Number(settings.delaySec ?? 1)) * 1000,
     waitSec: Math.max(1, Number(settings.waitSec ?? 20)),
+    lastTitle: "",
+    staleRun: 0,
     startedAt: Date.now(),
   };
   await chrome.storage.local.set({ queue: urls, queueSr: picked.map((x) => x.sr), job });
