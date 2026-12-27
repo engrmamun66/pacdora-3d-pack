@@ -99,3 +99,7 @@ button.x:hover:not(:disabled) { background: #fde8e6; color: var(--bad); }
 .row #parseMsg { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
+.folder { display: flex; align-items: center; gap: 8px; }
+.foldername { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foldername.bad { color: var(--bad); }
+.folder button { flex: none; }

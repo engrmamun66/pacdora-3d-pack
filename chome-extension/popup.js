@@ -1,4 +1,5 @@
 import { normalizeUrls } from "./lib.js";
+import { folderState, clearFolder } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { linkSelector: "a[href]", svgSelector: "#knife-traditional svg", delaySec: 1, waitSec: 20 };
@@ -248,6 +249,24 @@ function renderJob(job) {
   }
 }
 
+// ---------- save folder ----------
+async function renderFolder() {
+  const st = await folderState();
+  const el = $("folderName");
+  el.className = "foldername";
+  if (!st.handle) {
+    el.textContent = "Downloads folder (Chrome default)";
+    el.title = "";
+  } else if (st.perm === "granted") {
+    el.textContent = st.name;
+    el.title = st.name;
+  } else {
+    el.textContent = `${st.name}: access expired, choose it again`;
+    el.className = "foldername bad";
+  }
+  $("resetFolder").hidden = !st.handle;
+}
+
 // ---------- init ----------
 async function init() {
   const { urls, settings = {}, job = null } = await chrome.storage.local.get(["urls", "settings", "job"]);
@@ -261,6 +280,7 @@ async function init() {
   runningUrl = job?.status === "running" ? job.current || "" : "";
   setUrlList(urls);
   renderJob(job);
+  renderFolder();
 
   for (const id of ["linkSelector", "svgSelector", "fromSr", "toSr", "delaySec", "waitSec"]) $(id).addEventListener("input", saveSettingsSoon);
   $("parse").addEventListener("click", parse);
@@ -283,11 +303,17 @@ async function init() {
     const { url } = btn.closest("tr").dataset;
     mutateUrls((list) => list.filter((x) => x.url !== url));
   });
+  $("chooseFolder").addEventListener("click", () => chrome.runtime.openOptionsPage()); // the picker needs a tab, a popup closes
+  $("resetFolder").addEventListener("click", async () => {
+    await clearFolder();
+    renderFolder();
+  });
   $("start").addEventListener("click", start);
   $("stop").addEventListener("click", () => chrome.runtime.sendMessage({ type: "stop" }));
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes.urls) setUrlList(changes.urls.newValue);
+    if (changes.folderChangedAt) renderFolder();
     if (changes.job) renderJob(changes.job.newValue || null);
   });
 }

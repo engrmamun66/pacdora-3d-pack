@@ -1,5 +1,6 @@
 // Service worker: walks the saved URLs one by one in a single work tab,
 // reads the SVG element from each page and downloads it named after the page title.
+import { getFolder, saveToFolder } from "./store.js";
 import { fileNameFromTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl, normalizeUrls } from "./lib.js";
 
 const MAX_DATA_URL_BYTES = 1_400_000; // Chrome refuses data URLs over ~2 MB (after base64)
@@ -9,6 +10,8 @@ const TITLE_WAIT_MS = 6000; // a title equal to the previous page's may just be 
 const TITLE_WAIT_AGAIN_MS = 1500; // ...but if that already happened, do not wait long every time
 const SETTLE_MS = 500; // the SVG markup must stay unchanged this long before we read it
 const LOG_LIMIT = 300;
+
+class FolderError extends Error {} // the chosen save folder cannot be used: stop the run
 
 let running = false; // a loop is active in this worker instance
 let ctl = null; // AbortController of the active loop
@@ -202,7 +205,33 @@ async function waitDownload(id, signal) {
   throw new Error('Download did not finish. Turn off "Ask where to save each file" in Chrome settings > Downloads.');
 }
 
+async function folderAccess(dir) {
+  let perm = "denied";
+  try {
+    perm = await dir.queryPermission({ mode: "readwrite" });
+  } catch {
+    /* handle no longer usable */
+  }
+  if (perm !== "granted") {
+    throw new FolderError(`Access to the folder "${dir.name}" expired. Open "Choose folder", allow it again, then start.`);
+  }
+}
+
+async function saveIntoFolder(dir, text, name) {
+  await folderAccess(dir);
+  try {
+    return await saveToFolder(dir, name, new TextEncoder().encode(text));
+  } catch (e) {
+    if (["NotFoundError", "NotAllowedError", "InvalidStateError", "SecurityError"].includes(e.name)) {
+      throw new FolderError(`Cannot write to the folder "${dir.name}" (${e.name}). Choose it again.`);
+    }
+    throw e;
+  }
+}
+
 async function saveSvg(text, name, signal) {
+  const dir = await getFolder();
+  if (dir) return saveIntoFolder(dir, text, name);
   const bytes = new TextEncoder().encode(text);
   let blobUrl = null;
   let url;
@@ -268,6 +297,7 @@ async function runJob() {
   running = true;
   ctl = new AbortController();
   const { signal } = ctl;
+  let halted = "";
   const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20_000); // resets the 30 s idle timer
   try {
     const job = await getJob();
@@ -296,6 +326,10 @@ async function runJob() {
         await markDone(url);
       } catch (e) {
         if (signal.aborted) break;
+        if (e instanceof FolderError) {
+          halted = e.message;
+          break;
+        }
         entry.ok = false;
         entry.error = e?.message || String(e);
         job.failed++;
@@ -309,10 +343,11 @@ async function runJob() {
       if (job.index < queue.length) await sleep(job.delayMs, signal).catch(() => {});
     }
 
-    job.status = signal.aborted ? "stopped" : "done";
+    job.status = signal.aborted || halted ? "stopped" : "done";
     job.current = "";
     job.finishedAt = Date.now();
-    if (signal.aborted && stopNote) job.note = stopNote;
+    if (halted) job.note = halted;
+    else if (signal.aborted && stopNote) job.note = stopNote;
     const tabId = job.tabId;
     job.tabId = null;
     await setJob(job);
@@ -348,6 +383,14 @@ async function startJob() {
   if (!urls.length) {
     const range = settings.fromSr || settings.toSr ? ` in Sr ${from} to ${Number.isFinite(to) ? to : "last"}` : "";
     return { ok: false, error: `Nothing to download${range}: no rows, or every row there is marked as downloaded.` };
+  }
+  const dir = await getFolder();
+  if (dir) {
+    try {
+      await folderAccess(dir);
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
   }
   const svgSelector = String(settings.svgSelector || "").trim();
   if (!svgSelector) return { ok: false, error: "Enter the SVG selector." };

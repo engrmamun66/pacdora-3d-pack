@@ -18,6 +18,17 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "permissions": ["downloads", "offscreen", "scripting", "storage"],
-  "host_permissions": ["<all_urls>"]
+  "permissions": [
+    "downloads",
+    "offscreen",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "options_ui": {
+    "page": "folder.html",
+    "open_in_tab": true
+  }
 }

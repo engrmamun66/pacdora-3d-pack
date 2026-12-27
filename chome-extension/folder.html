@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Save folder - SVG Batch Downloader</title>
+  <link rel="stylesheet" href="folder.css">
+</head>
+<body>
+  <main>
+    <h1>Save folder</h1>
+    <p>Current: <strong id="current"></strong></p>
+    <p id="status" class="status" role="status"></p>
+    <div class="row">
+      <button id="choose" class="primary">Choose folder…</button>
+      <button id="allow" hidden>Allow access again</button>
+      <button id="reset">Use the Downloads folder</button>
+    </div>
+    <ul class="notes">
+      <li>With a folder chosen, the extension writes the files into it itself. They do not appear in Chrome's download list, and "Ask where to save each file" does not matter.</li>
+      <li>Chrome does not allow Downloads, Documents, Desktop or your home folder themselves. Pick or create a folder inside one of them.</li>
+      <li>After Chrome restarts it may ask you to allow the folder again. If a run says the access expired, use "Allow access again" here.</li>
+      <li>A name already taken gets a number: <code>Title (1).svg</code>.</li>
+    </ul>
+  </main>
+  <script type="module" src="folder.js"></script>
+</body>
+</html>
