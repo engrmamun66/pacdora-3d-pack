@@ -291,6 +291,82 @@ def test_sub_pixel_grid_is_only_used_where_it_fits_in_memory():
     assert core._upsample_factor((5000, 5000)) == 1
 
 
+def covered_scene(zoom: float = 1.0) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Blue lines, soft like a screenshot, and the same picture with grey lettering laid over them.
+
+    A rounded corner with a line going down, and a slot of two lines 5 px apart hanging from the top line.
+    The lettering is as opaque as paint and 2.6 px wide, like a watermark: a stem along the corner line that
+    hides it for 14 px, a stem along the left line of the slot, and a ring that crosses both lines of the slot."""
+    k = 4
+    w, h = round(220 * zoom), round(150 * zoom)
+    z = zoom * k
+    colour, lw = (30, 50, 170), round(1.8 * z)
+    big = Image.new("RGB", (w * k, h * k), "white")
+    d = ImageDraw.Draw(big)
+    d.arc((30 * z, 20 * z, 42 * z, 32 * z), 180, 270, fill=colour, width=lw)
+    d.line((36 * z, 20 * z, 200 * z, 20 * z), fill=colour, width=lw)
+    d.line((30 * z, 26 * z, 30 * z, 140 * z), fill=colour, width=lw)
+    for x in (110, 115):
+        d.line((x * z, 20 * z, x * z, 88 * z), fill=colour, width=lw)
+    d.arc((110 * z, 86 * z, 115 * z, 94 * z), 0, 180, fill=colour, width=lw)
+    clean = big.resize((w, h), Image.BOX).filter(ImageFilter.GaussianBlur(0.8 * zoom))
+    mark = Image.new("L", (w * k, h * k), 0)
+    m = ImageDraw.Draw(mark)
+    m.rectangle((28.7 * z, 52 * z, 31.3 * z, 66 * z), fill=255)
+    m.rectangle((108.7 * z, 54 * z, 111.3 * z, 66 * z), fill=255)
+    m.ellipse((103.5 * z, 54 * z, 121.5 * z, 72 * z), outline=255, width=round(2.6 * z))
+    a = np.asarray(mark.resize((w, h), Image.BOX).filter(ImageFilter.GaussianBlur(0.5 * zoom)), dtype=np.float32)[..., None] / 255.0
+    covered = np.asarray(clean, dtype=np.float32) * (1 - a) + 216 * a
+    return np.asarray(clean), np.clip(covered.round(), 0, 255).astype(np.uint8), {"lines": (30, 110, 115), "hidden": (53, 71)}
+
+
+def test_lines_hidden_by_lettering_are_joined_again():
+    # Where a letter lies right on a line nothing of the line is left under it. The line is cut, and the saved file must
+    # not keep the cut: the two ends are joined, also next to a corner and between two lines 5 px apart.
+    pieces = lambda m: ndi.label(m, structure=np.ones((3, 3)))[1]  # noqa: E731
+    for zoom in (1.0, 2.0):
+        clean, covered, info = covered_scene(zoom)
+        opts = core.Options(mode="color", colors=3, transparent=True)
+        rc, rv = core.process(clean, opts), core.process(covered, opts)
+        assert len(rc.layers) == len(rv.layers) == 1, (zoom, [layer.color for layer in rv.layers])
+        ac, av = painted(rc) > 0.5, painted(rv) > 0.5
+        assert pieces(av) == pieces(ac), (zoom, pieces(av), pieces(ac))  # the same pieces as without the lettering
+        rows = slice(round(info["hidden"][0] * zoom) - 2, round(info["hidden"][1] * zoom) + 2)
+        for x in info["lines"]:  # in every row of the stretch the lettering covers, the line is about as thick as it is elsewhere
+            cols = slice(round((x - 2.2) * zoom), round((x + 2.2) * zoom) + 1)
+            free, width = ac[rows, cols].sum(axis=1), av[rows, cols].sum(axis=1)
+            assert (width >= 0.6 * free).all() and (width <= free + 2 * zoom).all(), (zoom, x, free, width)
+        mid = round(112.5 * zoom)  # the two lines of the slot are not joined to each other
+        assert not av[rows, mid].any(), zoom
+
+
+def test_end_of_a_thin_line_has_a_direction_although_its_centre_zigzags():
+    # In a stretch two pixels wide the centre line takes one column or the other. The end still points along the line.
+    skel = np.zeros((50, 9), dtype=bool)
+    skel[20:38, 4] = True
+    skel[39, 3] = skel[38, 4] = True  # the second pixel from the end steps aside
+    skel[40, 4] = True  # the end
+    read = core._tip_direction(skel, np.array([40, 4]))
+    assert read is not None and read[1] >= 4.0, read
+    assert abs(read[0][0]) > 0.95 and abs(read[0][1]) < 0.3, read[0]  # along the line, not across it
+
+
+def test_dashes_under_lettering_are_not_joined():
+    # A dash cut off by a letter is not a line with a break: the gaps of a dashed line are real.
+    k, w, h = 4, 200, 60
+    big = Image.new("RGB", (w * k, h * k), "white")
+    d = ImageDraw.Draw(big)
+    for x0 in range(10, 190, 13):
+        d.line((x0 * k, 30 * k, (x0 + 8) * k, 30 * k), fill=(30, 50, 170), width=round(1.8 * k))
+    img = np.asarray(big.resize((w, h), Image.BOX).filter(ImageFilter.GaussianBlur(0.8)))
+    covered = img.copy()
+    covered[24:37, 96:99] = 216  # a stem across the line, over two of the gaps
+    opts = core.Options(mode="color", colors=1, transparent=True)
+    before, after = core.process(img, opts), core.process(covered, opts)
+    pieces = lambda r: ndi.label(painted(r) > 0.5, structure=np.ones((3, 3)))[1]  # noqa: E731
+    assert pieces(after) == pieces(before), (pieces(before), pieces(after))
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

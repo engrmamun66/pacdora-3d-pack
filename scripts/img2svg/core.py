@@ -193,11 +193,23 @@ WM_CHROMA = 8  # pale and within this of neutral grey = watermark. A line seen t
 WM_LUM = 185
 WM_LOOSE = 26  # away from a watermark: pale pixels this close to grey are dropped
 WM_DARK = 24  # a watermark stroke is at least this far from the background colour (a faint fringe of a line is not)
+WM_SPECK = 10  # px2: a smaller mark is where two faint lines cross, not a letter
 
 
-def _stroke_marks(mask: np.ndarray) -> np.ndarray:
-    """Drop features thinner than 3 px: they are the soft fringe of a line, not a watermark stroke."""
-    return ndi.binary_opening(mask, structure=np.ones((3, 3), dtype=bool)) if mask.any() else mask
+def _stroke_marks(mask: np.ndarray, width: int = 3, grey_ink: np.ndarray | None = None) -> np.ndarray:
+    """Keep the strokes of a watermark that are `width` px wide or more (the soft fringe of a line is 1 px).
+
+    With `grey_ink` the pixels that touch dark grey ink are left out too, and so are specks where faint lines cross:
+    this is for the thin strokes of lettering, which the fringe of a dark line could pass for."""
+    if not mask.any():
+        return mask
+    if grey_ink is not None and grey_ink.any():
+        mask = mask & ~ndi.binary_dilation(grey_ink, structure=np.ones((3, 3), dtype=bool))
+    mask = ndi.binary_opening(mask, structure=np.ones((width, width), dtype=bool))
+    if grey_ink is None or not mask.any():
+        return mask
+    lab, n = ndi.label(mask, structure=np.ones((3, 3), dtype=int))
+    return (np.bincount(lab.ravel(), minlength=n + 1) >= WM_SPECK)[lab] & (lab > 0)
 
 
 def _thin_marks(mask: np.ndarray) -> np.ndarray:
@@ -528,6 +540,140 @@ def _mend(own: np.ndarray, mine: np.ndarray, ink: np.ndarray, cov_all: np.ndarra
     return out
 
 
+def _walk(skel: np.ndarray, start: tuple[int, int], limit: float, stop=None) -> dict[tuple[int, int], float]:
+    """Centre-line pixels within `limit` px of `start`, following the line, with their distance along it."""
+    from collections import deque
+
+    h, w = skel.shape
+    dist = {start: 0.0}
+    queue = deque([start])
+    while queue:
+        p = queue.popleft()
+        if (stop is not None and stop(p)) or dist[p] >= limit:
+            continue
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                q = (p[0] + dy, p[1] + dx)
+                if (dy or dx) and q not in dist and 0 <= q[0] < h and 0 <= q[1] < w and skel[q]:
+                    dist[q] = dist[p] + (1.414 if dy and dx else 1.0)
+                    queue.append(q)
+    return dist
+
+
+def _tip_direction(skel: np.ndarray, tip: np.ndarray, reach: float = 12.0) -> tuple[np.ndarray, float] | None:
+    """Direction out of the tip of a centre line, and how many pixels of straight line it was read from.
+
+    Only the straight stretch behind the tip counts: a corner a few pixels back says nothing about where the
+    line goes at the tip."""
+    dist = _walk(skel, (int(tip[0]), int(tip[1])), reach)
+    order = sorted(dist, key=dist.get)
+    pts = np.array(order, dtype=float)
+    d = np.array([dist[p] for p in order])
+    best = None
+    for length in np.arange(3.0, reach + 0.01, 1.0):
+        part = pts[d <= length]
+        if len(part) < 3:
+            continue
+        m = part.mean(axis=0)
+        axis = np.linalg.eigh(np.cov((part - m).T))[1][:, 1]
+        if np.abs((part - m) @ np.array([-axis[1], axis[0]])).max() > 0.6 + 0.04 * length:  # a thin line's centre jumps half a pixel
+            break
+        if float((pts[0] - m) @ axis) < 0:
+            axis = -axis
+        best = (axis, float(np.ptp((part - m) @ axis)))
+    return best
+
+
+def _bridge_hidden(own: np.ndarray, ink: np.ndarray, cov_all: np.ndarray, lettering: np.ndarray, gap: int, edge: float) -> np.ndarray:
+    """Join the two ends of a line that a watermark letter has covered.
+
+    The letter is as opaque as paint, so under it nothing of the line is left. The line stops at one side of the
+    letter and starts again on the other. Two ends that stop at the lettering, point at each other and lie in line
+    are joined by a copy of the clean line between them. Edits `ink` and `cov_all` in place, returns the new layer."""
+    from scipy.spatial import cKDTree
+    from skimage.draw import line as draw_line
+    from skimage.morphology import skeletonize
+
+    skel = skeletonize(own)
+    h = max(0.8, _half_width(own, skel) - 0.25)  # half width of the line in px
+    near = ndi.binary_dilation(lettering, iterations=int(np.ceil(3 + h)))  # the centre line stops short of the end of a thick line
+    nbrs = ndi.convolve(skel.astype(np.uint8), np.ones((3, 3), dtype=np.uint8), mode="constant")  # counts the pixel itself
+    ends = np.argwhere(skel & (nbrs == 2) & near)
+    if len(ends) < 2:
+        return own
+    half, lw = h + 3.0, 2 * h
+    under = ndi.binary_dilation(lettering, iterations=2)  # the letter and its blur
+    lab, _ = ndi.label(skel, structure=ONES3)
+    size = np.bincount(lab.ravel())
+    free = np.bincount(lab[skel & (nbrs == 2) & ~near], minlength=size.size) > 0  # a piece with a loose end of its own
+    clean = ndi.binary_dilation(lettering, iterations=int(np.ceil(half)))  # the cross-section is clean outside of this
+    faces = []  # [end, heading, straight length behind the end, clean centre pixel, piece]
+    for e in ends:
+        read = _tip_direction(skel, e)
+        if read is None or read[1] < 4.0:
+            continue
+        behind = _walk(skel, (int(e[0]), int(e[1])), 40.0, stop=lambda p: not clean[p])
+        anchor = min((p for p in behind if not clean[p]), key=behind.get, default=None)
+        if anchor is not None:
+            faces.append([e.astype(float), read[0], read[1], np.array(anchor, dtype=float), int(lab[e[0], e[1]])])
+    far = max(16 * lw, 4 * gap) + 1.0
+    long_piece = 4 * max(gap, 6)
+    cost: dict[tuple[int, int], float] = {}
+    if len(faces) < 2:
+        return own
+    for i, j in sorted(cKDTree([f[0] for f in faces]).query_pairs(far)):
+        (ci, ui, li, ai, pi), (cj, uj, lj, aj, pj) = faces[i], faces[j]
+        d = float(np.linalg.norm(cj - ci))
+        if d < 1.5:
+            continue
+        if size[pi] < long_piece and size[pj] < long_piece and free[pi] and free[pj]:
+            continue  # two short pieces that end in the open are dashes, the gap between them is real
+        v = (cj - ci) / d
+        a1, a2 = float(v @ ui), float((-v) @ uj)
+        if a1 < 0.9 or a2 < 0.9:
+            continue
+        off = d * max(np.sqrt(max(0.0, 1 - a1 * a1)), np.sqrt(max(0.0, 1 - a2 * a2)))  # how far the two lines are apart
+        if off > 1.5 + 0.3 * lw + 0.02 * d + 0.25 * d / max(li, lj, 4.0):
+            continue
+        rr, cc = draw_line(int(round(ci[0])), int(round(ci[1])), int(round(cj[0])), int(round(cj[1])))
+        if float(near[rr, cc].mean()) < 0.8:
+            continue
+        limit = 2.5 * float(np.linalg.norm(aj - ai)) + 8.0
+        if (int(aj[0]), int(aj[1])) in _walk(skel, (int(ai[0]), int(ai[1])), limit):
+            continue  # the line already runs from one to the other
+        cost[(i, j)] = off + 0.01 * d
+    best: dict[int, tuple[float, int]] = {}
+    for (i, j), c in cost.items():
+        for a, b in ((i, j), (j, i)):
+            if a not in best or c < best[a][0]:
+                best[a] = (c, b)
+    segments = [(faces[i][3], faces[j][3]) for (i, j) in cost if best[i][1] == j and best[j][1] == i]
+    if not segments:
+        return own
+    pts = np.array([p for s in segments for p in s])
+    clear_half = h + max(3.0, h)
+    pad = int(clear_half) + 3
+    y0, y1 = max(int(pts[:, 0].min()) - pad, 0), min(int(pts[:, 0].max()) + pad + 1, own.shape[0])
+    x0, x1 = max(int(pts[:, 1].min()) - pad, 0), min(int(pts[:, 1].max()) + pad + 1, own.shape[1])
+    prof = np.zeros((y1 - y0, x1 - x0))
+    region = np.zeros(prof.shape, dtype=bool)
+    strip = np.zeros(prof.shape, dtype=bool)
+    cov_layer = np.where(ndi.binary_dilation(own, iterations=2), cov_all, 0.0)
+    for a, b in segments:
+        _extrude(cov_layer, a, b, half, prof, region, (y0, x0), strip, clear_half)
+    old = own[y0:y1, x0:x1]
+    cov_s, ink_s = cov_all[y0:y1, x0:x1], ink[y0:y1, x0:x1]
+    gone = old & under[y0:y1, x0:x1] & (region | strip)  # what the letter left of the line, under the copy
+    cov_s[gone] = 0.0
+    ink_s[gone] = False
+    np.maximum(cov_s, prof, out=cov_s)
+    new = prof >= edge
+    ink_s |= new
+    out = own.copy()
+    out[y0:y1, x0:x1] = (old & ~gone) | new
+    return out
+
+
 def _relabel_by_tint(rgb: np.ndarray, bgv: np.ndarray, area: np.ndarray, full: np.ndarray, colours: dict[int, np.ndarray]) -> None:
     """Fix the group of veiled pixels whose nearest clean line is another colour (edits `full` in place).
 
@@ -583,7 +729,11 @@ def _color_layers(rgb: np.ndarray, opts: Options, bg: RGB, removed: np.ndarray, 
     lum = rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
     pale = (lum > WM_LUM) if opts.auto_watermark else np.zeros(dist.shape, dtype=bool)
     neutral = pale & (sat < WM_CHROMA)
-    wm = _thin_marks(_stroke_marks(neutral & (dist > WM_DARK)) | (key if key is not None else False))  # they veil what lies under them
+    seed = neutral & (dist > WM_DARK)
+    picked = key if key is not None else False
+    wm = _thin_marks(_stroke_marks(seed) | picked)  # they veil what lies under them
+    # The lettering is only 2 to 3 px wide, too thin for `wm`. It hides a line under it all the same.
+    lettering = _thin_marks(_stroke_marks(seed, 2, ~pale & (sat < WM_LOOSE) & (dist > WM_DARK)) | picked) | wm
     near_wm = ndi.binary_dilation(wm, iterations=3) if wm.any() else wm
     # Away from a watermark every pale pixel that is nearly grey is dropped, which includes the faint fringe of a
     # line. Under a watermark only exact greys are: a line seen through it is pale but keeps a tint.
@@ -655,7 +805,10 @@ def _color_layers(rgb: np.ndarray, opts: Options, bg: RGB, removed: np.ndarray, 
             box = (slice(max(rows[0] - m, 0), rows[-1] + m + 1), slice(max(cols[0] - m, 0), cols[-1] + m + 1))
             fixed = np.zeros_like(own)
             fixed[box] = _mend(own[box], mine[box], ink[box], cov_all[box], zone[box], veil[box], gap, opts.edge)
+            if lettering.any():
+                fixed[box] = _bridge_hidden(fixed[box], ink[box], cov_all[box], lettering[box], gap, opts.edge)
             own = fixed
+            full[own] = i  # what the repair added is this colour's, whatever group the pixels were in
         mask = ndi.binary_dilation(own) & ink  # 1 px overlap with neighbouring colours: no seam
         layer = _make_layer(rgb_to_hex(colour), mask, cov_all, opts.edge, keep_iter=1)
         if layer:
