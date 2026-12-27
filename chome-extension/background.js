@@ -254,7 +254,7 @@ async function runJob() {
   const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20_000); // resets the 30 s idle timer
   try {
     const job = await getJob();
-    const { queue } = await chrome.storage.local.get("queue");
+    const { queue, queueSr = [] } = await chrome.storage.local.get(["queue", "queueSr"]);
     if (!job || job.status !== "running" || !Array.isArray(queue)) return;
     await setBadge(String(job.index), "#0b6bcb");
 
@@ -268,7 +268,7 @@ async function runJob() {
       }
       job.current = url;
       await setJob(job);
-      const entry = { i: job.index + 1, url };
+      const entry = { i: queueSr[job.index] ?? job.index + 1, url }; // i = Sr number in the popup table
       try {
         const r = await processOne(job, url, signal);
         entry.name = r.saved;
@@ -321,8 +321,17 @@ async function runJob() {
 async function startJob() {
   if (running) return { ok: false, error: "A download is already running." };
   const { settings = {} } = await chrome.storage.local.get("settings");
-  const urls = (await getUrls()).filter((x) => !x.done).map((x) => x.url); // oldest first
-  if (!urls.length) return { ok: false, error: "Nothing to download: the list is empty or every URL is marked as downloaded." };
+  // Range by the Sr number shown in the popup (position in the list, starting at 1).
+  const from = Math.max(1, parseInt(settings.fromSr, 10) || 1);
+  const to = parseInt(settings.toSr, 10) || Infinity;
+  const picked = (await getUrls())
+    .map((x, i) => ({ url: x.url, done: x.done, sr: i + 1 }))
+    .filter((x) => x.sr >= from && x.sr <= to && !x.done); // oldest first
+  const urls = picked.map((x) => x.url);
+  if (!urls.length) {
+    const range = settings.fromSr || settings.toSr ? ` in Sr ${from} to ${Number.isFinite(to) ? to : "last"}` : "";
+    return { ok: false, error: `Nothing to download${range}: no rows, or every row there is marked as downloaded.` };
+  }
   const svgSelector = String(settings.svgSelector || "").trim();
   if (!svgSelector) return { ok: false, error: "Enter the SVG selector." };
   const job = {
@@ -340,7 +349,7 @@ async function startJob() {
     waitSec: Math.max(1, Number(settings.waitSec ?? 20)),
     startedAt: Date.now(),
   };
-  await chrome.storage.local.set({ queue: urls, job });
+  await chrome.storage.local.set({ queue: urls, queueSr: picked.map((x) => x.sr), job });
   runJob();
   return { ok: true };
 }

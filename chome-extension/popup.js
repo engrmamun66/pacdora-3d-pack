@@ -37,8 +37,15 @@ function collectLinks(selector) {
 // ---------- settings ----------
 let saveTimer = null;
 
+const srValue = (id) => {
+  const n = parseInt($(id).value, 10);
+  return n >= 1 ? n : null; // empty = no limit
+};
+
 function readSettings() {
   return {
+    fromSr: srValue("fromSr"),
+    toSr: srValue("toSr"),
     linkSelector: $("linkSelector").value.trim(),
     svgSelector: $("svgSelector").value.trim(),
     delaySec: Number($("delaySec").value) || 0,
@@ -194,6 +201,7 @@ async function parse() {
 async function start() {
   const s = readSettings();
   if (!s.svgSelector) return say("startMsg", "Enter the SVG selector.", "bad");
+  if (s.fromSr && s.toSr && s.fromSr > s.toSr) return say("startMsg", "From Sr must not be bigger than To Sr.", "bad");
   const err = badSelector(s.svgSelector);
   if (err) return say("startMsg", "Invalid selector: " + err, "bad");
   await saveSettings();
@@ -228,7 +236,7 @@ function renderJob(job) {
     what.textContent = e.ok ? e.name : e.error; // page-derived text: textContent only
     const where = document.createElement("span");
     where.className = "where";
-    where.textContent = `${e.i}. ${e.url}`;
+    where.textContent = `Sr ${e.i}: ${e.url}`;
     li.append(what, where);
     if (e.ok && e.note) {
       const note = document.createElement("span");
@@ -248,11 +256,13 @@ async function init() {
   $("svgSelector").value = s.svgSelector;
   $("delaySec").value = s.delaySec;
   $("waitSec").value = s.waitSec;
+  $("fromSr").value = s.fromSr || "";
+  $("toSr").value = s.toSr || "";
   runningUrl = job?.status === "running" ? job.current || "" : "";
   setUrlList(urls);
   renderJob(job);
 
-  for (const id of ["linkSelector", "svgSelector", "delaySec", "waitSec"]) $(id).addEventListener("input", saveSettingsSoon);
+  for (const id of ["linkSelector", "svgSelector", "fromSr", "toSr", "delaySec", "waitSec"]) $(id).addEventListener("input", saveSettingsSoon);
   $("parse").addEventListener("click", parse);
   $("clear").addEventListener("click", async () => {
     await chrome.storage.local.set({ urls: [] });
