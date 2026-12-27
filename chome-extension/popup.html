@@ -11,14 +11,21 @@
     <label for="linkSelector">Link selector</label>
     <input id="linkSelector" type="text" spellcheck="false" autocomplete="off" placeholder="a[href], .grid a, ...">
     <div class="row">
-      <button id="parseReplace" class="primary">Parse and replace list</button>
-      <button id="parseAdd">Add to list</button>
+      <button id="parse" class="primary">Parse and add to list</button>
+      <span id="parseMsg" class="msg" role="status"></span>
     </div>
-    <p id="parseMsg" class="msg" role="status"></p>
 
-    <label for="urls">Saved URLs <span id="count" class="muted"></span></label>
-    <textarea id="urls" rows="6" spellcheck="false" placeholder="One URL per line. You can edit this list."></textarea>
-    <div class="row"><button id="clear" class="link">Clear list</button></div>
+    <div class="listhead">
+      <span class="lbl">Saved URLs <span id="count" class="muted"></span></span>
+      <button id="clear" class="link">Clear list</button>
+    </div>
+    <div class="tablewrap">
+      <table id="urlTable">
+        <thead><tr><th class="sr">Sr</th><th>Link</th><th class="dl">Downloaded</th><th class="rm"><span class="sr-only">Remove</span></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="muted">No URLs yet. Parse a page to fill the list.</p>
+    </div>
   </section>
 
   <section aria-labelledby="h2">
@@ -48,6 +55,6 @@
       <ul id="log"></ul>
     </div>
   </section>
-  <script src="popup.js"></script>
+  <script type="module" src="popup.js"></script>
 </body>
 </html>

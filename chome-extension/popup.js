@@ -1,3 +1,5 @@
+import { normalizeUrls } from "./lib.js";
+
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { linkSelector: "a[href]", svgSelector: "#knife-traditional svg", delaySec: 1, waitSec: 20 };
 
@@ -32,7 +34,7 @@ function collectLinks(selector) {
   return { urls, matched: nodes.length };
 }
 
-// ---------- state ----------
+// ---------- settings ----------
 let saveTimer = null;
 
 function readSettings() {
@@ -44,32 +46,11 @@ function readSettings() {
   };
 }
 
-function readUrls() {
-  const out = [];
-  const seen = new Set();
-  for (const line of $("urls").value.split(/\r?\n/)) {
-    const u = line.trim();
-    if (u && !seen.has(u)) {
-      seen.add(u);
-      out.push(u);
-    }
-  }
-  return out;
-}
+const saveSettings = () => chrome.storage.local.set({ settings: readSettings() });
 
-function showCount() {
-  const n = readUrls().length;
-  $("count").textContent = n ? `(${n})` : "";
-}
-
-function save() {
-  return chrome.storage.local.set({ urls: readUrls(), settings: readSettings() });
-}
-
-function saveSoon() {
-  showCount();
+function saveSettingsSoon() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 300);
+  saveTimer = setTimeout(saveSettings, 300);
 }
 
 function say(id, text, kind = "") {
@@ -87,8 +68,100 @@ function badSelector(sel) {
   }
 }
 
+// ---------- the URL table ----------
+let urlList = []; // [{url, done}] in the order they were added
+let runningUrl = ""; // row being downloaded right now
+
+const getUrls = async () => normalizeUrls((await chrome.storage.local.get("urls")).urls);
+
+// Read, change, write under a lock shared with the worker (it marks rows as downloaded in the background).
+function mutateUrls(change) {
+  return navigator.locks.request("urls", async () => {
+    const list = await getUrls();
+    const next = change(list) || list;
+    await chrome.storage.local.set({ urls: next });
+  });
+}
+
+function shortLink(u) {
+  try {
+    const x = new URL(u);
+    const last = x.pathname.split("/").filter(Boolean).pop();
+    return last ? decodeURIComponent(last) : x.host;
+  } catch {
+    return u;
+  }
+}
+
+function renderUrls() {
+  const pending = urlList.filter((x) => !x.done).length;
+  $("count").textContent = urlList.length ? `(${urlList.length}, ${pending} to download)` : "";
+  $("empty").hidden = urlList.length > 0;
+  $("urlTable").hidden = urlList.length === 0;
+  $("clear").hidden = urlList.length === 0;
+  const rows = $("rows");
+  rows.replaceChildren();
+  for (let i = urlList.length - 1; i >= 0; i--) { // newest first
+    const { url, done } = urlList[i];
+    const tr = document.createElement("tr");
+    tr.dataset.url = url;
+    if (url === runningUrl) tr.className = "now";
+
+    const sr = document.createElement("td");
+    sr.className = "sr";
+    sr.textContent = String(i + 1);
+
+    const link = document.createElement("td");
+    link.className = "link";
+    const a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.title = url;
+    const text = document.createElement("span");
+    text.textContent = shortLink(url);
+    const icon = document.createElement("span");
+    icon.className = "ext";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "↗";
+    a.append(text, icon);
+    link.append(a);
+
+    const dl = document.createElement("td");
+    dl.className = "dl";
+    const label = document.createElement("label");
+    label.className = "switch";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = done;
+    box.setAttribute("aria-label", "Downloaded: " + shortLink(url));
+    const track = document.createElement("span");
+    track.className = "track";
+    label.append(box, track);
+    dl.append(label);
+
+    const rm = document.createElement("td");
+    rm.className = "rm";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "x";
+    x.title = "Remove from list";
+    x.setAttribute("aria-label", "Remove " + shortLink(url));
+    x.textContent = "×";
+    rm.append(x);
+
+    tr.append(sr, link, dl, rm);
+    rows.append(tr);
+  }
+}
+
+function setUrlList(list) {
+  urlList = normalizeUrls(list);
+  renderUrls();
+}
+
 // ---------- step 1 ----------
-async function parse(replace) {
+async function parse() {
   const sel = $("linkSelector").value.trim();
   if (!sel) return say("parseMsg", "Enter a link selector.", "bad");
   const err = badSelector(sel);
@@ -106,13 +179,15 @@ async function parse(replace) {
   if (!out.urls.length) {
     return say("parseMsg", out.matched ? "Matched elements have no links." : "Nothing matches that selector.", "bad");
   }
-  const old = replace ? [] : readUrls();
-  const known = new Set(old);
-  const fresh = out.urls.filter((u) => !known.has(u));
-  $("urls").value = [...old, ...fresh].join("\n");
-  await save();
-  showCount();
-  say("parseMsg", replace ? `Saved ${fresh.length} URLs.` : `Added ${fresh.length} new URLs (${out.urls.length - fresh.length} already in the list).`, "good");
+  let added = 0;
+  await mutateUrls((list) => {
+    const known = new Set(list.map((x) => x.url));
+    const fresh = out.urls.filter((u) => !known.has(u));
+    added = fresh.length;
+    return [...list, ...fresh.map((url) => ({ url, done: false }))];
+  });
+  const dup = out.urls.length - added;
+  say("parseMsg", `Added ${added} new${dup ? `, ${dup} already in the list` : ""}.`, "good");
 }
 
 // ---------- step 2 ----------
@@ -121,8 +196,7 @@ async function start() {
   if (!s.svgSelector) return say("startMsg", "Enter the SVG selector.", "bad");
   const err = badSelector(s.svgSelector);
   if (err) return say("startMsg", "Invalid selector: " + err, "bad");
-  if (!readUrls().length) return say("startMsg", "The URL list is empty. Parse a page first.", "bad");
-  await save();
+  await saveSettings();
   say("startMsg", "");
   const res = await chrome.runtime.sendMessage({ type: "start" });
   if (!res?.ok) say("startMsg", res?.error || "Could not start.", "bad");
@@ -133,6 +207,11 @@ function renderJob(job) {
   $("start").disabled = running;
   $("stop").disabled = !running;
   $("progress").hidden = !job;
+  const now = running ? job.current || "" : "";
+  if (now !== runningUrl) {
+    runningUrl = now;
+    renderUrls();
+  }
   if (!job) return;
   const pct = job.total ? Math.round((job.index / job.total) * 100) : 0;
   $("barFill").style.width = pct + "%";
@@ -163,29 +242,43 @@ function renderJob(job) {
 
 // ---------- init ----------
 async function init() {
-  const { urls = [], settings = {}, job = null } = await chrome.storage.local.get(["urls", "settings", "job"]);
+  const { urls, settings = {}, job = null } = await chrome.storage.local.get(["urls", "settings", "job"]);
   const s = { ...DEFAULTS, ...settings };
   $("linkSelector").value = s.linkSelector;
   $("svgSelector").value = s.svgSelector;
   $("delaySec").value = s.delaySec;
   $("waitSec").value = s.waitSec;
-  $("urls").value = urls.join("\n");
-  showCount();
+  runningUrl = job?.status === "running" ? job.current || "" : "";
+  setUrlList(urls);
   renderJob(job);
 
-  for (const id of ["linkSelector", "svgSelector", "delaySec", "waitSec", "urls"]) $(id).addEventListener("input", saveSoon);
-  $("parseReplace").addEventListener("click", () => parse(true));
-  $("parseAdd").addEventListener("click", () => parse(false));
+  for (const id of ["linkSelector", "svgSelector", "delaySec", "waitSec"]) $(id).addEventListener("input", saveSettingsSoon);
+  $("parse").addEventListener("click", parse);
   $("clear").addEventListener("click", async () => {
-    $("urls").value = "";
-    await save();
-    showCount();
+    await chrome.storage.local.set({ urls: [] });
     say("parseMsg", "List cleared.");
+  });
+  $("rows").addEventListener("change", (ev) => {
+    if (ev.target.type !== "checkbox") return;
+    const { url } = ev.target.closest("tr").dataset;
+    const done = ev.target.checked;
+    mutateUrls((list) => {
+      const item = list.find((x) => x.url === url);
+      if (item) item.done = done;
+    });
+  });
+  $("rows").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button.x");
+    if (!btn) return;
+    const { url } = btn.closest("tr").dataset;
+    mutateUrls((list) => list.filter((x) => x.url !== url));
   });
   $("start").addEventListener("click", start);
   $("stop").addEventListener("click", () => chrome.runtime.sendMessage({ type: "stop" }));
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.job) renderJob(changes.job.newValue || null);
+    if (area !== "local") return;
+    if (changes.urls) setUrlList(changes.urls.newValue);
+    if (changes.job) renderJob(changes.job.newValue || null);
   });
 }
 

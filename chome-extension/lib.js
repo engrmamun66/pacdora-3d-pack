@@ -106,3 +106,16 @@ export function fixSvg(text) {
 export function describeFix(counts) {
   return Object.entries(counts).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(", ");
 }
+
+/** Saved list items are {url, done}. Older versions stored plain strings. */
+export function normalizeUrls(list) {
+  const out = [];
+  const seen = new Set();
+  for (const it of Array.isArray(list) ? list : []) {
+    const url = String(typeof it === "string" ? it : it?.url || "").trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    out.push({ url, done: typeof it === "object" && !!it.done });
+  }
+  return out;
+}

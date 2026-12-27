@@ -13,7 +13,8 @@
 
 1. Open the page that lists the links, click the extension icon.
 2. **Link selector**: any CSS selector (`a[href]`, `.grid a`, `.card`). If it matches a link, that link is used. If it matches something else, the links inside it are used. Only `http(s)` links are kept, duplicates are dropped.
-3. **Parse and replace list** or **Add to list** (to collect several pages). The URLs are kept in `chrome.storage.local` and shown in the box, where you can edit them.
+3. **Parse and add to list** appends the links it finds. A URL already in the list is skipped, so you can parse many pages in a row. The list is kept in `chrome.storage.local`.
+   The list is a compact table, newest first: **Sr**, **Link** (opens in a new tab), **Downloaded** (switch) and **Remove**. Start only takes rows whose switch is off. A row is switched on after its file is saved. Switch it off again to download it again, for example for testing. A failed URL stays off.
 4. **SVG selector** (default `#knife-traditional svg`), **Pause between pages**, **Wait for the SVG up to**.
 5. **Start download**. A work tab opens and goes through the list. The popup can be closed; the badge shows the count, `OK` or `ERR` at the end. **Stop** or closing the work tab cancels.
 

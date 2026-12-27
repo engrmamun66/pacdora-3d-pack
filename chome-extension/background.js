@@ -1,6 +1,6 @@
 // Service worker: walks the saved URLs one by one in a single work tab,
 // reads the SVG element from each page and downloads it named after the page title.
-import { fileNameFromTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl } from "./lib.js";
+import { fileNameFromTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl, normalizeUrls } from "./lib.js";
 
 const MAX_DATA_URL_BYTES = 1_400_000; // Chrome refuses data URLs over ~2 MB (after base64)
 const LOAD_TIMEOUT_MS = 60_000;
@@ -15,6 +15,18 @@ let stopNote = "";
 // ---------- storage ----------
 const getJob = async () => (await chrome.storage.local.get("job")).job || null;
 const setJob = (job) => chrome.storage.local.set({ job });
+const getUrls = async () => normalizeUrls((await chrome.storage.local.get("urls")).urls);
+
+// Read the list fresh each time, under the lock the popup uses too: it may remove or toggle rows meanwhile.
+const markDone = (url) =>
+  navigator.locks.request("urls", async () => {
+    const list = await getUrls();
+    const item = list.find((x) => x.url === url);
+    if (item && !item.done) {
+      item.done = true;
+      await chrome.storage.local.set({ urls: list });
+    }
+  });
 
 // ---------- small utils ----------
 function sleep(ms, signal) {
@@ -248,6 +260,12 @@ async function runJob() {
 
     while (!signal.aborted && job.index < queue.length) {
       const url = queue[job.index];
+      const row = (await getUrls()).find((x) => x.url === url);
+      if (!row || row.done) { // removed or marked as downloaded while we were running
+        job.index++;
+        await setJob(job);
+        continue;
+      }
       job.current = url;
       await setJob(job);
       const entry = { i: job.index + 1, url };
@@ -258,6 +276,7 @@ async function runJob() {
         entry.warn = r.bad;
         entry.ok = true;
         job.ok++;
+        await markDone(url);
       } catch (e) {
         if (signal.aborted) break;
         entry.ok = false;
@@ -301,8 +320,9 @@ async function runJob() {
 
 async function startJob() {
   if (running) return { ok: false, error: "A download is already running." };
-  const { urls = [], settings = {} } = await chrome.storage.local.get(["urls", "settings"]);
-  if (!urls.length) return { ok: false, error: "The URL list is empty." };
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const urls = (await getUrls()).filter((x) => !x.done).map((x) => x.url); // oldest first
+  if (!urls.length) return { ok: false, error: "Nothing to download: the list is empty or every URL is marked as downloaded." };
   const svgSelector = String(settings.svgSelector || "").trim();
   if (!svgSelector) return { ok: false, error: "Enter the SVG selector." };
   const job = {
