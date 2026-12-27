@@ -10,6 +10,8 @@ const TITLE_WAIT_MS = 6000; // a title equal to the previous page's may just be 
 const TITLE_WAIT_AGAIN_MS = 1500; // ...but if that already happened, do not wait long every time
 const SETTLE_MS = 500; // the SVG markup must stay unchanged this long before we read it
 const LOG_LIMIT = 300;
+const PAUSE_MS = 1000; // between two pages
+const SVG_WAIT_MS = 45_000; // longest wait for the SVG element on one page
 
 class FolderError extends Error {} // the chosen save folder cannot be used: stop the run
 
@@ -31,7 +33,16 @@ const markDone = (url) =>
       item.done = true;
       await chrome.storage.local.set({ urls: list });
     }
+    await advanceFrom(list);
   });
+
+// Move "From Sr" forward to the first row that is not downloaded yet, so the next Start continues where this one ended.
+async function advanceFrom(list) {
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const from = Math.max(1, parseInt(settings.fromSr, 10) || 1);
+  const next = list.findIndex((x, i) => i + 1 >= from && !x.done) + 1; // 0 = none left
+  if (next > from) await chrome.storage.local.set({ settings: { ...settings, fromSr: next } });
+}
 
 // ---------- small utils ----------
 function sleep(ms, signal) {
@@ -160,7 +171,7 @@ async function grab(tabId, job, signal) {
         chrome.scripting.executeScript({
           target: { tabId },
           func: grabSvg,
-          args: [job.svgSelector, job.waitSec * 1000, SETTLE_MS, job.lastTitle || "", job.staleRun ? TITLE_WAIT_AGAIN_MS : TITLE_WAIT_MS],
+          args: [job.svgSelector, SVG_WAIT_MS, SETTLE_MS, job.lastTitle || "", job.staleRun ? TITLE_WAIT_AGAIN_MS : TITLE_WAIT_MS],
         }),
         signal
       );
@@ -340,7 +351,7 @@ async function runJob() {
       job.current = "";
       await setJob(job);
       await setBadge(String(job.index), "#0b6bcb");
-      if (job.index < queue.length) await sleep(job.delayMs, signal).catch(() => {});
+      if (job.index < queue.length) await sleep(PAUSE_MS, signal).catch(() => {});
     }
 
     job.status = signal.aborted || halted ? "stopped" : "done";
@@ -405,8 +416,6 @@ async function startJob() {
     note: "",
     tabId: null,
     svgSelector,
-    delayMs: Math.max(0, Number(settings.delaySec ?? 1)) * 1000,
-    waitSec: Math.max(1, Number(settings.waitSec ?? 20)),
     lastTitle: "",
     staleRun: 0,
     startedAt: Date.now(),

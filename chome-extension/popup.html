@@ -6,10 +6,26 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+  <button id="gear" type="button" class="gear" aria-label="Settings" aria-expanded="false" aria-controls="settings" title="Settings">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+
+  <section id="settings" class="settings" aria-labelledby="h0" hidden>
+    <h2 id="h0">Settings</h2>
+    <label for="linkSelector">Link selector</label>
+    <input id="linkSelector" type="text" spellcheck="false" autocomplete="off" placeholder="a[href].list-item">
+    <label for="svgSelector">SVG selector</label>
+    <input id="svgSelector" type="text" spellcheck="false" autocomplete="off" placeholder="#knife-traditional svg">
+    <label>Save to</label>
+    <div class="folder">
+      <span id="folderName" class="foldername"></span>
+      <button id="chooseFolder" type="button">Choose folder…</button>
+      <button id="resetFolder" type="button" class="link" hidden>Use Downloads</button>
+    </div>
+  </section>
+
   <section aria-labelledby="h1">
     <h2 id="h1"><span class="step">1</span>Collect links from this page</h2>
-    <label for="linkSelector">Link selector</label>
-    <input id="linkSelector" type="text" spellcheck="false" autocomplete="off" placeholder="a[href], .grid a, ...">
     <div class="row">
       <button id="parse" class="primary">Parse and add to list</button>
       <span id="parseMsg" class="msg" role="status"></span>
@@ -30,8 +46,6 @@
 
   <section aria-labelledby="h2">
     <h2 id="h2"><span class="step">2</span>Visit each URL and save the SVG</h2>
-    <label for="svgSelector">SVG selector</label>
-    <input id="svgSelector" type="text" spellcheck="false" autocomplete="off">
     <div class="pair">
       <div>
         <label for="fromSr">From Sr (first row)</label>
@@ -41,22 +55,6 @@
         <label for="toSr">To Sr (last row)</label>
         <input id="toSr" type="number" min="1" step="1" placeholder="last">
       </div>
-    </div>
-    <div class="pair">
-      <div>
-        <label for="delaySec">Pause between pages (s)</label>
-        <input id="delaySec" type="number" min="0" step="0.5">
-      </div>
-      <div>
-        <label for="waitSec">Wait for the SVG up to (s)</label>
-        <input id="waitSec" type="number" min="1" step="1">
-      </div>
-    </div>
-    <label>Save to</label>
-    <div class="folder">
-      <span id="folderName" class="foldername"></span>
-      <button id="chooseFolder" type="button">Choose folder…</button>
-      <button id="resetFolder" type="button" class="link" hidden>Use Downloads</button>
     </div>
     <div class="row">
       <button id="start" class="primary">Start download</button>
@@ -68,7 +66,6 @@
       <div class="bar"><div id="barFill"></div></div>
       <p id="progressText" class="muted"></p>
       <p id="current" class="current"></p>
-      <ul id="log"></ul>
     </div>
   </section>
   <script type="module" src="popup.js"></script>

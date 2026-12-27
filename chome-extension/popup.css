@@ -18,9 +18,11 @@ body {
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--paper);
+  position: relative;
 }
 section { padding: 14px 16px 12px; }
-section + section { border-top: 1px solid var(--line); background: var(--wash); }
+section.settings { background: var(--wash); border-bottom: 1px solid var(--line); }
+section[aria-labelledby="h2"] { border-top: 1px solid var(--line); background: var(--wash); }
 h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; font-weight: 650; }
 .step {
   display: inline-grid; place-items: center; width: 20px; height: 20px;
@@ -53,13 +55,6 @@ button:disabled { opacity: .5; cursor: default; }
 #barFill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 #progressText { margin: 6px 0 0; }
 .current { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#log { list-style: none; margin: 8px 0 0; padding: 0; max-height: 150px; overflow: auto; border-top: 1px solid var(--line); }
-#log li { padding: 4px 0 4px 18px; border-bottom: 1px solid var(--line); position: relative; font-size: 12px; word-break: break-all; }
-#log li::before { content: ""; position: absolute; left: 3px; top: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-#log li.fail::before { background: var(--bad); }
-#log li.fail .what { color: var(--bad); }
-#log .where { display: block; color: var(--muted); }
-#log .warn { color: #b45309; }
 
 /* URL table: borderless and compact */
 .listhead { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 3px; }
@@ -103,3 +98,10 @@ button.x:hover:not(:disabled) { background: #fde8e6; color: var(--bad); }
 .foldername { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .foldername.bad { color: var(--bad); }
 .folder button { flex: none; }
+
+.gear {
+  position: absolute; top: 8px; right: 10px; z-index: 2; display: grid; place-items: center;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted);
+}
+.gear:hover:not(:disabled), .gear[aria-expanded="true"] { background: var(--wash); color: var(--ink); }
+[hidden] { display: none !important; }

@@ -30,7 +30,15 @@ export function titleFromUrl(url) {
   }
 }
 
-/** "Gable Box | Site" -> "Gable Box - Site.svg". Falls back to the URL, then to a number. */
+/** A number at the end of the name moves to the front as letters, digit d -> 'a' + d: "Tray Dieline 100010" -> "baaaba Tray Dieline". */
+export function moveNumberToFront(name) {
+  const m = /^(.*\S)[\s-]+(\d+)$/.exec(name);
+  if (!m) return name;
+  const letters = [...m[2]].map((d) => String.fromCharCode(97 + Number(d))).join("");
+  return `${letters} ${m[1]}`;
+}
+
+/** "Gable Box | Site 12" -> "bc Gable Box - Site.svg". Falls back to the URL, then to a number. */
 export function fileNameFromTitle(title, url, index) {
   const clean = (s) =>
     String(s || "")
@@ -38,9 +46,8 @@ export function fileNameFromTitle(title, url, index) {
       .replace(/\s+/g, " ")
       .replace(/(?: -)+ /g, " - ") // "? \"" gave two separators in a row
       .replace(/^[\s.-]+|[\s.-]+$/g, "");
-  let base = clean(title);
-  if (!base) base = clean(titleFromUrl(url));
-  if (!base) base = `page-${index + 1}`;
+  let base = clean(title) || clean(titleFromUrl(url));
+  base = base ? moveNumberToFront(base) : `page-${index + 1}`;
   base = truncateBytes(base, MAX_NAME_BYTES).replace(/[\s.]+$/g, "");
   if (RESERVED.test(base)) base += "_";
   return `${base}.svg`;

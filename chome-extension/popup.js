@@ -2,7 +2,7 @@ import { normalizeUrls } from "./lib.js";
 import { folderState, clearFolder } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { linkSelector: "a[href]", svgSelector: "#knife-traditional svg", delaySec: 1, waitSec: 20 };
+const DEFAULTS = { linkSelector: "a[href].list-item", svgSelector: "#knife-traditional svg" };
 
 // ---------- runs inside the page being parsed ----------
 function collectLinks(selector) {
@@ -49,8 +49,6 @@ function readSettings() {
     toSr: srValue("toSr"),
     linkSelector: $("linkSelector").value.trim(),
     svgSelector: $("svgSelector").value.trim(),
-    delaySec: Number($("delaySec").value) || 0,
-    waitSec: Math.max(1, Number($("waitSec").value) || DEFAULTS.waitSec),
   };
 }
 
@@ -125,7 +123,7 @@ function renderUrls() {
     a.href = url;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
-    a.title = url;
+    a.setAttribute("aria-label", url); // no title tooltip: a long URL tooltip overflows the popup
     const text = document.createElement("span");
     text.textContent = shortLink(url);
     const icon = document.createElement("span");
@@ -227,26 +225,6 @@ function renderJob(job) {
   const label = { running: "Running", done: "Finished", stopped: "Stopped" }[job.status] || job.status;
   $("progressText").textContent = `${label}: ${job.index} of ${job.total} done, ${job.ok} saved, ${job.failed} failed.` + (job.note ? " " + job.note : "");
   $("current").textContent = running && job.current ? "Now: " + job.current : "";
-  const log = $("log");
-  log.replaceChildren();
-  for (const e of [...job.log].reverse().slice(0, 60)) {
-    const li = document.createElement("li");
-    if (!e.ok) li.className = "fail";
-    const what = document.createElement("span");
-    what.className = "what";
-    what.textContent = e.ok ? e.name : e.error; // page-derived text: textContent only
-    const where = document.createElement("span");
-    where.className = "where";
-    where.textContent = `Sr ${e.i}: ${e.url}`;
-    li.append(what, where);
-    if (e.ok && e.note) {
-      const note = document.createElement("span");
-      note.className = "where" + (e.warn ? " warn" : "");
-      note.textContent = e.note;
-      li.append(note);
-    }
-    log.append(li);
-  }
 }
 
 // ---------- save folder ----------
@@ -270,11 +248,10 @@ async function renderFolder() {
 // ---------- init ----------
 async function init() {
   const { urls, settings = {}, job = null } = await chrome.storage.local.get(["urls", "settings", "job"]);
+  if (settings.linkSelector === "a[href]") delete settings.linkSelector; // the old default: take the new one
   const s = { ...DEFAULTS, ...settings };
   $("linkSelector").value = s.linkSelector;
   $("svgSelector").value = s.svgSelector;
-  $("delaySec").value = s.delaySec;
-  $("waitSec").value = s.waitSec;
   $("fromSr").value = s.fromSr || "";
   $("toSr").value = s.toSr || "";
   runningUrl = job?.status === "running" ? job.current || "" : "";
@@ -282,9 +259,16 @@ async function init() {
   renderJob(job);
   renderFolder();
 
-  for (const id of ["linkSelector", "svgSelector", "fromSr", "toSr", "delaySec", "waitSec"]) $(id).addEventListener("input", saveSettingsSoon);
+  for (const id of ["linkSelector", "svgSelector", "fromSr", "toSr"]) $(id).addEventListener("input", saveSettingsSoon);
+  $("gear").addEventListener("click", () => {
+    const open = $("settings").hidden;
+    $("settings").hidden = !open;
+    $("gear").setAttribute("aria-expanded", String(open));
+  });
   $("parse").addEventListener("click", parse);
   $("clear").addEventListener("click", async () => {
+    const n = $("rows").children.length;
+    if (!n || !confirm(`Clear the whole list (${n} URL${n === 1 ? "" : "s"})?`)) return;
     await chrome.storage.local.set({ urls: [] });
     say("parseMsg", "List cleared.");
   });
@@ -301,6 +285,8 @@ async function init() {
     const btn = ev.target.closest("button.x");
     if (!btn) return;
     const { url } = btn.closest("tr").dataset;
+    const sr = btn.closest("tr").querySelector(".sr").textContent;
+    if (!confirm(`Remove row ${sr} from the list?\n\n${shortLink(url)}`)) return;
     mutateUrls((list) => list.filter((x) => x.url !== url));
   });
   $("chooseFolder").addEventListener("click", () => chrome.runtime.openOptionsPage()); // the picker needs a tab, a popup closes
@@ -314,6 +300,8 @@ async function init() {
     if (area !== "local") return;
     if (changes.urls) setUrlList(changes.urls.newValue);
     if (changes.folderChangedAt) renderFolder();
+    const fromSr = changes.settings?.newValue?.fromSr;
+    if (changes.settings && document.activeElement !== $("fromSr")) $("fromSr").value = fromSr || ""; // worker moved it forward
     if (changes.job) renderJob(changes.job.newValue || null);
   });
 }
