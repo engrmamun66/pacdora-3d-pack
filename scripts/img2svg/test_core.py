@@ -6,7 +6,8 @@ import sys
 import tempfile
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
+from scipy import ndimage as ndi
 
 sys.path.insert(0, os.path.dirname(__file__))
 import core  # noqa: E402
@@ -114,6 +115,83 @@ def test_colour_thickness_and_size_follow_original():
         im.save(wide)
         svg, _ = core.convert(wide, core.Options(mode="color", colors=1))
     assert 'width="5000" height="100"' in svg and 'viewBox="0 0 4096' in svg
+
+
+def painted(result: "core.Result") -> np.ndarray:
+    """Coverage the SVG paints, 0..1 per pixel (same soft edge as the preview)."""
+    w, h = result.size
+    out = np.zeros((h, w), np.float32)
+    for layer in result.layers:
+        fh, fw = layer.field.shape
+        view = out[layer.oy:layer.oy + fh, layer.ox:layer.ox + fw]
+        np.maximum(view, np.clip((layer.field - layer.level) * 4 + 0.5, 0, 1), out=view)
+    return out
+
+
+def veiled_scene(zoom: float = 1.0, alpha: float = 0.72, grey: int = 205) -> tuple[np.ndarray, np.ndarray]:
+    """A green and a blue line, soft like a screenshot, and the same picture with a pale grey mark over both.
+
+    The mark is a bar across both lines and a ring (like the bowl of a "P") that the blue line runs through."""
+    k = 4
+    w, h = round(300 * zoom), round(240 * zoom)
+    z = zoom * k
+    big = Image.new("RGB", (w * k, h * k), "white")
+    d = ImageDraw.Draw(big)
+    d.line((70 * z, 20 * z, 70 * z, 220 * z), fill=(150, 205, 140), width=round(3.2 * z))
+    d.line((110 * z, 20 * z, 110 * z, 220 * z), fill=(110, 120, 190), width=round(3.2 * z))
+    clean = big.resize((w, h), Image.BOX).filter(ImageFilter.GaussianBlur(0.8 * zoom))
+    mark = Image.new("L", (w * k, h * k), 0)
+    m = ImageDraw.Draw(mark)
+    m.rectangle((50 * z, 100 * z, 130 * z, 106 * z), fill=255)
+    m.ellipse((96 * z, 128 * z, 124 * z, 168 * z), outline=255, width=round(6 * z))
+    a = np.asarray(mark.resize((w, h), Image.BOX).filter(ImageFilter.GaussianBlur(0.8 * zoom)), dtype=np.float32)[..., None] / 255.0 * alpha
+    veiled = np.asarray(clean, dtype=np.float32) * (1 - a) + grey * a
+    return np.asarray(clean), np.clip(veiled.round(), 0, 255).astype(np.uint8)
+
+
+def test_watermark_over_lines_leaves_no_gap_at_any_scale():
+    for zoom in (1.0, 2.0):
+        clean, veiled = veiled_scene(zoom)
+        opts = core.Options(mode="color", colors=3, transparent=True)
+        rc, rv = core.process(clean, opts), core.process(veiled, opts)
+        assert len(rc.layers) == len(rv.layers) == 2, (zoom, [l.color for l in rv.layers])
+        for a, b in zip(sorted(l.color for l in rc.layers), sorted(l.color for l in rv.layers)):
+            assert all(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) <= 12 for i in (1, 3, 5)), (zoom, a, b)
+        for layer in rv.layers:  # every line is still one piece
+            on = (layer.field - layer.level) * 4 + 0.5 > 0.5
+            assert ndi.label(on, structure=np.ones((3, 3)))[1] == 1, (zoom, layer.color)
+        ac, av = painted(rc), painted(rv)
+        assert int((np.abs(ac - av) > 0.5).sum()) < 0.03 * int((ac > 0.5).sum()), zoom
+        # under the mark the line is as thick as it is elsewhere
+        cols = slice(round(100 * zoom), round(122 * zoom))
+        width = av[:, cols].sum(axis=1)
+        under, free = width[round(130 * zoom):round(166 * zoom)], width[round(180 * zoom):round(215 * zoom)]
+        assert abs(float(np.median(under)) - float(np.median(free))) < 0.5 * zoom, (zoom, np.median(under), np.median(free))
+
+
+def test_veiled_pixels_take_the_line_with_the_same_tint():
+    red, blue = np.array([205.0, 79.0, 79.0]), np.array([125.0, 134.0, 196.0])
+    rgb = np.full((1, 3, 3), 255, np.uint8)
+    rgb[0, 0] = (red * 0.28 + 205 * 0.72).round()  # red seen through a grey mark
+    rgb[0, 1] = (blue * 0.28 + 205 * 0.72).round()
+    rgb[0, 2] = (red * 0.28 + 205 * 0.72).round()
+    full = np.array([[1, 1, 0]], np.int32)  # the flood from the neighbouring lines got two of them wrong
+    core._relabel_by_tint(rgb, np.array([255, 255, 255]), np.ones((1, 3), bool), full, {0: blue, 1: red})
+    assert full.tolist() == [[1, 0, 1]], full
+
+
+def test_small_break_in_a_line_is_joined_with_the_same_width():
+    k, w, h = 4, 200, 120
+    big = Image.new("RGB", (w * k, h * k), "white")
+    d = ImageDraw.Draw(big)
+    d.line((10 * k, 60 * k, 96 * k, 60 * k), fill=(110, 120, 190), width=4 * k)
+    d.line((104 * k, 60 * k, 190 * k, 60 * k), fill=(110, 120, 190), width=4 * k)  # an 8 px break
+    img = np.asarray(big.resize((w, h), Image.BOX).filter(ImageFilter.GaussianBlur(0.8)))
+    res = core.process(img, core.Options(mode="color", colors=1, transparent=True, bridge=14))
+    a = painted(res)
+    free = float(a[:, 40:80].sum(axis=0).mean())
+    width = a[:, 92:109].sum(axis=0)
+    assert width.min() > free - 0.4 and width.max() < free + 0.4, (free, width)  # closed, and not fatter than the line
 
 
 if __name__ == "__main__":

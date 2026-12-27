@@ -19,6 +19,7 @@ Desktop app (Python + Tk) that traces an image into a real vector SVG and leaves
    - **Pick colour**: click the watermark; every pixel near that colour is dropped (raise *Colour tolerance* for soft edges).
    - **Erase box**: drag over a region to treat it as background.
    - **Auto-remove pale grey watermark** (Colour mode, on by default): drops light neutral-grey marks like a faint repeated logo or text. Coloured and dark lines are kept.
+     A line that runs under such a mark is rebuilt: when the mark hides a stretch of a line, the two clean ends on either side are joined with the same width and colour, so the line has no gap where the text was.
    - Specks are dropped automatically (size scales with the image). Line art has **Threshold** (or automatic).
 3. Switch **Result / Original** to check. Original shows removed pixels in red.
 4. **Save SVG…**. Output is filled evenodd paths, no embedded bitmap. `width`/`height` equal the original image size and the shapes sit at the same positions, so it overlays the source 1:1.
