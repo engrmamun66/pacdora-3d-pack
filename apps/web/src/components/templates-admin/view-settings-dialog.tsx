@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
 import { loadTemplateViewData, type TemplateViewData } from "@/app/doraadmin/template-view-actions";
-import type { WindowSpec } from "@packaging/dieline-engine";
+import type { WindowSpec, WatermarkSpec } from "@packaging/dieline-engine";
 import type { ViewSettings } from "@/lib/view-settings";
 import { ViewSettingsEditor } from "./view-settings-editor";
 
@@ -61,7 +61,7 @@ export function ViewSettingsButton({ slug, name, className }: { slug: string; na
 }
 
 /** The same editor inside a page section. It is always open: the saved template loads as soon as the section shows. */
-export function ViewSettingsInline({ slug, windows, reloadKey = 0, onSaved }: { slug: string; windows?: readonly WindowSpec[]; /** Change it to load the saved template again (after the page saved it); the editor stays open meanwhile. */ reloadKey?: number; onSaved?: (v: ViewSettings | null) => void }) {
+export function ViewSettingsInline({ slug, windows, watermark = null, reloadKey = 0, onSaved }: { slug: string; watermark?: WatermarkSpec | null; windows?: readonly WindowSpec[]; /** Change it to load the saved template again (after the page saved it); the editor stays open meanwhile. */ reloadKey?: number; onSaved?: (v: ViewSettings | null) => void }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -82,5 +82,5 @@ export function ViewSettingsInline({ slug, windows, reloadKey = 0, onSaved }: { 
       </div>
     );
   }
-  return <ViewSettingsEditor slug={slug} data={state.data} {...(windows ? { windows } : {})} {...(onSaved ? { onSaved } : {})} />;
+  return <ViewSettingsEditor slug={slug} data={state.data} watermark={watermark} {...(windows ? { windows } : {})} {...(onSaved ? { onSaved } : {})} />;
 }

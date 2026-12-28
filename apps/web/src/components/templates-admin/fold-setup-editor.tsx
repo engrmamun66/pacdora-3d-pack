@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
-import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldHingeSpec, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits } from "@packaging/dieline-engine";
+import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldHingeSpec, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
 import { Toggle } from "@/components/admin/pages/fields";
@@ -95,7 +95,10 @@ export function FoldSetupEditor({
   memoryKey,
   windows = [],
   onWindows,
+  watermark = null,
 }: {
+  /** The watermark of the admin settings, shown on the 3D box; null = switched off. */
+  watermark?: WatermarkSpec | null;
   /** Window holes new projects start with. They are cut into the 3D preview here. */
   windows?: readonly WindowSpec[];
   /** Given, the "Window holes" button opens the window editor and reports the result. */
@@ -877,7 +880,7 @@ export function FoldSetupEditor({
         <div className="flex min-w-0 flex-col gap-2 xl:min-w-0 xl:flex-1 xl:basis-0 xl:pl-2">
           <div className="relative overflow-hidden rounded-xl border bg-muted/40">
             {geo.geo ? (
-              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} boardGrain={boardLook.grain} boardEdge={{ color: boardLook.edge, flute: boardLook.flute }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
+              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} boardGrain={boardLook.grain} boardEdge={{ color: boardLook.edge, flute: boardLook.flute }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
             ) : (
               <p className="grid h-48 place-items-center px-4 text-center text-sm text-muted-foreground">{geo.error ?? "Fix the problems above to see the 3D preview."}</p>
             )}
@@ -1133,6 +1136,7 @@ export function FoldSetupEditor({
             setWindowsOpen(false);
           }}
           thickness={geo.thickness ?? 0}
+          watermark={watermark}
         />
       ) : null}
     </div>

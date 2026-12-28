@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { AppWindow, Pencil, Trash2 } from "lucide-react";
-import { WINDOW_SHAPE_LABELS, applyWindows, type DielineGeometry, type WindowShape, type WindowSpec } from "@packaging/dieline-engine";
+import { WINDOW_SHAPE_LABELS, applyWindows, type DielineGeometry, type WindowShape, type WindowSpec, type WatermarkSpec } from "@packaging/dieline-engine";
 import { renderDielineSvg } from "@packaging/render-svg";
 import { toDisplay, type Unit } from "@/components/dielines/units";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ export function TemplateWindowsField({
   onChange,
   thickness,
   boardColor = "#c9a574",
+  watermark = null,
 }: {
   geo: DielineGeometry | null;
   unavailable: string;
@@ -30,6 +31,8 @@ export function TemplateWindowsField({
   onChange: (w: WindowSpec[]) => void;
   thickness: number;
   boardColor?: string;
+  /** The watermark of the admin settings, shown on the 3D box; null = switched off. */
+  watermark?: WatermarkSpec | null;
 }) {
   const [editing, setEditing] = useState(false);
   const [unit, setUnit] = useState<Unit>("mm");
@@ -86,7 +89,7 @@ export function TemplateWindowsField({
         ) : <p className="p-6 text-center text-xs text-muted-foreground">No preview.</p>}
       </div>
 
-      <WindowEditorModal open={editing} geo={geo} value={value} unit={unit} onUnit={setUnit} onCancel={() => setEditing(false)} onDone={(next) => { onChange(next); setEditing(false); }} thickness={thickness} boardColor={boardColor} />
+      <WindowEditorModal open={editing} geo={geo} value={value} unit={unit} onUnit={setUnit} onCancel={() => setEditing(false)} onDone={(next) => { onChange(next); setEditing(false); }} thickness={thickness} boardColor={boardColor} watermark={watermark} />
     </div>
   );
 }

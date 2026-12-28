@@ -2,8 +2,9 @@
 
 import { InfoTip } from "./help-tip";
 import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ArrowDownLeft, ArrowUpRight, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ImageDown, Minus, Plus, RotateCcw, RotateCw, Save, Trash2 } from "lucide-react";
-import { applyWindows, createImportedGenerator, generateDieline, type DielineGeometry, type FlatDieline, type WindowSpec } from "@packaging/dieline-engine";
+import { applyWindows, createImportedGenerator, generateDieline, type DielineGeometry, type FlatDieline, type WindowSpec, type WatermarkSpec } from "@packaging/dieline-engine";
 import { importedStartParams } from "@/lib/imported-start";
 import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/template-view-actions";
 import { Button } from "@/components/ui/button";
@@ -66,12 +67,13 @@ function PadGroup({ title, children }: { title: string; children: React.ReactNod
  * client would; or use the buttons, and "Save view"
  * stores exactly what is on screen, including how far the box is folded.
  */
-export function ViewSettingsEditor({ slug, data, windows, onSaved, onDone }: { slug: string; data: TemplateViewData; /** Window holes to show instead of the saved ones (the admin page may have unsaved changes). */ windows?: readonly WindowSpec[]; onSaved?: (v: ViewSettings | null) => void; /** Called after an action button (save / remove) succeeded, so the host can close the editor. */ onDone?: () => void }) {
+export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSaved, onDone }: { slug: string; data: TemplateViewData; /** Shown on the box on screen, never on the saved product image. */ watermark?: WatermarkSpec | null; /** Window holes to show instead of the saved ones (the admin page may have unsaved changes). */ windows?: readonly WindowSpec[]; onSaved?: (v: ViewSettings | null) => void; /** Called after an action button (save / remove) succeeded, so the host can close the editor. */ onDone?: () => void }) {
   const ref = useRef<CartonViewHandle>(null);
   const [saved, setSaved] = useState<ViewSettings | null>(data.view);
   const [live, setLive] = useState<ViewSettings>(data.view ?? STANDARD_VIEW);
   const [progress, setProgress] = useState((data.view ?? STANDARD_VIEW).progress);
   const [busy, setBusy] = useState(false);
+  const [clean, setClean] = useState(false); // true only while the product image is taken: the box without its watermark
   const [productImage, setProductImage] = useState<string | null>(data.productImage);
   const built = useMemo(() => {
     try {
@@ -112,7 +114,10 @@ export function ViewSettingsEditor({ slug, data, windows, onSaved, onDone }: { s
 
   /** Take a picture of the box exactly as it is on screen and keep it as the template's list image. */
   async function saveProductImage() {
+    // The list image stays clean: the watermark comes off for the picture and is back before the screen is drawn again.
+    flushSync(() => setClean(true));
     const url = ref.current?.snapshot(PRODUCT_IMAGE);
+    setClean(false);
     if (!url) return notify.error("The 3D view is not ready yet.");
     setBusy(true);
     try {
@@ -183,6 +188,7 @@ export function ViewSettingsEditor({ slug, data, windows, onSaved, onDone }: { s
             progress={progress}
             outsideColor="#ffffff"
             insideColor="#c8a97e"
+            watermark={clean ? null : watermark}
             initialView={startView}
             onViewChange={(v) => setLive((old) => ({ ...v, progress: old.progress }))}
           />

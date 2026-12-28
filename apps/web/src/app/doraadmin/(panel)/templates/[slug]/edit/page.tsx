@@ -8,12 +8,12 @@ import { requireSuperAdmin } from "@/server/admin";
 import { readViewSettings } from "@/lib/view-settings";
 import { readTemplateWindows } from "@/lib/template-windows";
 import { templateStatus } from "@/lib/template-status";
-import { readSvgColors } from "@/server/site-settings";
+import { getWatermark, readSvgColors } from "@/server/site-settings";
 
 export const metadata = { title: "Edit template" };
 
 export default async function EditTemplatePage({ params }: PageProps<"/doraadmin/templates/[slug]/edit">) {
-  await requireSuperAdmin();
+  const admin = await requireSuperAdmin();
   const { slug } = await params;
   if (slug.length > 80) notFound();
   const [t, categories] = await Promise.all([
@@ -25,7 +25,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
   // Built-in templates whose generator has a board thickness get a "Default material" field.
   const thicknessParam = t.source === "builtin" ? getGenerator(t.generatorId).params.find((q) => q.key === "thickness") : undefined;
   const material = thicknessParam && thicknessParam.kind === "number" ? { min: thicknessParam.min, max: thicknessParam.max, value: t.defaultThickness } : null;
-  const { settings: svgColors } = await readSvgColors();
+  const [{ settings: svgColors }, watermark] = await Promise.all([readSvgColors(), getWatermark(admin)]);
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -34,6 +34,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
       />
       <TemplateWizard
         svgColors={svgColors}
+        watermark={watermark}
         key={t.updatedAt.getTime()}
         mode="edit"
         categories={categories.map((c) => ({ id: c.id, kind: c.kind as "use" | "model", name: c.name }))}

@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalSt
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, ExternalLink, FileUp, ImagePlus, RotateCcw, Trash2, Wand2 } from "lucide-react";
-import { applyWindows, createImportedGenerator, generateDieline, getPreset, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldSetup, type WindowSpec } from "@packaging/dieline-engine";
+import { applyWindows, createImportedGenerator, generateDieline, getPreset, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldSetup, type WindowSpec, type WatermarkSpec } from "@packaging/dieline-engine";
 import { SvgImportError, applyLineEdits, excludePaths, importSvg, stripAppLayers, suggestRoles, toFlatDieline, type ImportedDieline, type Role } from "@packaging/svg-import";
 import { Button } from "@/components/ui/button";
 import { saveTemplate } from "@/app/doraadmin/template-actions";
@@ -94,7 +94,7 @@ const mmToIn = (mm: number) => (mm / 25.4).toFixed(2);
  * Add or edit a template in steps: categories, SVG file, customise, details.
  * Built-in (parametric) templates only have categories and details to edit.
  */
-export function TemplateWizard({ mode, categories, initial, svgColors, onCreated }: { mode: "create" | "edit"; categories: WizardCategory[]; initial: WizardInitial; svgColors: SvgColorSettings; /** Called once a new template is saved, so the page can start the next one with an empty form. */ onCreated?: () => void }) {
+export function TemplateWizard({ mode, categories, initial, svgColors, watermark = null, onCreated }: { mode: "create" | "edit"; categories: WizardCategory[]; initial: WizardInitial; svgColors: SvgColorSettings; /** The watermark of the admin settings, shown on every 3D box of this page; null = switched off. */ watermark?: WatermarkSpec | null; /** Called once a new template is saved, so the page can start the next one with an empty form. */ onCreated?: () => void }) {
   const router = useRouter();
   const builtin = initial.source === "builtin";
   const steps = builtin ? ["Categories", "Details"] : ["Categories", "SVG file", "Clean up", "Customize", "3D fold", "Details & publish"];
@@ -591,7 +591,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
   ) : null;
   const foldSection = flat ? (
     <section aria-label="3D fold" className="flex flex-col gap-4">
-      <FoldSetupEditor flat={flat} fold={fold} stale={foldStale} startView={startView} windows={windows} onWindows={setWindows} {...(mode === "edit" ? { memoryKey: initial.slug } : {})} onQuickChange={setQuickOpen} {...(canClean ? { onEditLines: () => setLinesOpen(true) } : {})} onChange={(f) => { setFold(f); setFoldKey(flatKey); }} />
+      <FoldSetupEditor flat={flat} fold={fold} stale={foldStale} startView={startView} watermark={watermark} windows={windows} onWindows={setWindows} {...(mode === "edit" ? { memoryKey: initial.slug } : {})} onQuickChange={setQuickOpen} {...(canClean ? { onEditLines: () => setLinesOpen(true) } : {})} onChange={(f) => { setFold(f); setFoldKey(flatKey); }} />
       {linesOpen && dieline ? (
         <FoldLinesDialog
           lines={dieline.paths.filter((p) => !p.closed && p.id !== undefined && roles[p.style] === "crease").map((p) => ({ id: p.id!, pts: p.pts }))}
@@ -611,6 +611,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
         <InfoTip label="Window holes">Optional. Cut-outs in a panel that every new project starts with, for example a window on a food box. Clients can change them.</InfoTip>
       </div>
       <TemplateWindowsField
+        watermark={watermark}
         geo={windowGeo.geo}
         unavailable={builtin ? "This template has no dieline to place windows on." : "Set up the 3D fold first: window holes are placed on its panels."}
         value={windows}
@@ -822,7 +823,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
                   <h2 id="s-view" className="text-lg font-semibold">Starting 3D view</h2>
                   <InfoTip label="Starting 3D view">Set how the 3D preview looks when a client opens this template. It is saved on its own, not with the Save button below.{!builtin && !foldOk ? " Save the 3D fold first." : ""}</InfoTip>
                 </div>
-                <ViewSettingsInline slug={initial.slug} windows={windows} reloadKey={savedCount} onSaved={setStartView} />
+                <ViewSettingsInline slug={initial.slug} watermark={watermark} windows={windows} reloadKey={savedCount} onSaved={setStartView} />
               </section>
             ) : null}
           </div>
