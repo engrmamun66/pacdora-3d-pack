@@ -406,8 +406,8 @@ export function DielineTopBar({
             </button>
           )}
           {mode === "edit" && projectId ? (
-            <Link href={`/editor/${projectId}`} target="_blank" rel="noopener" aria-label="Open the artwork editor in a new tab" title="Open the artwork editor in a new tab" className={`${ghost} -ml-px w-8 justify-center rounded-l-none px-0`}>
-              <ExternalLink className="size-3.5" aria-hidden />
+            <Link href={`/editor/${projectId}`} target="_blank" rel="noopener" aria-label="Open the artwork editor in a new tab" title="Open the artwork editor in a new tab" className={`${ghost} -ml-px w-8 justify-center rounded-l-none !px-0`}>
+              <ExternalLink className="size-4 shrink-0" aria-hidden />
             </Link>
           ) : (
             <button
@@ -415,7 +415,7 @@ export function DielineTopBar({
               aria-label="Create a project and open the artwork editor in a new tab"
               title="Create a project and open the artwork editor in a new tab"
               disabled={saving || !canSave || opening || !onDesignNewTab}
-              className={`${ghost} -ml-px w-8 justify-center rounded-l-none px-0`}
+              className={`${ghost} -ml-px w-8 justify-center rounded-l-none !px-0`}
               onClick={async () => {
                 if (!onDesignNewTab) return;
                 setOpening(true);
@@ -426,7 +426,7 @@ export function DielineTopBar({
                 }
               }}
             >
-              <ExternalLink className="size-3.5" aria-hidden />
+              <ExternalLink className="size-4 shrink-0" aria-hidden />
             </button>
           )}
         </div>

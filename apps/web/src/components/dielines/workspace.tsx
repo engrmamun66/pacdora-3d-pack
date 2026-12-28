@@ -313,6 +313,9 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   const projectForm = useRef<HTMLFormElement>(null);
   const skipCheck = useRef(false);
   const [saved, setSaved] = useState<SavedOfTemplate[] | null>(null);
+  /** The "Design Online" button when it started this save: the editor opens afterwards instead of the project page. */
+  const designButton = useRef<HTMLButtonElement | null>(null);
+  const pageAfterSave = (id: string) => (designButton.current ? `/editor/${id}` : `/projects/${id}`);
   const checkThenSave = async () => {
     let list: SavedOfTemplate[] = [];
     if (mode.kind === "create") {
@@ -327,7 +330,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
       return;
     }
     skipCheck.current = true;
-    projectForm.current?.requestSubmit();
+    projectForm.current?.requestSubmit(designButton.current); // with the button, so its "next" value is sent along
     skipCheck.current = false;
   };
   /** Overwrite one of the saved projects with the values on screen (its own name and slug stay). */
@@ -336,7 +339,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     fd.set("name", p.name);
     const r = await updateProject(IDLE, fd);
     if (!r.ok) return { ok: false, message: r.message };
-    router.push(`/projects/${p.id}`);
+    router.push(pageAfterSave(p.id));
     return { ok: true, message: null };
   };
   const saveNew = async (newName: string, slug: string): Promise<{ ok: boolean; message: string | null }> => {
@@ -346,7 +349,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     fd.set("strict", "1");
     const r = await createProjectDraft(fd);
     if (!r.ok || !r.id) return { ok: false, message: r.message ?? "Could not save." };
-    router.push(`/projects/${r.id}`);
+    router.push(pageAfterSave(r.id));
     return { ok: true, message: null };
   };
 
@@ -605,6 +608,8 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
         onSubmit={(e) => {
           if (mode.kind !== "create" || skipCheck.current) return;
           e.preventDefault();
+          const by = (e.nativeEvent as SubmitEvent).submitter;
+          designButton.current = by instanceof HTMLButtonElement && by.name === "next" ? by : null;
           void checkThenSave();
         }}
       >
