@@ -832,8 +832,11 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
           <div className="min-w-0 text-sm" aria-live="polite">
             {problems.length ? <span className="text-destructive">{problems[0]}</span> : dirty ? <span className="font-medium">Unsaved changes</span> : <span className="text-muted-foreground">All changes saved</span>}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <Link href="/doraadmin/templates" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Back to list</Link>
+            {sourceOk && sourceUrl.trim() ? (
+              <a href={sourceUrl.trim()} target="_blank" rel="noopener noreferrer" title={`Open the source page: ${sourceUrl.trim()}`} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Source ↗</a>
+            ) : null}
             {isPublicStatus(initial.status) ? (
               <Link href={`/template/dieline/${initial.slug}`} target="_blank" rel="noreferrer" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Open public page ↗</Link>
             ) : (
