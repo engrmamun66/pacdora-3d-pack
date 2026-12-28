@@ -291,6 +291,7 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
     let rootId: string;
     let parts: FoldPart[] = [];
     let groundId: string | undefined;
+    let frontId: string | undefined;
     let safeAreas: SafeArea[];
     if (fold) {
       panels = fold.panels.map((p) => {
@@ -306,6 +307,7 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
       });
       rootId = fold.rootId;
       groundId = fold.groundId;
+      frontId = fold.frontId;
       parts = (fold.parts ?? []).map((q) => ({ rootId: q.rootId, placement: q.placement, ...(q.name ? { name: q.name } : {}), ...(q.timing ? { timing: q.timing } : {}) }));
       // A guide belongs to the panel that contains its first point (else its centre, else the root panel).
       safeAreas = guides.map((polygon) => {
@@ -366,7 +368,7 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
           : {}),
       },
       unverifiedDefaultsUsed: [],
-      foldTree: { rootId, panels, hinges, ...(parts.length > 0 ? { parts } : {}), ...(groundId ? { groundId } : {}) },
+      foldTree: { rootId, panels, hinges, ...(parts.length > 0 ? { parts } : {}), ...(groundId ? { groundId } : {}), ...(frontId ? { frontId } : {}) },
       cutLoops,
       slitLines,
       creaseLines,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FoldSetup } from "@packaging/dieline-engine";
-import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setGround, setMainName, setStepAngle, setStepNumber, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
+import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
 
 const sq = [0, 0, 10, 0, 10, 10, 0, 10];
 const setup: FoldSetup = {
@@ -120,6 +120,16 @@ describe("setGround", () => {
   });
   it("ignores a panel that does not exist", () => {
     expect("groundId" in setGround(setup, "zzz")).toBe(false);
+  });
+});
+
+describe("setFront", () => {
+  it("sets, replaces and clears the front panel and leaves the ground panel alone", () => {
+    const f = setFront(setGround(setup, "a"), "b");
+    expect([f.groundId, f.frontId]).toEqual(["a", "b"]);
+    expect(setFront(f, "a").frontId).toBe("a");
+    expect("frontId" in setFront(f, null)).toBe(false);
+    expect("frontId" in setFront(f, "zzz")).toBe(false);
   });
 });
 

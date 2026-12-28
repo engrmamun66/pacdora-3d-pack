@@ -111,6 +111,11 @@ export interface FoldTree {
    */
   readonly groundId?: string;
   /**
+   * The panel that faces the viewer in 3D when the box is closed (its printed side to the front). The model is
+   * turned about the vertical for it, so what lies on the ground stays there. Absent = as the ground panel leaves it.
+   */
+  readonly frontId?: string;
+  /**
    * Cut segments lying on an edge shared by two panels (e.g. tuck-lock slits at
    * the ends of a tuck crease). Each must coincide exactly with one shared edge.
    */

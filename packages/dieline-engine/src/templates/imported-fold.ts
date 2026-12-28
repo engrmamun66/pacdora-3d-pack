@@ -87,6 +87,8 @@ export interface FoldSetup {
    * Absent = automatic.
    */
   readonly groundId?: string;
+  /** The panel that faces the viewer in 3D when the box is closed (its front). Absent = automatic. */
+  readonly frontId?: string;
   /** Box settings (thickness, size mode, names of the sizes, flap sizes) the admin set. Absent = guessed. */
   readonly construction?: Construction;
 }
@@ -155,6 +157,7 @@ export function validateFoldSetup(setup: FoldSetup): string[] {
   for (const id of dupPanels) problems.push(`Panel id "${id}" is used more than once.`);
   if (!byId.has(setup.rootId)) problems.push(`The root panel "${setup.rootId}" does not exist.`);
   if (setup.groundId !== undefined && !byId.has(setup.groundId)) problems.push(`The ground panel "${setup.groundId}" does not exist.`);
+  if (setup.frontId !== undefined && !byId.has(setup.frontId)) problems.push(`The front panel "${setup.frontId}" does not exist.`);
 
   for (const p of panels) {
     const poly = p.polygon ?? [];

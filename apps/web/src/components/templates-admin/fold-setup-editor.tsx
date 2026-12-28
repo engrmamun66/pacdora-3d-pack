@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
 import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldHingeSpec, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits } from "@packaging/dieline-engine";
+import { frontTurnDeg } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setGround, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
+import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { notify } from "@/lib/notify";
 import { ConstructionEditor, PieceLinksEditor } from "./construction-editor";
@@ -259,37 +260,6 @@ export function FoldSetupEditor({
     else view.current?.resetView();
   }, [startView]);
 
-  // The flat sheet seen from above is the dieline turned over (up and down swapped), because the box folds upward and the print faces down.
-  // So when the sheet is fully open, the camera goes below it and shows it the way the dieline is drawn; when it folds, the camera goes back.
-  // Not while the view is locked, and not after the person moved the camera themselves while the sheet was open.
-  const flatNow = progress < 0.005;
-  const wasFlat = useRef(flatNow);
-  const turnedFrom = useRef<ViewSettings | null>(null);
-  const lookFromBelow = (smooth: boolean) => {
-    const h = view.current;
-    if (!h || h.isKeepView()) return;
-    const now = h.getView();
-    if (!now || now.elevationDeg <= -60) return; // already below
-    turnedFrom.current = now;
-    const to = { ...now, azimuthDeg: 0, elevationDeg: -89, rollDeg: 0 };
-    if (smooth) h.setViewSmooth(to);
-    else h.setView(to);
-  };
-  useEffect(() => {
-    if (wasFlat.current === flatNow) return;
-    wasFlat.current = flatNow;
-    if (flatNow) lookFromBelow(true);
-    else if (turnedFrom.current && view.current) {
-      const now = view.current.getView();
-      if (now) view.current.setViewSmooth({ ...turnedFrom.current, progress: now.progress });
-      turnedFrom.current = null;
-    }
-  });
-  // A sheet that is already open when the preview first appears (its start view or a fold amount of 0) is turned at once.
-  const onViewReady = () => {
-    if (flatNow) lookFromBelow(false);
-  };
-
   // Rings of panels found by the last detection (petals around a corner, for example): one fold line of each stays open, and the admin may choose which.
   const [rings, setRings] = useState<readonly FoldRing[]>([]);
   const [seamsOpen, setSeamsOpen] = useState(false);
@@ -314,7 +284,7 @@ export function FoldSetupEditor({
   const detectAgain = async () => {
     const ok = await confirmAction({
       title: "Detect panels and folds again?",
-      description: "This resets the fold setup: panel names and kinds, the base, the bottom, fold steps, directions and angles go back to what is detected. Window holes are kept. This cannot be undone.",
+      description: "This resets the fold setup: panel names and kinds, the base, the bottom, the front, fold steps, directions and angles go back to what is detected. Window holes are kept. This cannot be undone.",
       confirmLabel: "Detect again",
     });
     if (ok) detect();
@@ -332,6 +302,48 @@ export function FoldSetupEditor({
       return { geo: null, error: e instanceof Error ? e.message : "The 3D preview could not be built." };
     }
   }, [fold, problems, stale, flat, quick, previewSort, queue]);
+  /** How far the chosen front turns the box about the vertical (degrees). */
+  const frontDeg = useMemo(() => Math.round((geo.geo ? frontTurnDeg(geo.geo) ?? 0 : 0) * 100) / 100, [geo.geo]);
+
+  // The flat sheet seen from above is the dieline turned over (up and down swapped), because the box folds upward and the print faces down.
+  // So when the sheet is fully open, the camera goes below it and shows it the way the dieline is drawn; when it folds, the camera goes back.
+  // Not while the view is locked, and not after the person moved the camera themselves while the sheet was open.
+  const flatNow = progress < 0.005;
+  const wasFlat = useRef(flatNow);
+  const turnedFrom = useRef<ViewSettings | null>(null);
+  const lookFromBelow = (smooth: boolean) => {
+    const h = view.current;
+    if (!h || h.isKeepView()) return;
+    const now = h.getView();
+    if (!now || now.elevationDeg <= -60) return; // already below
+    turnedFrom.current = now;
+    const to = { ...now, azimuthDeg: frontDeg, elevationDeg: -89, rollDeg: 0 }; // turned with the box, so the sheet still reads as drawn
+    if (smooth) h.setViewSmooth(to);
+    else h.setView(to);
+  };
+  useEffect(() => {
+    if (wasFlat.current === flatNow) return;
+    wasFlat.current = flatNow;
+    if (flatNow) lookFromBelow(true);
+    else if (turnedFrom.current && view.current) {
+      const now = view.current.getView();
+      if (now) view.current.setViewSmooth({ ...turnedFrom.current, progress: now.progress });
+      turnedFrom.current = null;
+    }
+  });
+  // A sheet that is already open when the preview first appears (its start view or a fold amount of 0) is turned at once.
+  const onViewReady = () => {
+    if (flatNow) lookFromBelow(false);
+  };
+  // Another front turns the box: an open sheet seen from below turns the camera with it.
+  const seenFront = useRef(frontDeg);
+  useEffect(() => {
+    if (seenFront.current === frontDeg) return;
+    seenFront.current = frontDeg;
+    const h = view.current;
+    const now = h?.getView();
+    if (h && now && flatNow && !h.isKeepView() && now.elevationDeg <= -60) h.setView({ ...now, azimuthDeg: frontDeg });
+  }, [frontDeg, flatNow]);
 
   // Panel settings open in a dialog that slides down from the top; the last panel stays in it while it slides back up.
   const panelDialog = useRef<HTMLDialogElement>(null);
@@ -341,6 +353,9 @@ export function FoldSetupEditor({
   if (selPanel && selPanel !== lastPanel) setLastPanel(selPanel);
   const shownPanel = selPanel ?? lastPanel;
   const panelOpen = selPanel !== undefined;
+  /** Whether the panel in the dialog is the front of the 3D view, and whether it could be (a side wall of the closed box). */
+  const isFront = shownPanel !== undefined && fold?.frontId === shownPanel.id;
+  const canFront = useMemo(() => Boolean(geo.geo && shownPanel && geo.geo.foldTree.panels.some((p) => p.id === shownPanel.id) && frontTurnDeg(geo.geo, shownPanel.id) !== null), [geo.geo, shownPanel]);
   useEffect(() => {
     const d = panelDialog.current;
     if (!d) return;
@@ -763,6 +778,7 @@ export function FoldSetupEditor({
                     />
                     <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle" fontSize={nameFs} fill="#18181b" pointerEvents="none" {...(turn ? { transform: `rotate(-90 ${cx} ${cy})` } : {})}>{p.label}</text>
                     {roots.includes(p.id) ? <text x={cx} y={cy + nameFs * (turn ? 0 : 0.95)} {...(turn ? { dx: nameFs * 0.95 } : {})} textAnchor="middle" dominantBaseline="middle" fontSize={Math.min(size / 55, nameFs * 0.45)} fill="#2563eb" fontWeight="600" pointerEvents="none">{parts.length ? `BASE of ${pieceName(p.id).toLowerCase()}` : "BASE (stays flat)"}</text> : null}
+                    {fold.frontId === p.id ? <text x={cx} y={cy + nameFs * (turn ? 0 : roots.includes(p.id) ? 1.5 : 0.95)} {...(turn ? { dx: nameFs * (roots.includes(p.id) ? 1.5 : 0.95) } : {})} textAnchor="middle" dominantBaseline="middle" fontSize={Math.min(size / 55, nameFs * 0.45)} fill="#2563eb" fontWeight="600" pointerEvents="none">FRONT</text> : null}
                   </g>
                 );
               })}
@@ -960,6 +976,7 @@ export function FoldSetupEditor({
           </p>
           <div className="flex basis-full flex-wrap items-center gap-2">
             <Button type="button" variant="dark" size="sm" aria-pressed={fold.groundId === shownPanel.id} onClick={() => onChange(setGround(fold, fold.groundId === shownPanel.id ? null : shownPanel.id))} title="In the 3D view the box stands on this panel, with its printed side down.">{fold.groundId === shownPanel.id ? "Bottom of the 3D View ✓ (click to undo)" : "Set as bottom of the 3D View"}</Button>
+            <Button type="button" variant="dark" size="sm" aria-pressed={fold.frontId === shownPanel.id} disabled={!isFront && !canFront} onClick={() => onChange(setFront(fold, isFront ? null : shownPanel.id))} title={isFront || canFront ? "In the 3D view this panel faces the viewer when the box is closed." : "This panel faces up or down in the closed box, so it cannot be the front. Pick a side wall, or set the bottom first."}>{isFront ? "Front of the 3D View ✓ (click to undo)" : "Set as front of the 3D View"}</Button>
             <Button type="button" variant="dark" size="sm" disabled={roots.includes(shownPanel.id)} onClick={() => onChange(makeBase(fold, shownPanel.id))}>
               {roots.includes(shownPanel.id) ? "Already made as base ✓" : parts.length ? `Make this the base of its piece (${pieceName(roots[Math.max(0, pieceOf(fold, shownPanel.id))]!).toLowerCase()})` : "Make this the base (stays flat)"}
             </Button>

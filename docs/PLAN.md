@@ -715,6 +715,7 @@ Ignored line styles stay dropped from geometry, exports and 3D. In the template 
 - `FoldSetup.groundId` / `FoldTree.groundId` (optional; absent = automatic, old behaviour). `buildCartonModel` turns the closed carton so that panel's printed side faces down, keeps the front facing the viewer, and re-centres / re-measures it (`size` follows the turn).
 - Admin 3D fold step: "Bottom (on the ground)" select under the 3D preview, plus a "Put this on the ground" button on a selected panel. Saved with the fold (`foldSchema` in template-actions).
 - Existing templates are unchanged until a ground panel is chosen. A saved Starting 3D view was set for the old orientation, so set it again after choosing a ground panel.
+- **Front.** `FoldSetup.frontId` / `FoldTree.frontId` (optional): the panel that faces the viewer when the box is closed. `buildCartonModel` turns the box about the vertical for it (the same turn at every fold amount), so the bottom stays on the floor. Set with "Set as front of the 3D View" in the panel dialog; a panel that faces up or down in the closed box cannot be chosen (`frontTurnDeg` is null). Saving another front turns the saved Starting 3D view by the same angle (`lib/front-view.ts`), so clients keep seeing the side the admin saved.
 - Grid toggle also in the admin "Starting 3D view" editor. `CartonView.snapshot` hides the grid while it renders, so the saved product image and downloads never include it.
 
 ### Part sizes on the dieline page (imported templates)

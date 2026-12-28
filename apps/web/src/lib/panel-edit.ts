@@ -211,6 +211,7 @@ export function mergePanels(setup: FoldSetup, hingeId: string): PanelEdit {
     panels: setup.panels.filter((p) => p.id !== gone).map((p) => (p.id === a.id ? panel : p)),
     hinges: setup.hinges.filter((h) => h.id !== hinge.id).map((h) => (h.parentId === gone ? { ...h, parentId: a.id } : h)),
     ...(setup.groundId === gone ? { groundId: a.id } : {}),
+    ...(setup.frontId === gone ? { frontId: a.id } : {}),
   };
   return check(compactOrders(next));
 }

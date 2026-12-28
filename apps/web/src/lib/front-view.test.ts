@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { detectFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
+import { importSvg, suggestRoles, toFlatDieline } from "@packaging/svg-import";
+import { viewAfterFrontChange } from "./front-view";
+import type { StoredGeometry } from "./template-geometry";
+import { STANDARD_VIEW } from "./view-settings";
+
+/** An open tray: a 100 x 60 floor with a 30 mm wall on each side. */
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120"><path fill="none" stroke="#ff0000" d="M30 0H130V30H160V90H130V120H30V90H0V30H30Z"/><path fill="none" stroke="#0000ff" stroke-dasharray="2 2" d="M30 30H130M130 30V90M130 90H30M30 90V30"/></svg>`;
+const options = { unit: "mm", scale: 1, pxPerInch: 96 } as const;
+const dieline = importSvg(svg, options);
+const roles = suggestRoles(dieline.styles);
+const setup = detectFoldSetup(toFlatDieline(dieline, roles) as FlatDieline).setup;
+const mid = (p: FoldSetup["panels"][number], k: 0 | 1) => { const v = p.polygon.filter((_, i) => i % 2 === k); return (Math.min(...v) + Math.max(...v)) / 2; };
+const panelAt = (x: number, y: number) => setup.panels.find((p) => Math.abs(mid(p, 0) - x) < 1 && Math.abs(mid(p, 1) - y) < 1)!.id;
+const floor = panelAt(80, 60);
+const stored = (fold: Partial<FoldSetup>): StoredGeometry => ({ v: 1, dieline, roles, options, fold: { ...setup, rootId: floor, groundId: floor, ...fold }, referenceStyles: [] });
+const view = { ...STANDARD_VIEW, azimuthDeg: -152 };
+
+describe("viewAfterFrontChange", () => {
+  it("turns the saved camera with the box", () => {
+    // Without a front the top wall of the sheet faces the viewer; the bottom wall is the other way round.
+    expect(viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(80, 105) }))?.azimuthDeg).toBeCloseTo(28, 1);
+    const right = viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(145, 60) }))!.azimuthDeg;
+    const left = viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(15, 60) }))!.azimuthDeg;
+    expect(Math.abs(right - left)).toBeCloseTo(180, 1);
+    // ... and back when the front is cleared.
+    expect(viewAfterFrontChange({ ...view, azimuthDeg: 28 }, stored({ frontId: panelAt(80, 105) }), stored({}))?.azimuthDeg).toBeCloseTo(-152, 1);
+  });
+  it("leaves the view alone when the front did not change, turned nothing, or there is no view", () => {
+    const front = stored({ frontId: panelAt(80, 105) });
+    expect(viewAfterFrontChange(view, front, front)).toBeNull();
+    expect(viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(80, 15) }))).toBeNull();
+    expect(viewAfterFrontChange(null, stored({}), front)).toBeNull();
+  });
+  it("leaves the view alone when the bottom changed too", () => {
+    expect(viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(145, 60), groundId: panelAt(80, 15) }))).toBeNull();
+  });
+});

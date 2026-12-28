@@ -189,6 +189,33 @@ function groundTurn(geo: DielineGeometry, closed: Map<string, Mat4>): THREE.Quat
   return new THREE.Quaternion().setFromUnitVectors(down, new THREE.Vector3(0, -1, 0)).multiply(flip);
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** How the closed carton stands before a chosen front turns it: on its ground panel, else as described in buildCartonModel. */
+function closedStand(geo: DielineGeometry, closed: Map<string, Mat4>): THREE.Quaternion {
+  const standUp = (geo.foldTree.parts?.length ?? 0) > 0;
+  return groundTurn(geo, closed) ?? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), standUp ? -Math.PI / 2 : Math.PI);
+}
+
+/** Turn about the vertical (radians) that brings the front panel's printed side to the viewer (+z). Null: none chosen, or it faces up or down. */
+function frontTurn(geo: DielineGeometry, closed: Map<string, Mat4>): number | null {
+  const m = geo.foldTree.frontId ? closed.get(geo.foldTree.frontId) : undefined;
+  if (!m) return null;
+  const d = transformDirection(m, PRINTED_NORMAL);
+  const n = new THREE.Vector3(d.x, d.y, d.z).normalize().applyQuaternion(closedStand(geo, closed));
+  return Math.hypot(n.x, n.z) < 0.1 ? null : -Math.atan2(n.x, n.z);
+}
+
+/**
+ * How far (degrees about the vertical) the model is turned so that the chosen front panel, or `panelId`, faces the viewer.
+ * Null when there is no such panel, or when it faces up or down in the closed box and so cannot be a front.
+ */
+export function frontTurnDeg(geo: DielineGeometry, panelId = geo.foldTree.frontId): number | null {
+  if (!panelId) return null;
+  const turn = frontTurn({ ...geo, foldTree: { ...geo.foldTree, frontId: panelId } }, foldTree(geo.foldTree, { progress: 1 }));
+  return turn === null ? null : (turn * 180) / Math.PI;
+}
+
 /**
  * Build a three.js model of the carton from validated dieline geometry.
  * Every panel is a flat polygon placed by the engine's fold transforms; UVs are
@@ -330,13 +357,18 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   // A chosen ground panel decides which way is down. Otherwise, with extra parts (a lid on a box) the
   // parts are stacked along the sheet's normal, so that is "up": the model stands on its base.
   // Without parts the sheet's own y axis is up, as always.
-  const closedTurn = groundTurn(geo, closedWorld);
+  // A chosen front then turns the standing box about the vertical, by the same amount at every fold amount.
+  const facing = frontTurn(geo, closedWorld);
+  const yaw = facing === null ? null : new THREE.Quaternion().setFromAxisAngle(UP, facing);
+  const faced = (q: THREE.Quaternion | null) => (q && yaw ? yaw.clone().multiply(q) : q);
+  const closedTurn = faced(groundTurn(geo, closedWorld));
   const turnedBox = closedTurn ? foldedBounds(geo, closedWorld, closedTurn) : null;
   // The ground panel is what lies on the floor at every fold amount, so the turn follows where it is NOW. When it is the
   // base nothing changes; when it is another panel the flat sheet still lies on the floor (it is not hung from the closed box).
-  const turn = closedTurn ? groundTurn(geo, world) ?? closedTurn : null;
+  const turn = closedTurn ? faced(groundTurn(geo, world)) ?? closedTurn : null;
   const standUp = !turn && (geo.foldTree.parts?.length ?? 0) > 0;
-  const sizeFlat = turnedBox ? turnedBox.getSize(new THREE.Vector3()) : standUp ? new THREE.Vector3(flatSize.x, flatSize.z, flatSize.y) : flatSize;
+  const facedBox = turnedBox ?? (yaw ? foldedBounds(geo, closedWorld, faced(closedStand(geo, closedWorld))!) : null);
+  const sizeFlat = facedBox ? facedBox.getSize(new THREE.Vector3()) : standUp ? new THREE.Vector3(flatSize.x, flatSize.z, flatSize.y) : flatSize;
   const board = Number.isFinite(opts.thickness) && (opts.thickness as number) > 0 ? (opts.thickness as number) : 0;
   const layerGap = opts.layerGap ?? 0.3;
   const stacked = stackByFoldOrder(geo, closedWorld);
@@ -502,6 +534,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   object.name = "carton";
   // Flat frame is y-down. Make it y-up with the print facing +z, or (with parts) stand it on its base.
   if (turn) object.quaternion.copy(turn);
+  else if (yaw) object.quaternion.copy(faced(closedStand(geo, closedWorld))!);
   else object.rotation.x = standUp ? -Math.PI / 2 : Math.PI;
   object.add(inner);
   // The turn the model was built with, so a viewer that re-aims the object (a layout) can keep it standing the right way up.

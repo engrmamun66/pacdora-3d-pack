@@ -8,6 +8,7 @@ import { createImportedGenerator, getGenerator, getPreset, type FlatDieline, typ
 import { SvgImportError, importSvg, toFlatDieline, type ImportedDieline } from "@packaging/svg-import";
 import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometry";
 import { MAX_SVG_CHARS } from "@/lib/template-import";
+import { viewAfterFrontChange } from "@/lib/front-view";
 import { isHttpUrl } from "@/lib/http-url";
 import { isValidSlug } from "@/lib/slug";
 import { templateWindowsSchema } from "@/lib/template-windows";
@@ -15,6 +16,7 @@ import { windowsProblem } from "@/lib/template-windows-check";
 import { importedStartParams } from "@/server/imported-templates";
 import { TEMPLATE_STATUS_VALUES, isPublicStatus, isTemplateStatus, templateStatusLabel } from "@/lib/template-status";
 import { db } from "@/server/db";
+import { readViewSettings } from "@/lib/view-settings";
 import { requireSuperAdmin } from "@/server/admin";
 import { storage } from "@/server/storage";
 import { TEMPLATES_TAG } from "@/server/templates-public";
@@ -211,7 +213,7 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
 
   // The row being edited is found by its current address; a new address is only used when renaming.
   const current = v.mode === "edit" ? (v.originalSlug ?? v.slug) : v.slug;
-  const existing = await db.template.findUnique({ where: { id: current }, select: { source: true, generatorId: true, geometry: true, defaultThickness: true, _count: { select: { projects: true } } } });
+  const existing = await db.template.findUnique({ where: { id: current }, select: { source: true, generatorId: true, geometry: true, viewSettings: true, defaultThickness: true, _count: { select: { projects: true } } } });
 
   // ---- Edit a built-in template: details, order, categories and visibility (its geometry and address come from code).
   if (v.mode === "edit" && existing?.source === "builtin") {
@@ -280,10 +282,14 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
     if (bad) return { ok: false, message: bad };
   }
 
+  // Another front turns the box: the saved starting view turns with it. A new drawing is a new box, so its view is left alone.
+  const view = v.mode === "edit" && !v.svg && existing?.geometry ? viewAfterFrontChange(readViewSettings(existing.viewSettings), existing.geometry as unknown as StoredGeometry, geometry) : null;
+
   const data = {
     name: v.name,
     description: v.description,
     ...sourceUrlData(v.sourceUrl),
+    ...(view ? { viewSettings: view as Prisma.InputJsonValue } : {}),
     status: v.status,
     published: isPublicStatus(v.status),
     sortOrder: v.sortOrder,

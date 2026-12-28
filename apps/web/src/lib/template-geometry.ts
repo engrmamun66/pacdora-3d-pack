@@ -40,6 +40,8 @@ const foldSchema = z.object({
   construction: constructionSchema.optional(),
   /** The panel lying flat on the ground in 3D; absent = automatic. */
   groundId: z.string().min(1).max(40).optional(),
+  /** The panel facing the viewer in 3D; absent = automatic. */
+  frontId: z.string().min(1).max(40).optional(),
   parts: z
     .array(
       z.object({

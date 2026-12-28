@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { applyWindows, area, createImportedGenerator, detectFoldSetup, flattenOutline, generateDieline, type FlatDieline } from "@packaging/dieline-engine";
-import { buildCartonModel } from "../src";
+import { buildCartonModel, frontTurnDeg } from "../src";
 
 const geo = generateDieline("tuck-end-carton", { width: 100, depth: 50, height: 150 });
 
@@ -45,6 +45,46 @@ describe("buildCartonModel with a ground panel", () => {
   it("keeps the usual orientation when no ground panel is set", () => {
     const { size } = buildCartonModel(geo, { progress: 1 });
     expect(size.y).toBeCloseTo(150, 4);
+  });
+});
+
+describe("buildCartonModel with a front panel", () => {
+  const withIds = (ids: { groundId?: string; frontId?: string }) => ({ ...geo, foldTree: { ...geo.foldTree, ...ids } });
+  /** Where the printed side of a panel looks (it faces -z in the flat frame). */
+  const looks = (o: THREE.Object3D, id: string) => {
+    o.updateMatrixWorld(true);
+    return new THREE.Vector3(0, 0, -1).transformDirection(o.getObjectByName(id)!.matrixWorld);
+  };
+
+  it.each(["front", "right", "back", "left"])("turns the box so that the %s panel faces the viewer, still upright", (id) => {
+    const { object, size } = buildCartonModel(withIds({ frontId: id }), { progress: 1 });
+    expect(looks(object, id).z).toBeCloseTo(1, 5);
+    const side = id === "right" || id === "left";
+    expect([size.x, size.y, size.z].map((v) => Math.round(v))).toEqual(side ? [50, 150, 100] : [100, 150, 50]);
+    expect(worldBox(object).getCenter(new THREE.Vector3()).length()).toBeLessThan(1);
+  });
+
+  it("keeps the ground panel on the floor while another panel faces the viewer", () => {
+    const g = withIds({ groundId: "front", frontId: "right" });
+    const { object, size } = buildCartonModel(g, { progress: 1 });
+    expect(looks(object, "front").y).toBeCloseTo(-1, 5);
+    expect(looks(object, "right").z).toBeCloseTo(1, 5);
+    expect(worldBox(object.getObjectByName("front")!).max.y).toBeCloseTo(-size.y / 2, 3);
+    // Opening the box does not turn it: the ground panel lies the same way at every fold amount.
+    const along = (progress: number) => {
+      const m = buildCartonModel(g, { progress }).object;
+      m.updateMatrixWorld(true);
+      return new THREE.Vector3(1, 0, 0).transformDirection(m.getObjectByName("front")!.matrixWorld);
+    };
+    expect(along(0).distanceTo(along(1))).toBeLessThan(1e-5);
+  });
+
+  it("ignores a panel that lies on the ground, and says so", () => {
+    const g = withIds({ groundId: "front", frontId: "front" });
+    expect(frontTurnDeg(g)).toBeNull();
+    expect(buildCartonModel(g).object.quaternion.angleTo(buildCartonModel(withIds({ groundId: "front" })).object.quaternion)).toBeCloseTo(0, 6);
+    expect(frontTurnDeg(geo)).toBeNull();
+    expect(Math.abs(frontTurnDeg(geo, "back")!)).toBeCloseTo(180, 4);
   });
 });
 

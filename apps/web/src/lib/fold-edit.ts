@@ -342,6 +342,13 @@ export function setGround(fold: FoldSetup, panelId: string | null): FoldSetup {
   return panelId && fold.panels.some((p) => p.id === panelId) ? { ...rest, groundId: panelId } : rest;
 }
 
+/** Choose the panel that faces the viewer in 3D (the front of the box); null = automatic. */
+export function setFront(fold: FoldSetup, panelId: string | null): FoldSetup {
+  const { frontId: _old, ...rest } = fold;
+  void _old;
+  return panelId && fold.panels.some((p) => p.id === panelId) ? { ...rest, frontId: panelId } : rest;
+}
+
 /**
  * Replace the box settings. Empty fields are dropped, and nothing left removes them (the page then
  * uses its guessed values).
