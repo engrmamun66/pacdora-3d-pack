@@ -349,6 +349,30 @@ describe("fold detection on hand-written dielines", () => {
     expect(validateFoldSetup(setup)).toEqual([]);
   });
 
+  it("a side wall between two folds, with a slit above and below it, is a panel", () => {
+    // Bottom, side wall, inner wall in a row; the corner flaps above and below the side wall are only cut loose from it.
+    const flat = flatOf(
+      [rect(0, 0, 200, 140), line(100, 40, 140, 40), line(100, 100, 140, 100)],
+      [line(100, 0, 100, 140), line(140, 40, 140, 100), line(140, 0, 140, 40), line(140, 100, 140, 140)],
+    );
+    const { setup, warnings } = detectFoldSetup(flat);
+    expect(setup.panels.some((p) => Math.abs(polyArea(p.polygon) - 2400) < 1e-6)).toBe(true); // 40 x 60
+    expect(setup.panels.length - setup.hinges.length).toBe(1); // one piece
+    expect(warnings.join(" ")).not.toMatch(/handle slot/);
+    expect(validateFoldSetup(setup)).toEqual([]);
+  });
+
+  it("a thumb notch closed by a perforated line is empty space, not a panel", () => {
+    // The line between the two panels is cut and fold by turns, so the notch above it meets several separate cuts.
+    const flat = flatOf(
+      [rect(0, 0, 100, 100), line(40, 50, 40, 40, 60, 40, 60, 50), line(44, 50, 48, 50), line(52, 50, 56, 50)],
+      [line(0, 50, 44, 50), line(48, 50, 52, 50), line(56, 50, 100, 50)],
+    );
+    const { setup, warnings } = detectFoldSetup(flat);
+    expect(setup.panels).toHaveLength(2);
+    expect(warnings.join(" ")).toMatch(/handle slot/);
+  });
+
   it("a real flap (cut on the outline) is still a panel", () => {
     const flat = flatOf([closed(0, 0, 100, 0, 100, 60, 50, 60, 50, 80, 0, 80)], [line(0, 60, 50, 60), line(50, 60, 50, 80)]);
     const { warnings } = detectFoldSetup(flat);

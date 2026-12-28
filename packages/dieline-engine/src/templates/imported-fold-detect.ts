@@ -681,6 +681,9 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
 
   // 8b. A cut-out that a fold line closes (a handle slot: a U-shaped cut that starts and ends on a fold) is not a panel. Its region
   // has no closed cut shape of its own, only open cut lines and folds, and it sits inside another panel. It is empty space.
+  // Its cut is one run. A region with two or more separate cuts between its folds is a wall with a slit on two sides (the side wall
+  // of a tray, cut loose from the corner flaps above and below it), so it stays a panel. The dashes of a perforated line that closes
+  // a thumb notch lie on the fold line itself and do not count.
   const loopEdge = new Set<number>();
   for (const l of loops) {
     for (let i = 0; i < l.length; i++) {
@@ -706,9 +709,37 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
       }
     }
   }
+  const cutEdge = new Set<number>();
+  for (let e = 0; e < ne; e++) if (alive[e] && ekind[e] === CUT) cutEdge.add(Math.min(ea[e]!, eb[e]!) * (nv + 1) + Math.max(ea[e]!, eb[e]!));
+  const isWall = (vids: readonly number[]) => {
+    const next = (i: number) => vids[(i + 1) % vids.length]!;
+    const cut = vids.map((a, i) => cutEdge.has(Math.min(a, next(i)) * (nv + 1) + Math.max(a, next(i))));
+    const start = cut.indexOf(false);
+    if (start < 0) return false;
+    const folds = vids.flatMap((a, i) => (cut[i] ? [] : [a, next(i)]));
+    const from = folds[0]!;
+    const far = (v: number) => Math.hypot(pts.xs[v]! - pts.xs[from]!, pts.ys[v]! - pts.ys[from]!);
+    const to = folds.reduce((m, v) => (far(v) > far(m) ? v : m), from);
+    const dx = pts.xs[to]! - pts.xs[from]!;
+    const dy = pts.ys[to]! - pts.ys[from]!;
+    const offLine = (v: number) => Math.abs((pts.xs[v]! - pts.xs[from]!) * dy - (pts.ys[v]! - pts.ys[from]!) * dx) > 0.1 * Math.hypot(dx, dy);
+    const oneLine = !folds.some(offLine);
+    // Walk round from a fold and count the runs of cut line.
+    let runs = 0;
+    let counted = false;
+    for (let k = 0; k < vids.length; k++) {
+      const i = (start + k) % vids.length;
+      if (!cut[i]) counted = false;
+      else if (!counted && (!oneLine || offLine(vids[i]!) || offLine(next(i)))) {
+        counted = true;
+        runs++;
+      }
+    }
+    return runs >= 2;
+  };
   const pocket = new Set<number>();
   faces.forEach((f, fi) => {
-    if (f.material && openCuts[fi]! > 0 && closedCuts[fi] === 0 && openToVoid[fi] === 0) pocket.add(fi);
+    if (f.material && openCuts[fi]! > 0 && closedCuts[fi] === 0 && openToVoid[fi] === 0 && !isWall(f.vids)) pocket.add(fi);
   });
   for (const fi of pocket) faces[fi]!.material = false;
   if (pocket.size > 0) warnings.push(`${pocket.size} cut-out${pocket.size === 1 ? "" : "s"} that ${pocket.size === 1 ? "starts and ends" : "start and end"} on a fold line (a handle slot, for example) ${pocket.size === 1 ? "was" : "were"} left as empty space, not a panel.`);
