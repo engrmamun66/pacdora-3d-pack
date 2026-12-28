@@ -174,7 +174,7 @@ export function TemplatePreview({
             type="button"
             aria-pressed={backgroundId === null}
             onClick={() => setBackgroundId(null)}
-            className={`grid h-14 w-20 shrink-0 place-items-center rounded-lg border bg-[#f4f4f2] text-xs text-muted-foreground transition-shadow ${backgroundId === null ? "ring-2 ring-[var(--ink)]" : "hover:ring-2 hover:ring-border"}`}
+            className={`grid h-14 w-20 shrink-0 place-items-center rounded-lg border bg-linear-to-b from-[#c3c3c4] to-[#e3e3e3] text-xs text-zinc-600 transition-shadow ${backgroundId === null ? "ring-2 ring-[var(--ink)]" : "hover:ring-2 hover:ring-border"}`}
           >
             None
           </button>

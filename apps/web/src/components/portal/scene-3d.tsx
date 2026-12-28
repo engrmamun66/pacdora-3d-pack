@@ -6,6 +6,8 @@ import { applyWindows, createImportedGenerator, generateDieline } from "@packagi
 import { ShadowTool } from "@/components/viewer3d/shadow-menu";
 import { CameraViewTool } from "@/components/viewer3d/camera-view-menu";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
+import { STUDIO_BACKDROP_CSS } from "@/components/viewer3d/studio";
+import { boardOf } from "@/lib/board-look";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
 import type { PortalScene } from "@/server/portal";
@@ -37,6 +39,8 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
       return null;
     }
   }, [scene]);
+
+  const board = useMemo(() => (geo ? boardOf(geo) : null), [geo]);
 
   useEffect(() => onFoldable((geo?.foldTree.hinges.length ?? 0) > 0), [geo, onFoldable]);
 
@@ -88,8 +92,8 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   return (
     <div className="flex h-full flex-col">
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
-      <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundColor: "#f4f4f2", ...(backgroundUrl ? { backgroundImage: `url("${backgroundUrl}")` } : {}) }}>
-        <CartonView ref={view} className="size-full" transparent geo={geo} layout={layout} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={scene.threeD.outsideColor} insideColor={scene.threeD.insideColor} initialView={scene.initialView} watermark={scene.watermark} />
+      <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : STUDIO_BACKDROP_CSS }}>
+        <CartonView ref={view} className="size-full" transparent geo={geo} layout={layout} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={scene.threeD.outsideColor} insideColor={scene.threeD.insideColor} {...(board ? { thickness: board.thickness, boardGrain: board.look.grain, boardEdge: { color: board.look.edge, flute: board.look.flute }, surface: board.look.surface } : {})} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />
       </div>

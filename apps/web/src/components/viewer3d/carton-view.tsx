@@ -4,39 +4,14 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { DielineGeometry, WatermarkSpec } from "@packaging/dieline-engine";
 import { buildCartonModel, disposeCartonModel, type CartonModel, type TextureRect } from "@packaging/model3d";
 import { cameraToView, STANDARD_VIEW, viewToCamera, type ViewSettings } from "@/lib/view-settings";
 import { layoutInstances, layoutView, type LayoutSpec } from "@/lib/scene-layout";
 import { drawWatermark } from "@/lib/watermark-canvas";
-
-/** Fine, repeatable speckle and fibres, so a plain board colour reads as board and not as paint. */
-function paintGrain(c: CanvasRenderingContext2D, w: number, h: number, strength: number): void {
-  let seed = 0x9e3779b9;
-  const rnd = () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const dots = Math.min(220000, Math.round((w * h) / 28));
-  for (let i = 0; i < dots; i++) {
-    c.fillStyle = rnd() < 0.5 ? `rgba(70,45,15,${(0.07 * strength).toFixed(3)})` : `rgba(255,240,210,${(0.07 * strength).toFixed(3)})`;
-    c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 1.5, 1 + rnd() * 1.5);
-  }
-  c.lineWidth = 1;
-  const fibres = Math.min(9000, Math.round((w * h) / 700));
-  for (let i = 0; i < fibres; i++) {
-    const x = rnd() * w;
-    const y = rnd() * h;
-    c.strokeStyle = rnd() < 0.5 ? `rgba(60,38,10,${(0.06 * strength).toFixed(3)})` : `rgba(255,238,205,${(0.08 * strength).toFixed(3)})`;
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(x + (rnd() - 0.5) * 14, y + (rnd() - 0.5) * 3);
-    c.stroke();
-  }
-}
+import type { BoardSurface } from "@/lib/board-look";
+import { fluteEdge, flutePitch, paintGrain, paperRelief } from "./paper";
+import { aimFillLights, ContactShadow, fillLights, fitShadow, floorShadowMaterial, studioBackdrop, studioEnvironment } from "./studio";
 
 /**
  * The outside and inside of the carton as pictures: artwork (outside) or the board colour, with the board grain
@@ -52,8 +27,7 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
     w = art.width;
     h = art.height;
   } else {
-    const { min, max } = geo.cutBounds;
-    rect = { minX: min.x - 2, minY: min.y - 2, width: max.x - min.x + 4, height: max.y - min.y + 4 };
+    rect = sheetRect(geo);
     const px = Math.min(8, 4096 / Math.max(rect.width, rect.height));
     w = Math.ceil(rect.width * px);
     h = Math.ceil(rect.height * px);
@@ -68,7 +42,7 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
     else {
       c.fillStyle = color;
       c.fillRect(0, 0, w, h);
-      if (grain > 0) paintGrain(c, w, h, grain);
+      if (grain > 0) paintGrain(c, w, h, grain, pxPerMm);
     }
     if (spec) drawWatermark(c, geo, spec, rect, pxPerMm, mirror);
     return canvas;
@@ -76,36 +50,19 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
   return { outside: make(outsideColor, art && artRect ? art : null, false), inside: make(insideColor, null, true), rect };
 }
 
-/** The cut edge of corrugated board: two liners with a wavy core between them (the picture's height is the thickness). */
-const fluteCache = new Map<string, THREE.CanvasTexture>();
-function fluteTexture(color: string): THREE.CanvasTexture {
-  const cached = fluteCache.get(color);
-  if (cached) return cached;
-  const w = 128;
-  const h = 64;
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const c = canvas.getContext("2d")!;
-  c.fillStyle = color;
-  c.fillRect(0, 0, w, h);
-  c.strokeStyle = "rgba(70,45,15,0.55)";
-  c.lineWidth = 3;
-  c.beginPath();
-  for (let x = 0; x <= w; x++) {
-    const y = h / 2 + Math.sin((x / w) * Math.PI * 2 * 2) * (h * 0.28);
-    if (x === 0) c.moveTo(x, y);
-    else c.lineTo(x, y);
-  }
-  c.stroke();
-  c.fillStyle = "rgba(70,45,15,0.45)";
-  c.fillRect(0, 0, w, 6); // the two liners
-  c.fillRect(0, h - 6, w, 6);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  fluteCache.set(color, tex);
-  return tex;
+/** The part of the flat sheet (mm) the pictures cover when there is no artwork: the cut outline and a little around it. */
+function sheetRect(geo: DielineGeometry): TextureRect {
+  const { min, max } = geo.cutBounds;
+  return { minX: min.x - 2, minY: min.y - 2, width: max.x - min.x + 4, height: max.y - min.y + 4 };
+}
+
+/** A view that is not told what the board is: matt paper with a light tooth. */
+const PLAIN_PAPER: BoardSurface = { roughness: 0.75, insideRoughness: 0.9, gloss: 0, relief: 0.5 };
+
+/** The cut edge for the model: its colour and, on corrugated board, the flutes at their real distance. */
+function edgeOptions(edge: { color: string; flute?: boolean } | undefined, thickness: number) {
+  if (!edge) return {};
+  return { boardEdgeColor: edge.color, ...(edge.flute ? { boardEdgeTexture: fluteEdge(edge.color), edgePitchMm: flutePitch(thickness) * 2 } : {}) };
 }
 
 export interface CartonViewProps {
@@ -127,6 +84,10 @@ export interface CartonViewProps {
   boardGrain?: number | boolean;
   /** The cut edge of the board (with a thickness): its colour, and whether it shows corrugation. Default: a darker board colour. */
   boardEdge?: { color: string; flute?: boolean };
+  /** How the paper takes the light: matt or glossy, smooth or fibrous. Default: plain matt paper. */
+  surface?: BoardSurface | undefined;
+  /** What is behind the box: the grey photo studio (default) or the plain light colour of the pages, for pictures that lie on it. Read once, when the view is created. */
+  backdrop?: "studio" | "plain";
   className?: string;
   /** Slowly orbit the camera (the user can still drag). Default off. */
   autoRotate?: boolean;
@@ -177,8 +138,8 @@ export interface ShadowSettings {
   softness: number;
 }
 
-/** What a view starts with: the light the viewer always had (from the front right, high), shadow on. */
-export const DEFAULT_SHADOW: Omit<ShadowSettings, "on"> = { azimuthDeg: 39, elevationDeg: 51, strength: 0.18, softness: 0 };
+/** What a view starts with: the light from the front left, high, so the two walls seen from the usual corner differ clearly. Shadow on. */
+export const DEFAULT_SHADOW: Omit<ShadowSettings, "on"> = { azimuthDeg: -26, elevationDeg: 50, strength: 0.16, softness: 0.5 };
 
 /** What the sizes tool shows: the whole box (each part), the size of every panel, or both, in this unit. */
 export interface DimensionConfig {
@@ -258,12 +219,14 @@ export interface CartonViewHandle {
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, progress, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, className, autoRotate = false, transparent = false, shadows = true, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, progress, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
   const grainAmount = boardGrain === true ? 1 : boardGrain === false ? 0 : boardGrain;
+  const paper = surface ?? PLAIN_PAPER;
   const transparentAtStart = useRef(transparent);
+  const backdropAtStart = useRef(backdrop);
   const shadowsAtStart = useRef(shadows);
   const rotateOnlyAtStart = useRef(rotateOnly);
   const initialViewRef = useRef(initialView);
@@ -319,6 +282,10 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const dimTags = useRef<{ el: HTMLDivElement; at: THREE.Vector3 }[]>([]);
   const dimSide = useRef("");
   const dimTick = useRef<() => void>(() => {});
+  /** How far the box stands up from the floor: 0 = a flat sheet, 1 = a box. */
+  const standing = useRef(1);
+  /** Half of the distance (mm) from the middle that the shadow maps cover: the size of the box, or more when its parts lie apart. */
+  const shadowReach = useRef(100);
   const shadowCfg = useRef<ShadowSettings>({ on: shadows, ...DEFAULT_SHADOW });
   const gridObj = useRef<THREE.GridHelper | null>(null);
   const gridOn = useRef(false);
@@ -338,7 +305,11 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     camera: THREE.PerspectiveCamera;
     controls: OrbitControls;
     sun: THREE.DirectionalLight;
+    fill: THREE.DirectionalLight[];
     ground: THREE.Mesh;
+    contact: ContactShadow;
+    /** The paper's relief at the size of the sheet shown, kept until the board or the sheet changes. */
+    relief: { key: string; tex: THREE.Texture } | null;
     model: CartonModel | null;
     tex: THREE.CanvasTexture | null;
     texSource: HTMLCanvasElement | null;
@@ -466,6 +437,20 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     if (after !== before && gridOn.current) rebuildGrid();
   };
 
+  /** The shadow on the floor: as dark and soft as `shadowCfg` says, and gone when the sheet lies flat on it. */
+  const floorShadow = () => {
+    const t = three.current;
+    if (!t) return;
+    const c = shadowCfg.current;
+    const up = standing.current;
+    t.ground.visible = t.contact.mesh.visible = c.on && up > 0;
+    t.contact.strength = Math.min(1, c.strength * 2.6) * up;
+    const floor = t.ground.material as ReturnType<typeof floorShadowMaterial>;
+    floor.opacity = c.strength * Math.min(1, up * 3);
+    // Texels of blur: the higher the box, the softer the edge. The same width in mm when the shadow map covers a wider floor.
+    floor.uSoft.value = 1.5 + (c.softness * 45 * up * (frameBase()?.r ?? shadowReach.current)) / shadowReach.current;
+  };
+
   /** Put the sun, the shadow switch and the shadow darkness where `shadowCfg` says. */
   const applyShadow = () => {
     const t = three.current;
@@ -480,13 +465,15 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       });
     }
     t.sun.castShadow = c.on;
-    t.ground.visible = c.on;
-    (t.ground.material as THREE.ShadowMaterial).opacity = c.strength;
-    t.sun.shadow.radius = 1 + c.softness * 5; // texels of blur on the edge of the shadow
-    const r = frameBase()?.r ?? 100;
+    floorShadow();
+    t.sun.shadow.radius = 1.5 + c.softness * 12; // and on the box itself
+    const r = shadowReach.current;
     const az = (c.azimuthDeg * Math.PI) / 180;
     const el = (c.elevationDeg * Math.PI) / 180;
     t.sun.position.set(Math.sin(az) * Math.cos(el) * r * 5, Math.sin(el) * r * 5, Math.cos(az) * Math.cos(el) * r * 5);
+    fitShadow(t.sun, r);
+    aimFillLights(t.fill, r);
+    t.renderer.shadowMap.needsUpdate = true;
   };
 
   const notifyRotation = () => {
@@ -507,11 +494,6 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     t.camera.far = r * 50;
     t.camera.updateProjectionMatrix();
     applyShadow();
-    const sc = t.sun.shadow.camera as THREE.OrthographicCamera;
-    sc.left = sc.bottom = -r * 2;
-    sc.right = sc.top = r * 2;
-    sc.far = r * 10;
-    sc.updateProjectionMatrix();
   };
 
   const frame = () => {
@@ -544,7 +526,31 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
    */
   const placeLayout = () => {
     placeLayoutOnly();
+    redrawShadows();
     refreshDims(); // the box has moved: measure and draw again
+  };
+  /**
+   * The box moved or folded: draw its shadows again. They are kept between frames (turning the camera does not change them),
+   * so without this the box would go on wearing the shadow of its last shape.
+   */
+  const redrawShadows = () => {
+    const t = three.current;
+    if (!t?.model || (!shadowsAtStart.current && !shadowCfg.current.on)) return;
+    const boxes = [t.model.object, ...extras.current];
+    const whole = new THREE.Box3();
+    for (const o of boxes) {
+      o.updateMatrixWorld(true); // it was just put on the floor; measure it there
+      whole.expandByObject(o);
+    }
+    const size = whole.getSize(new THREE.Vector3());
+    const r = Math.max(size.x, size.y, size.z);
+    // Against the closed box, not the picture: parts set aside make the picture wide, not the box low.
+    standing.current = THREE.MathUtils.smoothstep(whole.max.y / Math.max(1, t.model.size.x, t.model.size.y, t.model.size.z), 0.01, 0.16);
+    // Unfolded, a second part can lie far from the middle: the shadows must reach it.
+    const far = Math.hypot(Math.max(-whole.min.x, whole.max.x), whole.max.y, Math.max(-whole.min.z, whole.max.z));
+    shadowReach.current = Math.max(frameBase()?.r ?? r, (far * 1.05) / 2);
+    applyShadow();
+    if (shadowsAtStart.current && standing.current > 0) t.contact.update(t.renderer, t.scene, boxes, whole, r);
   };
   const placeLayoutOnly = () => {
     const t = three.current;
@@ -1329,10 +1335,12 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         tex.anisotropy = t.renderer.capabilities.getMaxAnisotropy();
         const inTex = new THREE.CanvasTexture(pics.inside);
         inTex.colorSpace = THREE.SRGBColorSpace;
+        tex.userData.mimeType = inTex.userData.mimeType = "image/jpeg";
         const { p, hp } = lastBuild.current;
-        model = buildCartonModel(geo, { progress: p, ...(hp ? { hingeProgress: hp } : {}), outsideTexture: tex, textureRect: rect, outsideColor: 0xffffff, insideTexture: inTex, insideColor, thickness, ...(boardEdge ? { boardEdgeColor: boardEdge.color, ...(boardEdge.flute ? { boardEdgeTexture: fluteTexture(boardEdge.color) } : {}) } : {}) });
+        model = buildCartonModel(geo, { progress: p, ...(hp ? { hingeProgress: hp } : {}), outsideTexture: tex, textureRect: rect, outsideColor: 0xffffff, insideTexture: inTex, insideColor, thickness, ...edgeOptions(boardEdge, thickness), surface: { roughness: paper.roughness, insideRoughness: paper.insideRoughness, gloss: paper.gloss } });
         temp = { model, tex: [tex, inTex] };
       }
+      const flats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
       try {
         // glTF uses metres; the scene is in millimetres. Export a scaled copy, standing on y = 0.
         const root = new THREE.Group();
@@ -1340,12 +1348,25 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         root.scale.setScalar(0.001);
         const copy = model.object.clone(true);
         copy.position.set(0, model.size.y / 2, 0);
+        // The fibres that can be felt are for this view's light; in the file they would only be a large picture most programs ignore.
+        copy.traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial) || !o.material.bumpMap) return;
+          let flat = flats.get(o.material);
+          if (!flat) {
+            flat = o.material.clone();
+            flat.bumpMap = null;
+            flat.bumpScale = 1;
+            flats.set(o.material, flat);
+          }
+          o.material = flat;
+        });
         root.add(copy);
         root.updateMatrixWorld(true);
         const result = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: true });
         if (!(result instanceof ArrayBuffer)) throw new Error("GLB export failed.");
         return new Blob([result], { type: "model/gltf-binary" });
       } finally {
+        flats.forEach((m) => m.dispose());
         if (temp) {
           disposeCartonModel(temp.model);
           temp.tex.forEach((x) => x.dispose());
@@ -1403,7 +1424,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     renderer.domElement.style.display = "block";
 
     const scene = new THREE.Scene();
-    if (!transparentAtStart.current) scene.background = new THREE.Color(0xf4f4f2);
+    const backdropTex = !transparentAtStart.current && backdropAtStart.current === "studio" ? studioBackdrop() : null;
+    if (!transparentAtStart.current) scene.background = backdropTex ?? new THREE.Color(0xf4f4f2);
     const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -1412,26 +1434,28 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       controls.enablePan = false;
       renderer.domElement.style.touchAction = "pan-y"; // vertical swipes scroll the page, horizontal ones turn the box
     }
-    // Soft studio light from all sides (so no face goes flat and dark), plus one sun for the shadow.
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const studio = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    pmrem.dispose();
+    // Studio light from all sides, one main light for the shadow, and weak lights that shade the corners.
+    const studio = studioEnvironment(renderer);
     scene.environment = studio.texture;
-    scene.environmentIntensity = 0.42;
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xc9c2b4, 0.55));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.25);
+    scene.environmentIntensity = 0.44;
+    const sun = new THREE.DirectionalLight(0xffffff, 1.75);
     sun.castShadow = shadowsAtStart.current;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0005; // scene units are mm
-    sun.shadow.normalBias = 0.6;
-    scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), new THREE.ShadowMaterial({ opacity: 0.18, depthWrite: false }));
+    scene.add(sun); // before the fill lights: the floor shows the shadow of the first light only
+    const fill = fillLights(shadowsAtStart.current);
+    scene.add(...fill);
+    renderer.shadowMap.autoUpdate = false; // drawn when the box or the light changes, not on every frame
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), floorShadowMaterial());
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     ground.visible = shadowsAtStart.current;
     scene.add(ground);
+    const contact = new ContactShadow();
+    contact.mesh.visible = shadowsAtStart.current;
+    scene.add(contact.mesh);
 
-    three.current = { renderer, scene, camera, controls, sun, ground, model: null, tex: null, texSource: null, wm: null };
+    three.current = { renderer, scene, camera, controls, sun, fill, ground, contact, relief: null, model: null, tex: null, texSource: null, wm: null };
     const resize = () => {
       const w = Math.max(1, el.clientWidth);
       const h = Math.max(1, el.clientHeight);
@@ -1585,6 +1609,12 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       if (t?.model) disposeCartonModel(t.model);
       scene.environment = null;
       studio.dispose();
+      scene.background = null;
+      backdropTex?.dispose();
+      contact.dispose();
+      sun.dispose();
+      fill.forEach((l) => l.dispose());
+      t?.relief?.tex.dispose();
       t?.tex?.dispose();
       t?.wm?.outside.dispose();
       t?.wm?.inside.dispose();
@@ -1637,6 +1667,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         const inside = new THREE.CanvasTexture(made.inside);
         inside.colorSpace = THREE.SRGBColorSpace;
         inside.anisotropy = outside.anisotropy;
+        outside.userData.mimeType = inside.userData.mimeType = "image/jpeg"; // for the GLB file: the fibres make a PNG of it very large
         wm = { outside, inside, rect: made.rect, geo, art: texture, artRect: textureRect, spec: watermark, color: outsideColor, inColor: insideColor, grain: grainAmount };
         t.wm = wm;
       }
@@ -1649,6 +1680,14 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       t.wm = null;
     }
     const useTex = Boolean(outsideTex && outsideRect);
+    const sheet = (useTex ? outsideRect : null) ?? sheetRect(geo);
+    const flute = Boolean(boardEdge?.flute);
+    const reliefKey = `${sheet.width}|${sheet.height}|${flute ? thickness : ""}`;
+    if (t.relief?.key !== reliefKey) {
+      t.relief?.tex.dispose();
+      t.relief = { key: reliefKey, tex: paperRelief(sheet.width, sheet.height, flute, thickness, t.renderer.capabilities.getMaxAnisotropy()) };
+    }
+    const relief = t.relief.tex;
     // With the view kept, note where the camera is (measured against the box that is still shown) before the box is replaced.
     const kept = keepView.current && lastGeo.current !== geo ? getView() : null;
     const build = (p: number, hingeProgress?: Readonly<Record<string, number>>) => {
@@ -1664,12 +1703,13 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         progress: p,
         ...(hingeProgress ? { hingeProgress } : {}),
         outsideTexture: useTex ? outsideTex : null,
-        ...(useTex && outsideRect ? { textureRect: outsideRect } : {}),
+        textureRect: sheet,
+        surface: { roughness: paper.roughness, insideRoughness: paper.insideRoughness, gloss: paper.gloss, relief, reliefScale: paper.relief },
         outsideColor: useTex ? 0xffffff : outsideColor, // the texture already contains the board colour
         ...(useTex && insideTex ? { insideTexture: insideTex } : {}),
         insideColor,
         thickness,
-        ...(boardEdge ? { boardEdgeColor: boardEdge.color, ...(boardEdge.flute ? { boardEdgeTexture: fluteTexture(boardEdge.color) } : {}) } : {}),
+        ...edgeOptions(boardEdge, thickness),
       });
       t.scene.add(t.model.object);
       growGrid(geo);
@@ -1692,7 +1732,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     }
   // `frame` only reads frameMm, which stays constant for the life of a view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geo, texture, textureRect, progress, outsideColor, insideColor, thickness, watermark, grainAmount, boardEdge?.color, boardEdge?.flute]);
+  }, [geo, texture, textureRect, progress, outsideColor, insideColor, thickness, watermark, grainAmount, boardEdge?.color, boardEdge?.flute, paper]);
 
   // A different layout (or none): arrange the copies and glide the camera to the layout's view (or back to the standard one).
   useEffect(() => {

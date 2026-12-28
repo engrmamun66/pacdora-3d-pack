@@ -71,7 +71,7 @@ export const MATERIAL_TYPES: readonly MaterialType[] = [
   {
     id: "white-paperboard",
     label: "White paperboard",
-    color: "#f4f1ea",
+    color: "#f6f5f2",
     grades: [
       fixed("wp-210", "210g white paperboard", 0.27),
       fixed("wp-250", "250g white paperboard", 0.35),
@@ -84,7 +84,7 @@ export const MATERIAL_TYPES: readonly MaterialType[] = [
   {
     id: "kraft-paperboard",
     label: "Kraft paperboard",
-    color: "#c9a574",
+    color: "#c6a47c",
     grades: [
       fixed("kp-190", "190g kraft paperboard", 0.26),
       fixed("kp-250", "250g kraft paperboard", 0.33),
@@ -105,7 +105,7 @@ export const MATERIAL_TYPES: readonly MaterialType[] = [
   {
     id: "corrugated",
     label: "Corrugated board",
-    color: "#c9a574",
+    color: "#c6a47c",
     grades: [
       adjustable("cb-n", "N-flute", mid([0.8, 1]), [0.8, 1]),
       adjustable("cb-f", "F-flute", mid([1, 1.2]), [1, 1.2]),

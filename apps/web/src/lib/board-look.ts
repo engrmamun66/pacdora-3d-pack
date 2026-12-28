@@ -1,7 +1,22 @@
+import type { DielineGeometry } from "@packaging/dieline-engine";
+import { MATERIAL_TYPES, materialFor } from "@/components/dielines/units";
+
+/** How the surface of a board takes the light. */
+export interface BoardSurface {
+  /** Printed side: 0 = mirror, 1 = fully matt. */
+  readonly roughness: number;
+  /** Unprinted side. */
+  readonly insideRoughness: number;
+  /** Gloss of a coated paper, 0 to 1. */
+  readonly gloss: number;
+  /** How much the fibres (and on corrugated board the flutes) can be felt, 0 = flat. */
+  readonly relief: number;
+}
+
 /**
  * How each board family looks in 3D: the colour of the unprinted inside, the cut edge of the board, how much
- * fine grain the surface has (0 = smooth) and whether the edge shows corrugation (flutes). The outside colour is
- * the family's own `color` (units.ts). Typical looks, not supplier data.
+ * fine grain the surface has (0 = smooth), whether the edge shows corrugation (flutes) and how its surface takes the
+ * light. The outside colour is the family's own `color` (units.ts). Typical looks, not supplier data.
  */
 export interface BoardLook {
   readonly inside: string;
@@ -10,17 +25,26 @@ export interface BoardLook {
   readonly grain: number;
   /** The cut edge shows a corrugated core between two liners. */
   readonly flute: boolean;
+  readonly surface: BoardSurface;
 }
 
 const LOOKS: Readonly<Record<string, BoardLook>> = {
-  // White card: white printed face, grey-ish back; the cut edge shows the solid grey-cream core.
-  "white-paperboard": { inside: "#e2dfd8", edge: "#d6d1c6", grain: 0.2, flute: false },
-  "kraft-paperboard": { inside: "#bd9763", edge: "#a8814f", grain: 1, flute: false },
-  // Coated art paper: smooth and white on both sides.
-  "art-paper": { inside: "#f1f0ea", edge: "#e4e1d8", grain: 0, flute: false },
-  corrugated: { inside: "#bd9763", edge: "#b08a58", grain: 1, flute: true },
+  // White card: clay-coated white face with a silky shine, uncoated back; the cut edge shows the white core.
+  "white-paperboard": { inside: "#eceae6", edge: "#f3f1ec", grain: 0.2, flute: false, surface: { roughness: 0.58, insideRoughness: 0.85, gloss: 0, relief: 0.5 } },
+  "kraft-paperboard": { inside: "#b8936a", edge: "#a98459", grain: 1, flute: false, surface: { roughness: 0.88, insideRoughness: 0.94, gloss: 0, relief: 1.6 } },
+  // Coated art paper: smooth, white and glossy.
+  "art-paper": { inside: "#f4f3f0", edge: "#efeeea", grain: 0, flute: false, surface: { roughness: 0.42, insideRoughness: 0.6, gloss: 0.45, relief: 0.12 } },
+  corrugated: { inside: "#b8936a", edge: "#c09a6c", grain: 1, flute: true, surface: { roughness: 0.92, insideRoughness: 0.95, gloss: 0, relief: 1.8 } },
 };
 
-const DEFAULT_LOOK: BoardLook = { inside: "#c8a97e", edge: "#b8935f", grain: 0.6, flute: false };
+const DEFAULT_LOOK: BoardLook = { inside: "#c8a97e", edge: "#b8935f", grain: 0.6, flute: false, surface: { roughness: 0.75, insideRoughness: 0.9, gloss: 0, relief: 0.8 } };
 
 export const boardLookOf = (typeId: string | undefined): BoardLook => (typeId ? (LOOKS[typeId] ?? DEFAULT_LOOK) : DEFAULT_LOOK);
+
+/** The board a dieline was made for, read from its own thickness: for pages that have the dieline but no material picker. */
+export function boardOf(geo: DielineGeometry): { thickness: number; color: string; look: BoardLook } {
+  const t = Number((geo.params as { thickness?: unknown } | null)?.thickness);
+  const thickness = Number.isFinite(t) && t > 0 ? t : 0;
+  const { typeId } = materialFor(thickness || 0.5);
+  return { thickness, color: MATERIAL_TYPES.find((m) => m.id === typeId)?.color ?? "#ffffff", look: boardLookOf(typeId) };
+}

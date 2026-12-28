@@ -49,6 +49,21 @@ export interface CartonModelOptions extends FoldOptions {
    * Visual only: the engineering geometry stays zero-thickness.
    */
   readonly thickness?: number;
+  /** How the surface takes the light. Default: plain matt paper. */
+  readonly surface?: PaperSurface;
+}
+
+/** The surface of the paper: matt or glossy, flat or with fibres that can be felt. Needs `textureRect` for the relief. */
+export interface PaperSurface {
+  /** Printed side: 0 = mirror, 1 = fully matt. Default 0.75. */
+  readonly roughness?: number;
+  /** Unprinted side. Default 0.9. */
+  readonly insideRoughness?: number;
+  /** Gloss of a coated paper, 0 to 1. Default 0. */
+  readonly gloss?: number;
+  /** Height picture over `textureRect` (its `repeat` sets the real size) and how strong it is. */
+  readonly relief?: THREE.Texture | null;
+  readonly reliefScale?: number;
 }
 
 export interface CartonModel {
@@ -298,12 +313,15 @@ function addRoundedFolds(
   world: Map<string, Mat4>,
   board: number,
   color: THREE.ColorRepresentation,
-  texture: { map: THREE.Texture; rect: TextureRect } | null,
+  rect: TextureRect | null,
+  face: THREE.MeshStandardMaterial,
 ): void {
   // The rounded corner looks like the board next to it: same picture (sampled along the hinge line, so the colour runs on
   // without a seam), else the same colour.
-  const mat = new THREE.MeshStandardMaterial({ color: texture ? 0xffffff : color, map: texture?.map ?? null, roughness: 0.75, metalness: 0, side: THREE.DoubleSide });
-  const uvAt = (x: number, y: number): [number, number] => (texture ? [(x - texture.rect.minX) / texture.rect.width, 1 - (y - texture.rect.minY) / texture.rect.height] : [0, 0]);
+  const mat = face.clone();
+  mat.color.set(face.map ? 0xffffff : color);
+  mat.side = THREE.DoubleSide;
+  const uvAt = (x: number, y: number): [number, number] => (rect ? [(x - rect.minX) / rect.width, 1 - (y - rect.minY) / rect.height] : [0, 0]);
   const panels = new Map(geo.foldTree.panels.map((p) => [p.id, p]));
   for (const h of geo.foldTree.hinges) {
     const parent = panels.get(h.parentId);
@@ -439,19 +457,25 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   const size = sizeFlat.clone().addScalar(2 * board);
   const rect = opts.textureRect;
 
-  const outsideMat = new THREE.MeshStandardMaterial({
+  const paper = opts.surface ?? {};
+  const relief = rect && paper.relief ? { bumpMap: paper.relief, bumpScale: paper.reliefScale ?? 1 } : {};
+  const outsideLook = {
     color: opts.outsideColor ?? 0xffffff,
     map: opts.outsideTexture ?? null,
-    roughness: 0.75,
+    roughness: paper.roughness ?? 0.75,
     metalness: 0,
     side: THREE.BackSide, // printed side faces -z in the flat frame
-  });
+    ...relief,
+  };
+  // Gloss is a clear coat over the print; only then the heavier material is worth it.
+  const outsideMat = paper.gloss ? new THREE.MeshPhysicalMaterial({ ...outsideLook, clearcoat: paper.gloss, clearcoatRoughness: 0.28 }) : new THREE.MeshStandardMaterial(outsideLook);
   const insideMat = new THREE.MeshStandardMaterial({
     color: opts.insideTexture ? 0xffffff : (opts.insideColor ?? 0xc8a97e),
     map: opts.insideTexture ?? null,
-    roughness: 0.9,
+    roughness: paper.insideRoughness ?? 0.9,
     metalness: 0,
     side: THREE.FrontSide,
+    ...relief,
   });
   const edgeMat = new THREE.LineBasicMaterial({ color: opts.edgeColor ?? 0x444444 });
   // The cut edge of the board (only with a thickness).
@@ -591,7 +615,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
     inner.add(g);
   }
 
-  if (board > 0) addRoundedFolds(inner, geo, placed, board, opts.outsideColor ?? 0xffffff, opts.outsideTexture && rect ? { map: opts.outsideTexture, rect } : null);
+  if (board > 0) addRoundedFolds(inner, geo, placed, board, opts.outsideColor ?? 0xffffff, rect ?? null, outsideMat);
 
   const object = new THREE.Group();
   object.name = "carton";

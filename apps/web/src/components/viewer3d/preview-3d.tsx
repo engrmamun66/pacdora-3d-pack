@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Play, RotateCcw } from "lucide-react";
 import type { DielineGeometry, WatermarkSpec } from "@packaging/dieline-engine";
 import type { Artwork, ProjectDoc } from "@packaging/schema";
@@ -10,6 +10,7 @@ import { CartonView, type CartonViewHandle } from "./carton-view";
 import { GridToggle } from "./grid-toggle";
 import { RotationControls } from "./rotation-controls";
 import { RangeSlider } from "@/components/ui/range-slider";
+import { boardOf } from "@/lib/board-look";
 import type { LayoutItem } from "@/lib/scene-layout";
 import { CaptureBar } from "./capture-bar";
 
@@ -57,6 +58,7 @@ export function Preview3D({
   const localRef = useRef<CartonViewHandle>(null);
   const inner = viewRef ?? localRef;
   const anim = useRef<number | null>(null);
+  const board = useMemo(() => boardOf(geo), [geo]);
   const layout = layouts.find((l) => l.id === layoutId)?.spec ?? null;
 
   // Re-render the texture shortly after the artwork or board colour changes.
@@ -100,6 +102,10 @@ export function Preview3D({
         progress={progress}
         outsideColor={settings.outsideColor}
         insideColor={settings.insideColor}
+        thickness={board.thickness}
+        boardGrain={board.look.grain}
+        boardEdge={{ color: board.look.edge, flute: board.look.flute }}
+        surface={board.look.surface}
         watermark={watermark}
         layout={layout}
         {...(onPanelHover ? { onPanelHover } : {})}

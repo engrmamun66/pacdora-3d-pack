@@ -73,9 +73,18 @@ same point of the drawing, and a pointwise map sends one input point to one outp
   over the curved length (board x angle), so colour, grain and watermark wrap around the corner without a seam. Without
   a picture the strip takes the outside colour. Never give them a flat lighter colour (looked like a highlighted seam).
 - Material decides the look (`apps/web/src/lib/board-look.ts`, by board family id): inside colour, cut-edge colour, grain
-  strength (kraft/corrugated 1, white card 0.2, art paper 0) and corrugation on the cut edge (a flute picture, two liners
-  and a wavy core, repeated along the edge). The outside colour is the family's own colour in `units.ts`. New board family =
-  add it to both files. `CartonView` gets this as `insideColor`, `boardGrain` (number), `boardEdge {color, flute}`.
+  strength (kraft/corrugated 1, white card 0.2, art paper 0), corrugation on the cut edge and `surface` (roughness, gloss,
+  relief). The outside colour is the family's own colour in `units.ts`. New board family = add it to both files. A page
+  without a material picker (editor, portal, starting view) uses `boardOf(geo)`, which reads the board from the thickness.
+- Paper (`components/viewer3d/paper.ts`): the fibre colour tile and the relief tile are drawn once and repeated at their real
+  size (mm), so they do not grow with the box. On corrugated board the relief also has the waves of the core, at the same
+  distance as on the cut edge (`flutePitch`). The relief is left out of the GLB file.
+- Studio (`components/viewer3d/studio.ts`): grey backdrop, soft box environment, one main light (`sun`, the one the Global
+  light tool moves) and five weak fill lights whose shadows darken the inside of the box. The floor shows the main light's
+  shadow only, plus a blurred contact shadow (`ContactShadow`). Shadow maps are drawn again only when the box or the light
+  changes: everything that moves or folds the box must go through `placeLayout`, which calls `redrawShadows`. Skip it and the
+  open sheet keeps the shadow of the closed box. A sheet that lies flat has no shadow on the floor (`standing`).
+- `backdrop="plain"` keeps the light page colour behind the box: for the layout icons, which lie on it.
 
 ## 5. Tests that guard it (keep them green, extend them when a rule changes)
 

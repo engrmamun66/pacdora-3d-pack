@@ -202,6 +202,26 @@ describe("buildCartonModel", () => {
     }
   });
 
+  it("gives the surface to the printed side, the inside and the rounded folds", () => {
+    const rect = { minX: 0, minY: 0, width: 400, height: 400 };
+    const relief = new THREE.Texture();
+    const { object } = buildCartonModel(geo, { progress: 1, thickness: 1, textureRect: rect, outsideColor: 0xc6a47c, surface: { roughness: 0.4, insideRoughness: 0.8, gloss: 0.5, relief, reliefScale: 2 } });
+    const mat = (o: THREE.Object3D) => (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial;
+    const [outside, inside] = object.getObjectByName("front")!.children;
+    const fold = object.children[0]!.children.find((c) => c.name.startsWith("fold-"))!;
+    for (const m of [mat(outside!), mat(fold)]) {
+      expect(m).toMatchObject({ roughness: 0.4, clearcoat: 0.5, bumpMap: relief, bumpScale: 2 });
+      expect(m.color.getHex()).toBe(0xc6a47c);
+    }
+    expect(mat(inside!)).toMatchObject({ roughness: 0.8, bumpMap: relief });
+  });
+
+  it("without a surface it is plain matt paper, and a relief needs a texture rect", () => {
+    const first = (o: ReturnType<typeof buildCartonModel>) => (o.object.getObjectByName("front")!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    expect(first(buildCartonModel(geo))).toMatchObject({ roughness: 0.75, bumpMap: null });
+    expect(first(buildCartonModel(geo, { surface: { relief: new THREE.Texture() } })).bumpMap).toBeNull();
+  });
+
   it("requires a texture rect when a texture is given", () => {
     expect(() => buildCartonModel(geo, { outsideTexture: new THREE.Texture() })).toThrow(/textureRect/);
   });

@@ -10,6 +10,7 @@ import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/templat
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
+import { boardOf } from "@/lib/board-look";
 import { notify } from "@/lib/notify";
 import { STANDARD_VIEW, type ViewSettings } from "@/lib/view-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
@@ -173,7 +174,9 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
     }
   }
 
-  if (!built.geo) return <p role="alert" className="text-sm text-destructive">{built.error}</p>;
+  const board = useMemo(() => (built.geo ? boardOf(built.geo) : null), [built.geo]);
+
+  if (!built.geo || !board) return <p role="alert" className="text-sm text-destructive">{built.error}</p>;
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="flex min-w-0 flex-col gap-2">
@@ -186,8 +189,12 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             texture={null}
             textureRect={null}
             progress={progress}
-            outsideColor="#ffffff"
-            insideColor="#c8a97e"
+            outsideColor={board.color}
+            insideColor={board.look.inside}
+            thickness={board.thickness}
+            boardGrain={board.look.grain}
+            boardEdge={{ color: board.look.edge, flute: board.look.flute }}
+            surface={board.look.surface}
             watermark={clean ? null : watermark}
             initialView={startView}
             onViewChange={(v) => setLive((old) => ({ ...v, progress: old.progress }))}
