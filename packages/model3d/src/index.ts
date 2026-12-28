@@ -177,6 +177,24 @@ function stackByFoldOrder(geo: DielineGeometry, closed: Map<string, Mat4>): Map<
   return new Map([...level].filter(([, v]) => v > 0));
 }
 
+/**
+ * How far each panel is folded at its own hinge now, against the closed box: 0 (in the plane of its parent) to 1.
+ * A flap goes to its layer by as much, so a sheet that is still flat is flat all over. Base panels are not listed.
+ */
+function foldShares(geo: DielineGeometry, world: Map<string, Mat4>, closed: Map<string, Mat4>): Map<string, number> {
+  const bend = (w: Map<string, Mat4>, a: string, b: string) => {
+    const p = transformDirection(w.get(a)!, PRINTED_NORMAL);
+    const q = transformDirection(w.get(b)!, PRINTED_NORMAL);
+    return Math.acos(Math.min(1, Math.max(-1, p.x * q.x + p.y * q.y + p.z * q.z)));
+  };
+  return new Map(
+    geo.foldTree.hinges.map((h) => {
+      const end = bend(closed, h.parentId, h.childId);
+      return [h.childId, end < 1e-6 ? 1 : Math.min(1, bend(world, h.parentId, h.childId) / end)];
+    }),
+  );
+}
+
 function foldedBounds(geo: DielineGeometry, world: Map<string, Mat4>, turn?: THREE.Quaternion, only?: ReadonlySet<string>) {
   const box = new THREE.Box3();
   for (const p of geo.foldTree.panels) {
@@ -453,6 +471,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   const board = Number.isFinite(opts.thickness) && (opts.thickness as number) > 0 ? (opts.thickness as number) : 0;
   const layerGap = opts.layerGap ?? 0.3;
   const stacked = stackByFoldOrder(geo, closedWorld);
+  const shares = foldShares(geo, world, closedWorld);
   // The board sits outside the dieline's (inside-face) plane on every side.
   const size = sizeFlat.clone().addScalar(2 * board);
   const rect = opts.textureRect;
@@ -572,7 +591,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
       const d = layerGap * layer + board * (layer - 1);
       // The board grows from the flap's plane toward the printed normal. Facing the centre, it grows toward the
       // centre already; facing away, it grows toward the wall, so the plane moves one thickness further in.
-      const s = toward * (d + (toward < 0 ? board : 0));
+      const s = toward * (d + (toward < 0 ? board : 0)) * (shares.get(panel.id) ?? 1);
       matrix.premultiply(new THREE.Matrix4().makeTranslation(n.x * s, n.y * s, n.z * s));
     }
 

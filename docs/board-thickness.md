@@ -83,7 +83,10 @@ same point of the drawing, and a pointwise map sends one input point to one outp
   light tool moves) and five weak fill lights whose shadows darken the inside of the box. The floor shows the main light's
   shadow only, plus a blurred contact shadow (`ContactShadow`). Shadow maps are drawn again only when the box or the light
   changes: everything that moves or folds the box must go through `placeLayout`, which calls `redrawShadows`. Skip it and the
-  open sheet keeps the shadow of the closed box. A sheet that lies flat has no shadow on the floor (`standing`).
+  open sheet keeps the shadow of the closed box. A piece that lies flat has no shadow on the floor,
+  also when the piece beside it stands: the contact shadow is weighted per piece by its height, and the main light ignores
+  what is lower than a sheet on the floor (`flatTop`, `uLow`). A flap moves to its layer (`layerGap`, board) only as far as
+  it is folded, so an open sheet has no steps in it.
 - `backdrop="plain"` keeps the light page colour behind the box: for the layout icons, which lie on it.
 
 ## 5. Tests that guard it (keep them green, extend them when a rule changes)

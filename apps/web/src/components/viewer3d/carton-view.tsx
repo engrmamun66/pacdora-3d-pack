@@ -437,6 +437,9 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     if (after !== before && gridOn.current) rebuildGrid();
   };
 
+  /** How high (mm) the top of a sheet lying on the floor can be: its board, a flap pushed onto the next layer, and the gap under it. */
+  const flatTop = () => 1 + 2.5 * thickness;
+
   /** The shadow on the floor: as dark and soft as `shadowCfg` says, and gone when the sheet lies flat on it. */
   const floorShadow = () => {
     const t = three.current;
@@ -444,7 +447,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const c = shadowCfg.current;
     const up = standing.current;
     t.ground.visible = t.contact.mesh.visible = c.on && up > 0;
-    t.contact.strength = Math.min(1, c.strength * 2.6) * up;
+    t.contact.strength = Math.min(1, c.strength * 2.6); // each piece fades with its own height, see redrawShadows
     const floor = t.ground.material as ReturnType<typeof floorShadowMaterial>;
     floor.opacity = c.strength * Math.min(1, up * 3);
     // Texels of blur: the higher the box, the softer the edge. The same width in mm when the shadow map covers a wider floor.
@@ -472,6 +475,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const el = (c.elevationDeg * Math.PI) / 180;
     t.sun.position.set(Math.sin(az) * Math.cos(el) * r * 5, Math.sin(el) * r * 5, Math.cos(az) * Math.cos(el) * r * 5);
     fitShadow(t.sun, r);
+    const cam = t.sun.shadow.camera;
+    (t.ground.material as ReturnType<typeof floorShadowMaterial>).uLow.value = flatTop() / Math.max(0.1, Math.sin(el)) / (cam.far - cam.near);
     aimFillLights(t.fill, r);
     t.renderer.shadowMap.needsUpdate = true;
   };
@@ -538,19 +543,37 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     if (!t?.model || (!shadowsAtStart.current && !shadowCfg.current.on)) return;
     const boxes = [t.model.object, ...extras.current];
     const whole = new THREE.Box3();
+    // How far a height is above a sheet on the floor, 0 (lies flat) to 1 (stands). Against the closed box, not the picture:
+    // parts set aside make the picture wide, not the box low.
+    const closed = Math.max(1, t.model.size.x, t.model.size.y, t.model.size.z);
+    const stands = (top: number) => THREE.MathUtils.smoothstep((top - flatTop()) / closed, 0, 0.15);
+    // Every piece on its own: a lid that still lies flat has no shadow while the body beside it stands.
+    const pieceOf = new Map<string, number>();
+    piecesOfGeo().forEach((ids, i) => ids.forEach((id) => pieceOf.set(id, i)));
+    for (const h of geo.foldTree.hinges) pieceOf.set(`fold-${h.id}`, pieceOf.get(h.childId) ?? 0);
+    const weights = new Map<THREE.Object3D, number>();
     for (const o of boxes) {
       o.updateMatrixWorld(true); // it was just put on the floor; measure it there
-      whole.expandByObject(o);
+      const pieces = new Map<number, { top: number; meshes: THREE.Object3D[] }>();
+      for (const part of o.children[0]?.children ?? []) {
+        const box = new THREE.Box3().setFromObject(part);
+        whole.union(box);
+        const i = pieceOf.get(part.name) ?? 0;
+        const piece = pieces.get(i) ?? { top: 0, meshes: [] };
+        piece.top = Math.max(piece.top, box.max.y);
+        part.traverse((m) => piece.meshes.push(m));
+        pieces.set(i, piece);
+      }
+      for (const { top, meshes } of pieces.values()) for (const m of meshes) weights.set(m, stands(top));
     }
     const size = whole.getSize(new THREE.Vector3());
     const r = Math.max(size.x, size.y, size.z);
-    // Against the closed box, not the picture: parts set aside make the picture wide, not the box low.
-    standing.current = THREE.MathUtils.smoothstep(whole.max.y / Math.max(1, t.model.size.x, t.model.size.y, t.model.size.z), 0.01, 0.16);
+    standing.current = stands(whole.max.y);
     // Unfolded, a second part can lie far from the middle: the shadows must reach it.
     const far = Math.hypot(Math.max(-whole.min.x, whole.max.x), whole.max.y, Math.max(-whole.min.z, whole.max.z));
     shadowReach.current = Math.max(frameBase()?.r ?? r, (far * 1.05) / 2);
     applyShadow();
-    if (shadowsAtStart.current && standing.current > 0) t.contact.update(t.renderer, t.scene, boxes, whole, r);
+    if (shadowsAtStart.current && standing.current > 0) t.contact.update(t.renderer, t.scene, boxes, whole, r, weights);
   };
   const placeLayoutOnly = () => {
     const t = three.current;

@@ -95,16 +95,20 @@ export function fitShadow(l: THREE.DirectionalLight, r: number): void {
 
 /**
  * The floor's shadow material: only the main light (the first one that casts a shadow) draws on the floor, with a wide
- * soft edge. The fill lights would add five more outlines. `uSoft` is the blur in shadow map texels.
+ * soft edge. The fill lights would add five more outlines. `uSoft` is the blur in shadow map texels. `uLow` is how far above
+ * the floor (as a share of the light's depth) a part must be to darken it: a sheet that lies on the floor casts nothing.
  */
-export function floorShadowMaterial(): THREE.ShadowMaterial & { uSoft: { value: number } } {
+export function floorShadowMaterial(): THREE.ShadowMaterial & { uSoft: { value: number }; uLow: { value: number } } {
   const uSoft = { value: 1 };
+  const uLow = { value: 0 };
   const m = new THREE.ShadowMaterial({ opacity: 0.18, depthWrite: false });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSoft = uSoft;
+    sh.uniforms.uLow = uLow;
     sh.fragmentShader = sh.fragmentShader.replace(
       "#include <shadowmask_pars_fragment>",
       `uniform float uSoft;
+      uniform float uLow;
       float getShadowMask() {
         #if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 0
           vec4 at = vDirectionalShadowCoord[ 0 ];
@@ -113,7 +117,7 @@ export function floorShadowMaterial(): THREE.ShadowMaterial & { uSoft: { value: 
           float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
           float lit = 0.0;
           for ( int i = 0; i < 32; i ++ ) {
-            lit += texture( directionalShadowMap[ 0 ], vec3( at.xy + vogelDiskSample( i, 32, phi ) * uSoft / directionalLightShadows[ 0 ].shadowMapSize, at.z + directionalLightShadows[ 0 ].shadowBias ) );
+            lit += texture( directionalShadowMap[ 0 ], vec3( at.xy + vogelDiskSample( i, 32, phi ) * uSoft / directionalLightShadows[ 0 ].shadowMapSize, at.z - uLow + directionalLightShadows[ 0 ].shadowBias ) );
           }
           return lit / 32.0;
         #else
@@ -122,7 +126,7 @@ export function floorShadowMaterial(): THREE.ShadowMaterial & { uSoft: { value: 
       }`,
     );
   };
-  return Object.assign(m, { uSoft });
+  return Object.assign(m, { uSoft, uLow });
 }
 
 const FULL_SCREEN = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }";
@@ -149,8 +153,9 @@ export class ContactShadow {
     this.depth = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       blending: THREE.NoBlending,
+      uniforms: { weight: { value: 1 } },
       vertexShader: "varying float vD; void main() { vec4 p = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); vD = p.z * 0.5 + 0.5; gl_Position = p; }",
-      fragmentShader: "varying float vD; void main() { float k = 1.0 - clamp( vD, 0.0, 1.0 ); gl_FragColor = vec4( k * k * k ); }",
+      fragmentShader: "varying float vD; uniform float weight; void main() { float k = 1.0 - clamp( vD, 0.0, 1.0 ); gl_FragColor = vec4( k * k * k * weight ); }",
     });
     this.blur = new THREE.ShaderMaterial({
       blending: THREE.NoBlending,
@@ -185,8 +190,11 @@ export class ContactShadow {
     this.floor.uniforms.strength!.value = v;
   }
 
-  /** Draw the contact of `boxes` (objects of `scene`) whose floor area is `area`; `r` is the size of the whole picture. */
-  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, boxes: readonly THREE.Object3D[], area: THREE.Box3, r: number): void {
+  /**
+   * Draw the contact of `boxes` (objects of `scene`) whose floor area is `area`; `r` is the size of the whole picture.
+   * `weights` says how strongly each mesh darkens the floor (0 to 1, 1 when it is not listed): 0 for a piece that lies flat on it.
+   */
+  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, boxes: readonly THREE.Object3D[], area: THREE.Box3, r: number, weights: ReadonlyMap<THREE.Object3D, number>): void {
     const margin = r * 0.25;
     const cx = (area.min.x + area.max.x) / 2;
     const cz = (area.min.z + area.max.z) / 2;
@@ -214,6 +222,18 @@ export class ContactShadow {
     const color = renderer.getClearColor(new THREE.Color());
     const shadows = renderer.shadowMap.enabled;
     hidden.forEach((o) => (o.visible = false));
+    // One material draws every mesh here, so each mesh sets its own weight just before it is drawn.
+    const weighted: { mesh: THREE.Object3D; before: THREE.Object3D["onBeforeRender"] }[] = [];
+    for (const box of boxes) {
+      box.traverse((mesh) => {
+        if (!(mesh as THREE.Mesh).isMesh) return;
+        weighted.push({ mesh, before: mesh.onBeforeRender });
+        mesh.onBeforeRender = () => {
+          this.depth.uniforms.weight!.value = weights.get(mesh) ?? 1;
+          this.depth.uniformsNeedUpdate = true;
+        };
+      });
+    }
     scene.background = null;
     scene.overrideMaterial = this.depth;
     renderer.shadowMap.enabled = false;
@@ -235,6 +255,7 @@ export class ContactShadow {
       scene.overrideMaterial = overrideMaterial;
       scene.background = background;
       hidden.forEach((o) => (o.visible = true));
+      for (const { mesh, before } of weighted) mesh.onBeforeRender = before;
     }
   }
 
