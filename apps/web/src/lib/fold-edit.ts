@@ -349,6 +349,13 @@ export function setFront(fold: FoldSetup, panelId: string | null): FoldSetup {
   return panelId && fold.panels.some((p) => p.id === panelId) ? { ...rest, frontId: panelId } : rest;
 }
 
+/** Whether the box may turn about the vertical while it folds; on is the default and is not stored. */
+export function setTurnWhileFolding(fold: FoldSetup, on: boolean): FoldSetup {
+  const { turnWhileFolding: _old, ...rest } = fold;
+  void _old;
+  return on ? rest : { ...rest, turnWhileFolding: false };
+}
+
 /**
  * Replace the box settings. Empty fields are dropped, and nothing left removes them (the page then
  * uses its guessed values).

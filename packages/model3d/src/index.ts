@@ -197,6 +197,34 @@ function closedStand(geo: DielineGeometry, closed: Map<string, Mat4>): THREE.Qua
   return groundTurn(geo, closed) ?? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), standUp ? -Math.PI / 2 : Math.PI);
 }
 
+/** The turn of a panel itself (its fold, without where it is). */
+function panelTurn(m: Mat4): THREE.Quaternion {
+  const axis = (x: number, y: number, z: number) => {
+    const d = transformDirection(m, { x, y, z });
+    return new THREE.Vector3(d.x, d.y, d.z).normalize();
+  };
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis(1, 0, 0), axis(0, 1, 0), axis(0, 0, 1)));
+}
+
+/**
+ * The turn that lays the ground panel on the floor at this fold amount (`closedTurn` = the same for the closed box).
+ * Null without a ground panel.
+ *
+ * Following the ground panel as it folds away from the base also swings the box about the vertical. With
+ * `turnWhileFolding: false` the ground panel lies exactly as it does in the closed box, so that swing is gone.
+ */
+function groundTurnNow(geo: DielineGeometry, world: Map<string, Mat4>, closed: Map<string, Mat4>, closedTurn: THREE.Quaternion | null): THREE.Quaternion | null {
+  if (!closedTurn) return null;
+  const id = geo.foldTree.groundId;
+  const now = id ? world.get(id) : undefined;
+  const end = id ? closed.get(id) : undefined;
+  if (geo.foldTree.turnWhileFolding === false && now && end) return closedTurn.clone().multiply(panelTurn(end)).multiply(panelTurn(now).invert());
+  const facing = frontTurn(geo, closed);
+  const turn = groundTurn(geo, world);
+  if (!turn) return closedTurn;
+  return facing === null ? turn : new THREE.Quaternion().setFromAxisAngle(UP, facing).multiply(turn);
+}
+
 /** Turn about the vertical (radians) that brings the front panel's printed side to the viewer (+z). Null: none chosen, or it faces up or down. */
 function frontTurn(geo: DielineGeometry, closed: Map<string, Mat4>): number | null {
   const m = geo.foldTree.frontId ? closed.get(geo.foldTree.frontId) : undefined;
@@ -214,6 +242,41 @@ export function frontTurnDeg(geo: DielineGeometry, panelId = geo.foldTree.frontI
   if (!panelId) return null;
   const turn = frontTurn({ ...geo, foldTree: { ...geo.foldTree, frontId: panelId } }, foldTree(geo.foldTree, { progress: 1 }));
   return turn === null ? null : (turn * 180) / Math.PI;
+}
+
+/** How the model stands at a fold amount: the turn `buildCartonModel` gives it. */
+function standAt(geo: DielineGeometry, progress: number): THREE.Quaternion {
+  const closed = foldTree(geo.foldTree, { progress: 1 });
+  const facing = frontTurn(geo, closed);
+  const stand = closedStand(geo, closed);
+  const closedTurn = facing === null ? stand : new THREE.Quaternion().setFromAxisAngle(UP, facing).multiply(stand);
+  return groundTurn(geo, closed) ? groundTurnNow(geo, foldTree(geo.foldTree, { progress }), closed, closedTurn)! : closedTurn;
+}
+
+/** Degrees about the vertical (-180 to 180) from one way the model stands to another. */
+function turnBetween(from: THREE.Quaternion, to: THREE.Quaternion): number {
+  const q = to.clone().multiply(from.clone().invert());
+  const deg = THREE.MathUtils.radToDeg(2 * Math.atan2(q.y, q.w));
+  return deg > 180 ? deg - 360 : deg <= -180 ? deg + 360 : deg;
+}
+
+/**
+ * How far (degrees about the vertical) the chosen front and `turnWhileFolding: false` turn the model at this fold amount,
+ * compared with the same box without them. Seen from below, the open sheet then reads as drawn from this side.
+ */
+export function modelTurnDeg(geo: DielineGeometry, progress: number): number {
+  const { frontId: _front, turnWhileFolding: _turn, ...plain } = geo.foldTree;
+  void _front;
+  void _turn;
+  return turnBetween(standAt({ ...geo, foldTree: plain }, progress), standAt(geo, progress));
+}
+
+/** Whether the box turns about the vertical while it folds unless `turnWhileFolding` is false, so that the setting does something. */
+export function turnsWhileFolding(geo: DielineGeometry): boolean {
+  if (!geo.foldTree.groundId || geo.foldTree.groundId === geo.foldTree.rootId) return false;
+  const still = { ...geo, foldTree: { ...geo.foldTree, turnWhileFolding: false } };
+  const free = { ...geo, foldTree: { ...geo.foldTree, turnWhileFolding: true } };
+  return [0, 0.2, 0.4, 0.6, 0.8].some((p) => Math.abs(turnBetween(standAt(still, p), standAt(free, p))) > 0.5);
 }
 
 /**
@@ -365,7 +428,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   const turnedBox = closedTurn ? foldedBounds(geo, closedWorld, closedTurn) : null;
   // The ground panel is what lies on the floor at every fold amount, so the turn follows where it is NOW. When it is the
   // base nothing changes; when it is another panel the flat sheet still lies on the floor (it is not hung from the closed box).
-  const turn = closedTurn ? faced(groundTurn(geo, world)) ?? closedTurn : null;
+  const turn = groundTurnNow(geo, world, closedWorld, closedTurn);
   const standUp = !turn && (geo.foldTree.parts?.length ?? 0) > 0;
   const facedBox = turnedBox ?? (yaw ? foldedBounds(geo, closedWorld, faced(closedStand(geo, closedWorld))!) : null);
   const sizeFlat = facedBox ? facedBox.getSize(new THREE.Vector3()) : standUp ? new THREE.Vector3(flatSize.x, flatSize.z, flatSize.y) : flatSize;

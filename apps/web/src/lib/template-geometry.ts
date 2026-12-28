@@ -42,6 +42,8 @@ const foldSchema = z.object({
   groundId: z.string().min(1).max(40).optional(),
   /** The panel facing the viewer in 3D; absent = automatic. */
   frontId: z.string().min(1).max(40).optional(),
+  /** false = the bottom lies still while the box folds; absent = the box may turn. */
+  turnWhileFolding: z.boolean().optional(),
   parts: z
     .array(
       z.object({

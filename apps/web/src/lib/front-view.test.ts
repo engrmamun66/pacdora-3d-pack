@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
 import { importSvg, suggestRoles, toFlatDieline } from "@packaging/svg-import";
-import { viewAfterFrontChange } from "./front-view";
+import { viewAfterTurnChange } from "./front-view";
 import type { StoredGeometry } from "./template-geometry";
 import { STANDARD_VIEW } from "./view-settings";
 
@@ -17,23 +17,32 @@ const floor = panelAt(80, 60);
 const stored = (fold: Partial<FoldSetup>): StoredGeometry => ({ v: 1, dieline, roles, options, fold: { ...setup, rootId: floor, groundId: floor, ...fold }, referenceStyles: [] });
 const view = { ...STANDARD_VIEW, azimuthDeg: -152 };
 
-describe("viewAfterFrontChange", () => {
+describe("viewAfterTurnChange", () => {
   it("turns the saved camera with the box", () => {
     // Without a front the top wall of the sheet faces the viewer; the bottom wall is the other way round.
-    expect(viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(80, 105) }))?.azimuthDeg).toBeCloseTo(28, 1);
-    const right = viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(145, 60) }))!.azimuthDeg;
-    const left = viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(15, 60) }))!.azimuthDeg;
+    expect(viewAfterTurnChange(view, stored({}), stored({ frontId: panelAt(80, 105) }))?.azimuthDeg).toBeCloseTo(28, 1);
+    const right = viewAfterTurnChange(view, stored({}), stored({ frontId: panelAt(145, 60) }))!.azimuthDeg;
+    const left = viewAfterTurnChange(view, stored({}), stored({ frontId: panelAt(15, 60) }))!.azimuthDeg;
     expect(Math.abs(right - left)).toBeCloseTo(180, 1);
     // ... and back when the front is cleared.
-    expect(viewAfterFrontChange({ ...view, azimuthDeg: 28 }, stored({ frontId: panelAt(80, 105) }), stored({}))?.azimuthDeg).toBeCloseTo(-152, 1);
+    expect(viewAfterTurnChange({ ...view, azimuthDeg: 28 }, stored({ frontId: panelAt(80, 105) }), stored({}))?.azimuthDeg).toBeCloseTo(-152, 1);
   });
   it("leaves the view alone when the front did not change, turned nothing, or there is no view", () => {
     const front = stored({ frontId: panelAt(80, 105) });
-    expect(viewAfterFrontChange(view, front, front)).toBeNull();
-    expect(viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(80, 15) }))).toBeNull();
-    expect(viewAfterFrontChange(null, stored({}), front)).toBeNull();
+    expect(viewAfterTurnChange(view, front, front)).toBeNull();
+    expect(viewAfterTurnChange(view, stored({}), stored({ frontId: panelAt(80, 15) }))).toBeNull();
+    expect(viewAfterTurnChange(null, stored({}), front)).toBeNull();
   });
   it("leaves the view alone when the bottom changed too", () => {
-    expect(viewAfterFrontChange(view, stored({}), stored({ frontId: panelAt(145, 60), groundId: panelAt(80, 15) }))).toBeNull();
+    expect(viewAfterTurnChange(view, stored({}), stored({ frontId: panelAt(145, 60), groundId: panelAt(80, 15) }))).toBeNull();
+  });
+  it("turns a saved open or half open view when Turn while folding is switched, not a closed one", () => {
+    const flap = { groundId: panelAt(145, 60) }; // the right wall is the bottom
+    const off = { ...flap, turnWhileFolding: false };
+    expect(viewAfterTurnChange({ ...view, progress: 1 }, stored(flap), stored(off))).toBeNull();
+    const open = viewAfterTurnChange({ ...view, progress: 0 }, stored(flap), stored(off))!;
+    expect(Math.abs(open.azimuthDeg - view.azimuthDeg)).toBeCloseTo(90, 1);
+    expect(viewAfterTurnChange(open, stored(off), stored(flap))?.azimuthDeg).toBeCloseTo(-152, 1);
+    expect(viewAfterTurnChange(view, stored(flap), stored({ ...flap, turnWhileFolding: true }))).toBeNull();
   });
 });

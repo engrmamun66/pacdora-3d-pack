@@ -116,6 +116,11 @@ export interface FoldTree {
    */
   readonly frontId?: string;
   /**
+   * Whether the box may turn about the vertical while it folds, when its ground panel is not the base. false = the ground
+   * panel lies still, the way it lies in the closed box. Absent = true.
+   */
+  readonly turnWhileFolding?: boolean;
+  /**
    * Cut segments lying on an edge shared by two panels (e.g. tuck-lock slits at
    * the ends of a tuck crease). Each must coincide exactly with one shared edge.
    */

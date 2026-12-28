@@ -8,7 +8,7 @@ import { createImportedGenerator, getGenerator, getPreset, type FlatDieline, typ
 import { SvgImportError, importSvg, toFlatDieline, type ImportedDieline } from "@packaging/svg-import";
 import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometry";
 import { MAX_SVG_CHARS } from "@/lib/template-import";
-import { viewAfterFrontChange } from "@/lib/front-view";
+import { viewAfterTurnChange } from "@/lib/front-view";
 import { isHttpUrl } from "@/lib/http-url";
 import { isValidSlug } from "@/lib/slug";
 import { templateWindowsSchema } from "@/lib/template-windows";
@@ -282,8 +282,8 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
     if (bad) return { ok: false, message: bad };
   }
 
-  // Another front turns the box: the saved starting view turns with it. A new drawing is a new box, so its view is left alone.
-  const view = v.mode === "edit" && !v.svg && existing?.geometry ? viewAfterFrontChange(readViewSettings(existing.viewSettings), existing.geometry as unknown as StoredGeometry, geometry) : null;
+  // Another front, or "Turn while folding" switched, turns the box: the saved starting view turns with it. A new drawing is a new box, so its view is left alone.
+  const view = v.mode === "edit" && !v.svg && existing?.geometry ? viewAfterTurnChange(readViewSettings(existing.viewSettings), existing.geometry as unknown as StoredGeometry, geometry) : null;
 
   const data = {
     name: v.name,

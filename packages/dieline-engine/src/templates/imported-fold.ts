@@ -89,6 +89,11 @@ export interface FoldSetup {
   readonly groundId?: string;
   /** The panel that faces the viewer in 3D when the box is closed (its front). Absent = automatic. */
   readonly frontId?: string;
+  /**
+   * Whether the box may turn about the vertical while it folds, when its ground panel is not the base. false = the ground
+   * panel lies still, the way it lies in the closed box. Absent = true.
+   */
+  readonly turnWhileFolding?: boolean;
   /** Box settings (thickness, size mode, names of the sizes, flap sizes) the admin set. Absent = guessed. */
   readonly construction?: Construction;
 }

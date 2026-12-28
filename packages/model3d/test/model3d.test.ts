@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { applyWindows, area, createImportedGenerator, detectFoldSetup, flattenOutline, generateDieline, type FlatDieline } from "@packaging/dieline-engine";
-import { buildCartonModel, frontTurnDeg } from "../src";
+import { buildCartonModel, frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "../src";
 
 const geo = generateDieline("tuck-end-carton", { width: 100, depth: 50, height: 150 });
 
@@ -85,6 +85,47 @@ describe("buildCartonModel with a front panel", () => {
     expect(buildCartonModel(g).object.quaternion.angleTo(buildCartonModel(withIds({ groundId: "front" })).object.quaternion)).toBeCloseTo(0, 6);
     expect(frontTurnDeg(geo)).toBeNull();
     expect(Math.abs(frontTurnDeg(geo, "back")!)).toBeCloseTo(180, 4);
+  });
+});
+
+describe("turnWhileFolding", () => {
+  // The panel two folds away from the base along the row of walls turns over while the box folds.
+  const rootId = geo.foldTree.rootId;
+  const kids = (id: string) => geo.foldTree.hinges.filter((h) => h.parentId === id).map((h) => h.childId);
+  const wall = (id: string) => geo.foldTree.panels.find((p) => p.id === id)!.role === "body";
+  const groundId = kids(rootId).filter(wall).flatMap(kids).filter(wall)[0]!;
+  const steps = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1];
+  const make = (extra: object) => ({ ...geo, foldTree: { ...geo.foldTree, groundId, ...extra } });
+  const pose = (g: typeof geo, progress: number) => {
+    const { object } = buildCartonModel(g, { progress });
+    object.updateMatrixWorld(true);
+    return object.getObjectByName(groundId)!.matrixWorld.clone();
+  };
+  const away = (a: THREE.Matrix4, b: THREE.Matrix4) => Math.max(...a.elements.map((v, i) => Math.abs(v - b.elements[i]!)));
+
+  it.each([{}, { frontId: kids(rootId).filter(wall)[0]! }])("off: the bottom lies still at every fold amount (%o)", (front) => {
+    const off = make({ ...front, turnWhileFolding: false });
+    const closed = pose(off, 1);
+    for (const p of steps) expect(away(pose(off, p), closed)).toBeLessThan(1e-3);
+    // The closed box is the one with the setting on.
+    expect(away(closed, pose(make(front), 1))).toBeLessThan(1e-6);
+  });
+
+  it("on (or absent): the box turns while it folds, as before", () => {
+    expect(away(pose(make({}), 0), pose(make({}), 1))).toBeGreaterThan(1);
+    expect(away(pose(make({}), 0.3), pose(make({ turnWhileFolding: true }), 0.3))).toBe(0);
+  });
+
+  it("says how far the box is turned, and when the setting does nothing", () => {
+    const off = make({ turnWhileFolding: false });
+    expect(Math.abs(modelTurnDeg(off, 0))).toBeCloseTo(180, 3);
+    expect(modelTurnDeg(off, 1)).toBeCloseTo(0, 3);
+    expect(modelTurnDeg(make({}), 0)).toBeCloseTo(0, 6);
+    expect(modelTurnDeg(make({ frontId: rootId }), 0)).toBeCloseTo(0, 6);
+    expect(turnsWhileFolding(make({}))).toBe(true);
+    expect(turnsWhileFolding(off)).toBe(true);
+    expect(turnsWhileFolding(geo)).toBe(false);
+    expect(turnsWhileFolding(make({ groundId: rootId }))).toBe(false);
   });
 });
 

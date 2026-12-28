@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FoldSetup } from "@packaging/dieline-engine";
-import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
+import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, setTurnWhileFolding, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
 
 const sq = [0, 0, 10, 0, 10, 10, 0, 10];
 const setup: FoldSetup = {
@@ -130,6 +130,16 @@ describe("setFront", () => {
     expect(setFront(f, "a").frontId).toBe("a");
     expect("frontId" in setFront(f, null)).toBe(false);
     expect("frontId" in setFront(f, "zzz")).toBe(false);
+  });
+});
+
+describe("setTurnWhileFolding", () => {
+  it("stores only off and leaves the bottom and front alone", () => {
+    const f = setFront(setGround(setup, "a"), "b");
+    const off = setTurnWhileFolding(f, false);
+    expect(off).toEqual({ ...f, turnWhileFolding: false });
+    expect(setTurnWhileFolding(off, true)).toEqual(f);
+    expect("turnWhileFolding" in setTurnWhileFolding(off, true)).toBe(false);
   });
 });
 

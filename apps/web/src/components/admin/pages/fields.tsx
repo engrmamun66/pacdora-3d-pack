@@ -45,10 +45,10 @@ export function LinkFields({ legend, value, onChange, optional = false }: { lege
 }
 
 /** An On / Off switch with its label. */
-export function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string }) {
+export function Toggle({ label, on, onChange, hint, disabled = false }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string; disabled?: boolean }) {
   return (
-    <label className="flex cursor-pointer items-center gap-3 text-sm">
-      <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${on ? "bg-primary" : "bg-muted-foreground/30"}`}>
+    <label className={`flex items-center gap-3 text-sm ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
+      <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${on ? "bg-primary" : "bg-muted-foreground/30"}`}>
         <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : ""}`} />
       </button>
       <span className="min-w-0">

@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
 import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldHingeSpec, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits } from "@packaging/dieline-engine";
-import { frontTurnDeg } from "@packaging/model3d";
+import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
+import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
+import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setTurnWhileFolding, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { notify } from "@/lib/notify";
 import { ConstructionEditor, PieceLinksEditor } from "./construction-editor";
@@ -284,7 +285,7 @@ export function FoldSetupEditor({
   const detectAgain = async () => {
     const ok = await confirmAction({
       title: "Detect panels and folds again?",
-      description: "This resets the fold setup: panel names and kinds, the base, the bottom, the front, fold steps, directions and angles go back to what is detected. Window holes are kept. This cannot be undone.",
+      description: "This resets the fold setup: panel names and kinds, the base, the bottom, the front, Turn while folding, fold steps, directions and angles go back to what is detected. Window holes are kept. This cannot be undone.",
       confirmLabel: "Detect again",
     });
     if (ok) detect();
@@ -302,8 +303,10 @@ export function FoldSetupEditor({
       return { geo: null, error: e instanceof Error ? e.message : "The 3D preview could not be built." };
     }
   }, [fold, problems, stale, flat, quick, previewSort, queue]);
-  /** How far the chosen front turns the box about the vertical (degrees). */
-  const frontDeg = useMemo(() => Math.round((geo.geo ? frontTurnDeg(geo.geo) ?? 0 : 0) * 100) / 100, [geo.geo]);
+  /** How far the chosen front and "Turn while folding" turn the open sheet about the vertical (degrees). */
+  const sheetDeg = useMemo(() => Math.round((geo.geo ? modelTurnDeg(geo.geo, 0) : 0) * 100) / 100, [geo.geo]);
+  /** Whether "Turn while folding" does anything for this box: its bottom is not the base and swings round while it folds. */
+  const canTurn = useMemo(() => Boolean(geo.geo && turnsWhileFolding(geo.geo)), [geo.geo]);
 
   // The flat sheet seen from above is the dieline turned over (up and down swapped), because the box folds upward and the print faces down.
   // So when the sheet is fully open, the camera goes below it and shows it the way the dieline is drawn; when it folds, the camera goes back.
@@ -317,7 +320,7 @@ export function FoldSetupEditor({
     const now = h.getView();
     if (!now || now.elevationDeg <= -60) return; // already below
     turnedFrom.current = now;
-    const to = { ...now, azimuthDeg: frontDeg, elevationDeg: -89, rollDeg: 0 }; // turned with the box, so the sheet still reads as drawn
+    const to = { ...now, azimuthDeg: sheetDeg, elevationDeg: -89, rollDeg: 0 }; // turned with the box, so the sheet still reads as drawn
     if (smooth) h.setViewSmooth(to);
     else h.setView(to);
   };
@@ -335,15 +338,15 @@ export function FoldSetupEditor({
   const onViewReady = () => {
     if (flatNow) lookFromBelow(false);
   };
-  // Another front turns the box: an open sheet seen from below turns the camera with it.
-  const seenFront = useRef(frontDeg);
+  // Another front, or "Turn while folding" switched, turns the box: an open sheet seen from below turns the camera with it.
+  const seenTurn = useRef(sheetDeg);
   useEffect(() => {
-    if (seenFront.current === frontDeg) return;
-    seenFront.current = frontDeg;
+    if (seenTurn.current === sheetDeg) return;
+    seenTurn.current = sheetDeg;
     const h = view.current;
     const now = h?.getView();
-    if (h && now && flatNow && !h.isKeepView() && now.elevationDeg <= -60) h.setView({ ...now, azimuthDeg: frontDeg });
-  }, [frontDeg, flatNow]);
+    if (h && now && flatNow && !h.isKeepView() && now.elevationDeg <= -60) h.setView({ ...now, azimuthDeg: sheetDeg });
+  }, [sheetDeg, flatNow]);
 
   // Panel settings open in a dialog that slides down from the top; the last panel stays in it while it slides back up.
   const panelDialog = useRef<HTMLDialogElement>(null);
@@ -890,6 +893,10 @@ export function FoldSetupEditor({
                 <input type="checkbox" className="size-3.5 accent-primary" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />
                 Show Labels
               </label>
+            </div>
+            <div className="flex items-center gap-1.5 border-t bg-background px-3 py-2">
+              <Toggle label="Turn while folding" on={fold.turnWhileFolding !== false} disabled={!canTurn} onChange={(on) => onChange(setTurnWhileFolding(fold, on))} hint={canTurn ? undefined : fold.groundId ? "No effect: the bottom of this box does not turn while it folds." : "No effect: no panel is set as bottom of the 3D view."} />
+              <InfoTip label="Turn while folding">On: the box turns around on the floor while it folds. Off: its bottom lies still and only the other panels move. The closed box looks the same either way.</InfoTip>
             </div>
             {geo.geo ? <><GridToggle viewRef={view} keepViewByDefault /><RotationControls viewRef={view} /></> : null}
           </div>
