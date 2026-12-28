@@ -20,12 +20,3 @@ export const SEED_CATEGORIES: Record<CategoryKind, string[]> = {
     "Sleeves", "Folders", "Cards & Tags", "Polygonal Boxes", "Sphere Boxes", "Triangle Boxes", "Pouches", "Others",
   ],
 };
-
-/** Where the built-in parametric templates start out. Applied only to templates that have no category yet. */
-export const BUILTIN_CATEGORY_LINKS: Record<string, { use: string[]; model: string[] }> = {
-  "straight-tuck-end-box": { use: [], model: ["tuck-end-boxes", "folding-boxes"] },
-  "reverse-tuck-end-box": { use: [], model: ["tuck-end-boxes", "folding-boxes", "tuck-end-box-variations"] },
-  "tuck-end-box-with-slit-locks": { use: [], model: ["tuck-end-box-variations", "folding-boxes"] },
-  "crash-lock-bottom-box": { use: [], model: ["folding-boxes"] },
-  "regular-slotted-shipping-box": { use: ["shipping-boxes"], model: ["fefco-boxes"] },
-};

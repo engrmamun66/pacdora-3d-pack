@@ -13,7 +13,7 @@ import { SAMPLE_BOXES } from "@/lib/sample-boxes";
 export async function createDesignProject(adminId: string, name: string, boxId: string): Promise<{ projectId: string } | { error: string }> {
   const box = SAMPLE_BOXES.find((b) => b.id === boxId);
   if (!box) return { error: "Unknown box." };
-  // A project belongs to a catalogue template; any built-in template of the same box type will do (its sizes are replaced by the sample box's).
+  // A project belongs to a catalogue template; any built-in template of the same box type will do (its sizes are replaced by the sample box's). Built-in templates are not seeded, so the row is made here when missing, hidden from the site.
   const preset = templateCatalog.find((p) => p.generatorId === box.generatorId);
   const real = preset ? getPreset(preset.id) : undefined;
   if (!real) return { error: "No template for this box." };
@@ -24,7 +24,7 @@ export async function createDesignProject(adminId: string, name: string, boxId: 
   const doc = newProjectDoc({ name: claimed.name, presetId: real.id, generatorId: generator.id, generatorSchemaVersion: generator.schemaVersion, engineVersion: ENGINE_VERSION, params: box.params as Record<string, string | number | boolean> });
   await db.template.upsert({
     where: { id: real.id },
-    create: { id: real.id, generatorId: real.generatorId, name: real.name, category: real.category, description: real.description, schemaVersion: generator.schemaVersion, defaultParameters: real.defaults as object },
+    create: { id: real.id, generatorId: real.generatorId, name: real.name, category: real.category, description: real.description, schemaVersion: generator.schemaVersion, defaultParameters: real.defaults as object, status: "hide", published: false },
     update: {},
   });
   const project = await db.project.create({ data: { userId: adminId, name: claimed.name, slug: claimed.slug, templateId: real.id, projectData: doc }, select: { id: true } });

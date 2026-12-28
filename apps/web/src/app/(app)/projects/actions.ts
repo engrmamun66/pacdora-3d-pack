@@ -76,9 +76,9 @@ async function insertProject(formData: FormData): Promise<{ id: string } | Desig
   if (!user) return { ok: false, message: SESSION_ENDED_MESSAGE, issues: [] };
   const presetId = String(formData.get("presetId") ?? "");
   const builtin = getPreset(presetId);
-  // An imported (SVG) template must exist and be published to start a new project from it.
-  const importedRow = builtin ? null : await db.template.findFirst({ where: { id: presetId, source: "svg", published: true }, select: { id: true } });
-  if (!builtin && !importedRow) return { ok: false, message: "Unknown template.", issues: [] };
+  // The template must exist and be published to start a new project from it. A built-in one that was deleted stays deleted.
+  const row = await db.template.findFirst({ where: { id: presetId, source: builtin ? "builtin" : "svg", published: true }, select: { id: true } });
+  if (!row) return { ok: false, message: "Unknown template.", issues: [] };
   const generator = await resolveGenerator(builtin ? builtin.generatorId : IMPORTED_GENERATOR_ID, presetId);
   if (!generator) return { ok: false, message: "This template is not available.", issues: [] };
   const name = nameSchema.safeParse(formData.get("name"));
@@ -110,22 +110,6 @@ async function insertProject(formData: FormData): Promise<{ id: string } | Desig
   const startView = readViewSettings((await db.template.findUnique({ where: { id: presetId }, select: { viewSettings: true } }))?.viewSettings ?? null);
   const withView = startView ? { ...baseDoc, threeD: { ...baseDoc.threeD, foldProgress: startView.progress } } : baseDoc;
   const doc = windows && windows.length > 0 ? { ...withView, windows } : withView;
-  if (builtin) {
-    // Keep the catalogue row in sync (code is the source of truth for built-in presets).
-    await db.template.upsert({
-      where: { id: builtin.id },
-      create: {
-        id: builtin.id,
-        generatorId: builtin.generatorId,
-        name: builtin.name,
-        category: builtin.category,
-        description: builtin.description,
-        schemaVersion: generator.schemaVersion,
-        defaultParameters: builtin.defaults as object,
-      },
-      update: {},
-    });
-  }
   let project: { id: string };
   try {
     project = await db.project.create({

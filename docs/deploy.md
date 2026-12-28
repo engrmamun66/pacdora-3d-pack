@@ -8,7 +8,7 @@ Needs: a Linux VPS with Docker + Compose, a domain, a TLS reverse proxy, an SMTP
 3. Google sign-in: add `https://your.domain/api/auth/callback/google` as an authorised redirect URI and your domain as an authorised JavaScript origin in Google Cloud Console.
 4. `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d --build`
    The web container applies database migrations on start (`prisma migrate deploy`).
-5. Seed the template catalogue once (and after adding templates):
+5. Seed the starter template categories once (templates are added in the admin):
    `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod exec web sh -c "cd apps/web && npx prisma db seed"`
 6. Put a TLS reverse proxy in front (the app listens on 127.0.0.1:3100). Caddy example:
    ```
