@@ -12,5 +12,8 @@ coverage
 .playwright-mcp
 scripts/viewer/dist
 
+# Downloaded SVG templates (listed in docs/svg-templates-mapping.md)
+/assets/svg-templates/
+
 # Personal Claude Code notes
 CLAUDE.local.md

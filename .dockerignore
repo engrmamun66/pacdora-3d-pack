@@ -10,3 +10,4 @@ scripts/viewer/dist
 **/.env.*
 !**/.env.example
 coverage
+assets/svg-templates
