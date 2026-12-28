@@ -70,7 +70,7 @@ The downloaded SVG template files, with the page each one came from and the cate
 | ---: | --- | --- | --- | --- |
 | 1 | yes | custom-dimensions-tuck-end-boxes-double-tray-dieline-322232.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-flip-top-boxes-mailer-dieline-150010 | cmw9fhc88000hqht9kpe12jvu,cmw9fhc6j0003qht9uev0t3vi |
 | 2 | yes | custom-dimensions-tuck-end-boxes-double-tray-dieline-322232-1.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-tuck-end-boxes-double-tray-dieline-100010 | cmw9fhc8k000kqht9oj3r8mtw,cmw9fhc8c000iqht9n27zgbxa |
-| 3 | no | custom-dimensions-tuck-end-boxes-auto-bottome-snap-lock-dieline-324232.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-tuck-end-boxes-auto-bottome-snap-lock-dieline-102010 | cmw9fhc8k000kqht9oj3r8mtw,cmw9fhc88000hqht9kpe12jvu |
+| 3 | yes | custom-dimensions-tuck-end-boxes-auto-bottome-snap-lock-dieline-324232.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-tuck-end-boxes-auto-bottome-snap-lock-dieline-102010 | cmw9fhc8k000kqht9oj3r8mtw,cmw9fhc88000hqht9kpe12jvu |
 | 4 | no | custom-dimensions-cartons-0201-dieline-422232.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-cartons-0201-dieline-200010 | cmw9fhc83000gqht9wcxxt38e,cmw9fhc6e0002qht9pgvweoih |
 | 5 | no | custom-dimensions-tuck-end-boxes-back-open-dieline-3248102.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-tuck-end-boxes-back-open-dieline-102680 | cmw9fhc8k000kqht9oj3r8mtw,cmw9fhc88000hqht9kpe12jvu |
 | 6 | no | custom-dimensions-boxes-with-lid-corrugated-shoe-dieline-382232.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-boxes-with-lid-corrugated-shoe-dieline-160010 | cmw9fhc93000pqht98b406rjg,cmw9fhc6e0002qht9pgvweoih |
