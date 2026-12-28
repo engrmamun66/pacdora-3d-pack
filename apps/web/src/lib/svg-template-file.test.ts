@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { markImported, parseMapping, templateNameAndSlug } from "./svg-template-file";
+import { fileStemInLetters, markImported, parseMapping, templateNameAndSlug } from "./svg-template-file";
 
 const url = (slug: string) => `https://example.com/dielines-detail/${slug}`;
 
 describe("templateNameAndSlug", () => {
   it("turns the number at the end into letters", () => {
-    expect(templateNameAndSlug("custom-dimensions-cartons-0201-dieline-422232.svg", url("custom-dimensions-cartons-0201-dieline-200010"))).toEqual({
+    expect(templateNameAndSlug("custom-dimensions-cartons-0201-dieline-dbbbcb.svg", url("custom-dimensions-cartons-0201-dieline-200010"))).toEqual({
       name: "Custom dimensions cartons 0201 dieline dbbbcb",
       slug: "custom-dimensions-cartons-0201-dieline-dbbbcb",
       renamed: false,
@@ -13,16 +13,22 @@ describe("templateNameAndSlug", () => {
   });
 
   it("keeps numbers that are not at the end, and writes 0 as j", () => {
-    expect(templateNameAndSlug("3-side-seal-pouch-dieline-3722310.svg", url("3-side-seal-pouch-dieline-150018")).name).toBe("3 side seal pouch dieline cgbbcaj");
+    expect(templateNameAndSlug("3-side-seal-pouch-dieline-cgbbcaj.svg", url("3-side-seal-pouch-dieline-150018")).name).toBe("3 side seal pouch dieline cgbbcaj");
   });
 
   it("trusts the address when the file carries the title of another page", () => {
-    const r = templateNameAndSlug("double-tray-dieline-322232.svg", url("flip-top-boxes-mailer-dieline-150010"));
+    const r = templateNameAndSlug("double-tray-dieline-cbbbcb.svg", url("flip-top-boxes-mailer-dieline-150010"));
     expect(r).toEqual({ name: "Flip top boxes mailer dieline cgbbcb", slug: "flip-top-boxes-mailer-dieline-cgbbcb", renamed: true });
   });
 
   it("writes a number that the address repeats once", () => {
-    expect(templateNameAndSlug("box-dieline-200034-422256.svg", url("box-dieline-200034-200034"))).toMatchObject({ slug: "box-dieline-dbbbef", renamed: false });
+    expect(templateNameAndSlug("box-dieline-bjjjcd-dbbbef.svg", url("box-dieline-200034-200034"))).toMatchObject({ slug: "box-dieline-dbbbef", renamed: false });
+  });
+
+  it("knows a file that still has its number in digits, as the extension saves it", () => {
+    expect(templateNameAndSlug("cartons-0201-dieline-422232.svg", url("cartons-0201-dieline-200010"))).toMatchObject({ slug: "cartons-0201-dieline-dbbbcb", renamed: false });
+    expect(fileStemInLetters("cartons-0201-dieline-422232-1")).toBe("cartons-0201-dieline-dbbbcb-a");
+    expect(fileStemInLetters("cartons-0201-dieline-dbbbcb")).toBe("cartons-0201-dieline-dbbbcb");
   });
 
   it("shortens long addresses but keeps the code", () => {

@@ -51,10 +51,13 @@ export function markImported(markdown: string, file: string): string {
 
 /** Digits as letters: 1 = a, 2 = b, ... 9 = i, 0 = j. */
 const toLetters = (digits: string) => digits.replace(/\d/g, (d) => "jabcdefghi"[Number(d)]!);
-/** The number as it is written in a file name: every digit two higher (8 = 10, 9 = 11). */
+/** The number as the extension writes it in a file name: every digit two higher (8 = 10, 9 = 11). In our files it is then in letters. */
 const toFileNumber = (digits: string) => digits.replace(/\d/g, (d) => String(Number(d) + 2));
 
-/** The file name (without ".svg") that a page address gives. */
+/** The number(s) at the end of a file name (without ".svg") in letters: "...-dieline-322232-1" -> "...-dieline-cbbbcb-a". */
+export const fileStemInLetters = (stem: string) => stem.replace(/(?:-\d+)+$/, toLetters);
+
+/** The file name (without ".svg", number still in digits) that a page address gives. */
 function stemFromUrl(url: string): string {
   const last = new URL(url).pathname.split("/").pop() ?? "";
   const words = decodeURIComponent(last).toLowerCase().replace(/[^0-9a-z]+/g, "-").replace(/^-+|-+$/g, "");
@@ -62,8 +65,8 @@ function stemFromUrl(url: string): string {
 }
 
 /**
- * Name and address of the template made from a downloaded file. The number at the end becomes letters
- * ("...-dieline-322232" -> "... dieline cbbbcb"); numbers elsewhere ("3 side seal pouch") stay.
+ * Name and address of the template made from a downloaded file. The number at the end is written in letters, as in the file name
+ * ("...-dieline-cbbbcb.svg" -> "... dieline cbbbcb"); numbers elsewhere ("3 side seal pouch") stay.
  * The words come from the page address: a few files were saved under the title of another page (`renamed` is then true).
  */
 export function templateNameAndSlug(file: string, url: string): { name: string; slug: string; renamed: boolean } {
@@ -83,5 +86,5 @@ export function templateNameAndSlug(file: string, url: string): { name: string; 
   // An address has 80 characters at most: drop words from the end, never the code.
   let head = slugify(words);
   while (head.length + tail.length > 80) head = head.includes("-") ? head.slice(0, head.lastIndexOf("-")) : head.slice(0, 80 - tail.length);
-  return { name: `${title}${code ? ` ${code.replace(/-/g, " ")}` : ""}`.slice(0, 120), slug: `${head}${tail}`, renamed: stem !== file.replace(/\.svg$/i, "") };
+  return { name: `${title}${code ? ` ${code.replace(/-/g, " ")}` : ""}`.slice(0, 120), slug: `${head}${tail}`, renamed: fileStemInLetters(stem) !== fileStemInLetters(file.replace(/\.svg$/i, "")) };
 }

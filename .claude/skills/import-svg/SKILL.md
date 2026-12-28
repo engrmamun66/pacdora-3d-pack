@@ -17,7 +17,7 @@ npm run -s db:import-svg -w web -- '$ARGUMENTS'
 The script (`apps/web/prisma/import-svg.ts`) does everything:
 
 1. Reads the URL and the categories from the file's row in the mapping. Stops if the row says it is already imported.
-2. Makes the name and the address. The number at the end becomes letters (1 = a, 2 = b, ... 9 = i, 0 = j): `...-dieline-322232` becomes `...-dieline-cbbbcb`. The words come from the URL, because a few files carry the title of another page.
+2. Makes the name and the address. The number at the end is in letters (1 = a, 2 = b, ... 9 = i, 0 = j), as in the file name: `...-dieline-cbbbcb`. The words come from the URL, because a few files carry the title of another page.
 3. Reads the drawing in millimetres, leaves out the size arrows, gives every line a role and detects the 3D fold. Same code as the admin's Save (`apps/web/src/lib/template-geometry.ts`).
 4. Saves the template with its categories in the database of `apps/web/.env.local`, all or nothing.
 5. Sets `imported` to `yes` in the mapping.
