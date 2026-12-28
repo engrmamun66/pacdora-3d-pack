@@ -903,7 +903,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       let tag = labelEls.current.get(id);
       if (!tag) {
         tag = document.createElement("div");
-        tag.style.cssText = "position:absolute;left:0;top:0;display:none;white-space:nowrap;padding:1px 7px;border-radius:9999px;background:rgba(255,255,255,.92);color:#18181b;border:1px solid rgba(24,24,27,.25);font:600 11px/16px system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.18)";
+        tag.style.cssText = "position:absolute;left:0;top:0;display:none;white-space:nowrap;padding:0 5px;border-radius:9999px;background:rgba(255,255,255,.92);color:#18181b;border:1px solid rgba(24,24,27,.25);font:600 9px/13px system-ui,sans-serif;box-shadow:0 1px 2px rgba(0,0,0,.18)";
         box.appendChild(tag);
         labelEls.current.set(id, tag);
       }
