@@ -4,13 +4,14 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
-import { applyWindows, createImportedGenerator, getGenerator, getPreset, type FlatDieline, type GeneratorDefinition, type WindowSpec } from "@packaging/dieline-engine";
+import { createImportedGenerator, getGenerator, getPreset, type FlatDieline, type WindowSpec } from "@packaging/dieline-engine";
 import { SvgImportError, importSvg, toFlatDieline, type ImportedDieline } from "@packaging/svg-import";
 import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometry";
 import { MAX_SVG_CHARS } from "@/lib/template-import";
 import { isHttpUrl } from "@/lib/http-url";
 import { isValidSlug } from "@/lib/slug";
 import { templateWindowsSchema } from "@/lib/template-windows";
+import { windowsProblem } from "@/lib/template-windows-check";
 import { importedStartParams } from "@/server/imported-templates";
 import { TEMPLATE_STATUS_VALUES, isPublicStatus, isTemplateStatus, templateStatusLabel } from "@/lib/template-status";
 import { db } from "@/server/db";
@@ -28,6 +29,15 @@ function refresh(slug?: string) {
 }
 
 const slugParam = z.string().min(2).max(80);
+
+/** What this site already has of the templates in an export file: last updated time and how many client projects use each. */
+export async function lookupTemplates(ids: string[]): Promise<{ id: string; updatedAt: string; projects: number }[]> {
+  await requireSuperAdmin();
+  const p = z.array(slugParam).max(20_000).safeParse(ids);
+  if (!p.success) throw new Error("Invalid request.");
+  const rows = await db.template.findMany({ where: { id: { in: p.data } }, select: { id: true, updatedAt: true, _count: { select: { projects: true } } } });
+  return rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt.toISOString(), projects: r._count.projects }));
+}
 
 /** Move a template to another status. Only "published" shows it on the public site (`published` follows). */
 export async function setTemplateStatus(slug: string, status: string): Promise<ActionResult> {
@@ -177,17 +187,6 @@ const saveSchema = z.object({
   /** Window holes new projects start with. Absent = keep what the template has; [] = none. */
   windows: templateWindowsSchema.optional(),
 });
-
-/** The windows must all fit the dieline a new project starts with (the engine decides); returns the reason when one does not. */
-function windowsProblem(gen: GeneratorDefinition, params: Record<string, unknown>, windows: readonly WindowSpec[]): string | null {
-  if (windows.length === 0) return null;
-  try {
-    const r = applyWindows(gen.generate(params), windows);
-    return r.problems.length === 0 ? null : `A window hole does not fit: ${r.problems[0]!.message}`;
-  } catch {
-    return "The window holes could not be checked against this dieline.";
-  }
-}
 
 const windowsData = (w: readonly WindowSpec[] | undefined) => (w === undefined ? {} : { windows: w.length === 0 ? Prisma.DbNull : (w as unknown as Prisma.InputJsonValue) });
 

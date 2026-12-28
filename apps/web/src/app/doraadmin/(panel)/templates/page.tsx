@@ -1,11 +1,15 @@
 import Link from "next/link";
+import { HeaderCheck, RowCheck } from "@/components/admin/bulk-select";
 import { PageHeader } from "@/components/admin/page-header";
-import { Plus } from "lucide-react";
+import { Download, Plus } from "lucide-react";
+import { TemplateBulk } from "@/components/admin/template-bulk";
+import { TemplateImportButton } from "@/components/admin/template-import-dialog";
 import { TemplateRowActions } from "@/components/admin/template-row-actions";
 import { svgDataUrl, tryThumbnail } from "@/lib/dieline-preview";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
-import { TEMPLATE_STATUSES, isTemplateStatus, templateStatus, templateStatusLabel } from "@/lib/template-status";
+import { templateListWhere } from "@/lib/template-list-filter";
+import { TEMPLATE_STATUSES, templateStatus, templateStatusLabel } from "@/lib/template-status";
 
 export const metadata = { title: "Templates" };
 
@@ -16,20 +20,10 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
   await requireSuperAdmin();
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  const q = str("q").trim().slice(0, 100);
-  const cat = str("cat").slice(0, 60);
-  const source = ["builtin", "svg"].includes(str("source")) ? str("source") : "";
-  const status = isTemplateStatus(str("status")) ? str("status") : "";
+  const { where, active, q, cat, source, status } = templateListWhere(str);
   const page = Math.min(10_000, Math.max(1, Math.floor(Number(str("page") || "1")) || 1));
 
-  const where = {
-    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { id: { contains: q, mode: "insensitive" as const } }] } : {}),
-    ...(cat ? { categories: { some: { id: cat } } } : {}),
-    ...(source ? { source } : {}),
-    ...(status ? { status } : {}),
-  };
-
-  const [rows, total, cats] = await Promise.all([
+  const [rows, total, exportable, cats] = await Promise.all([
     db.template.findMany({
       where,
       orderBy: [{ updatedAt: "desc" }],
@@ -42,10 +36,11 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
       },
     }),
     db.template.count({ where }),
+    db.template.count({ where: { AND: [where, { source: "svg" }] } }),
     db.templateCategory.findMany({ orderBy: [{ kind: "asc" }, { sortOrder: "asc" }], select: { id: true, name: true, kind: true } }),
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const link = (p: number) => `/doraadmin/templates?${new URLSearchParams({ ...(q ? { q } : {}), ...(cat ? { cat } : {}), ...(source ? { source } : {}), ...(status ? { status } : {}), page: String(p) })}`;
+  const link = (p: number) => `/doraadmin/templates?${new URLSearchParams({ ...active, page: String(p) })}`;
   const select = "h-9 rounded-lg border border-input bg-card px-2 text-sm";
 
   return (
@@ -54,9 +49,17 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
         title="Templates"
         description={<>{total} {total === 1 ? "template" : "templates"}. Public address: <code className="rounded bg-muted px-1 py-0.5 text-xs">/template/dieline/&lt;slug&gt;</code></>}
         actions={
+          <>
+          <TemplateImportButton />
+          {exportable > 0 ? (
+            <a href={`/api/doraadmin/template-transfer?${new URLSearchParams(active)}`} download title="Download a file to import on another site" className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3.5 text-sm font-medium hover:bg-muted">
+              <Download className="size-4" aria-hidden /> Export {Object.keys(active).length > 0 ? "matching" : "all"} ({exportable})
+            </a>
+          ) : null}
           <Link href="/doraadmin/templates/new" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground shadow-xs hover:bg-primary/90">
             <Plus className="size-4" aria-hidden /> Add template
           </Link>
+          </>
         }
       />
 
@@ -86,10 +89,12 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
         <button type="submit" className="h-9 rounded-lg border bg-card px-3 text-sm hover:bg-muted">Filter</button>
       </form>
 
+      <TemplateBulk ids={rows.filter((t) => t.source === "svg").map((t) => t.id)}>
       <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
         <table className="w-full text-left text-sm">
           <thead className="border-b bg-muted/50 text-xs text-muted-foreground">
             <tr>
+              <th scope="col" className="w-10 py-2.5 pr-0 pl-4"><HeaderCheck noun="templates" /></th>
               <th scope="col" className="px-4 py-2.5 font-medium"><span className="sr-only">Preview</span></th>
               <th scope="col" className="px-4 py-2.5 font-medium">Template</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Categories</th>
@@ -103,7 +108,8 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
             {rows.map((t) => {
               const thumb = t.source === "svg" ? (t.thumbnail ? svgDataUrl(t.thumbnail) : null) : tryThumbnail(t.generatorId, t.defaultParameters);
               return (
-                <tr key={t.id} className="border-b transition-colors last:border-0 hover:bg-muted/40">
+                <tr key={t.id} className="border-b transition-colors last:border-0 hover:bg-muted/40 has-[[data-row-check]:checked]:bg-muted/60">
+                  <td className="py-3 pr-0 pl-4">{t.source === "svg" ? <RowCheck id={t.id} name={t.name} /> : null}</td>
                   <td className="px-4 py-3">
                     <div className="grid h-14 w-20 place-items-center overflow-hidden rounded-md border bg-white">
                       {thumb ? (
@@ -131,10 +137,11 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
                 </tr>
               );
             })}
-            {rows.length === 0 ? <tr><td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">No templates match.</td></tr> : null}
+            {rows.length === 0 ? <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">No templates match.</td></tr> : null}
           </tbody>
         </table>
       </div>
+      </TemplateBulk>
 
       {pages > 1 ? (
         <nav aria-label="Pages" className="flex items-center justify-between text-sm">

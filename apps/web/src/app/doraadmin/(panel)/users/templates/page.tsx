@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
-import { BulkProvider, HeaderCheck, RowCheck } from "@/components/admin/client-project-bulk";
+import { HeaderCheck, RowCheck } from "@/components/admin/bulk-select";
+import { BulkProvider } from "@/components/admin/client-project-bulk";
 import { ClientProjectFilters } from "@/components/admin/client-project-filters";
 import { PageHeader } from "@/components/admin/page-header";
 import { ClientProjectActions, type ProjectLink } from "@/components/admin/client-project-actions";
@@ -157,7 +158,7 @@ export default async function AdminCustomerTemplates({ searchParams }: PageProps
         <table className="w-full text-left text-sm">
           <thead className="border-b bg-muted/50 text-xs text-muted-foreground">
             <tr>
-              <th scope="col" className="w-10 py-2.5 pr-0 pl-4"><HeaderCheck /></th>
+              <th scope="col" className="w-10 py-2.5 pr-0 pl-4"><HeaderCheck noun="projects" /></th>
               {sortHead("name", "Design")}
               {sortHead("client", "Client")}
               {sortHead("template", "Made from")}

@@ -1,102 +1,21 @@
 "use client";
 
-import { createContext, useContext, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useRef, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Link2, Trash2, X } from "lucide-react";
 import { deleteClientProjects } from "@/app/doraadmin/client-project-actions";
 import { confirmAction } from "@/lib/confirm";
 import { notify } from "@/lib/notify";
+import { BulkSelect, useBulk } from "./bulk-select";
 import type { ProjectLink } from "./client-project-actions";
 
-interface Bulk {
-  /** Every project on this page, in the order shown. */
-  ids: string[];
-  selected: Set<string>;
-  toggle: (id: string, shift: boolean) => void;
-  setAll: (on: boolean) => void;
-}
-
-const Ctx = createContext<Bulk | null>(null);
-const useBulk = () => {
-  const c = useContext(Ctx);
-  if (!c) throw new Error("Bulk selection used outside its provider.");
-  return c;
-};
-
-/**
- * Selection for the table of client projects: a checkbox per row (shift + click picks a whole stretch), one in the header
- * for the whole page, and a bar of actions that shows while something is picked. Rows that leave the page (another page,
- * another filter) drop out of the selection.
- */
+/** Selection for the table of client projects, with its bar of actions that shows while something is picked. */
 export function BulkProvider({ ids, links, children }: { ids: string[]; links: Record<string, ProjectLink[]>; children: ReactNode }) {
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const last = useRef<string | null>(null);
-  const selected = useMemo(() => new Set(ids.filter((i) => picked.has(i))), [ids, picked]);
-
-  const value: Bulk = {
-    ids,
-    selected,
-    toggle: (id, shift) => {
-      setPicked((prev) => {
-        const next = new Set(ids.filter((i) => prev.has(i)));
-        const from = last.current ? ids.indexOf(last.current) : -1;
-        const at = ids.indexOf(id);
-        if (shift && from >= 0 && at >= 0) {
-          const on = !next.has(id);
-          for (const i of ids.slice(Math.min(from, at), Math.max(from, at) + 1)) {
-            if (on) next.add(i);
-            else next.delete(i);
-          }
-        } else if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      });
-      last.current = id;
-    },
-    setAll: (on) => setPicked(on ? new Set(ids) : new Set()),
-  };
-
   return (
-    <Ctx.Provider value={value}>
+    <BulkSelect ids={ids}>
       {children}
       <BulkBar links={links} />
-    </Ctx.Provider>
-  );
-}
-
-const box = "size-4 cursor-pointer accent-foreground";
-
-/** The checkbox in the table header: picks or clears the whole page. */
-export function HeaderCheck() {
-  const { ids, selected, setAll } = useBulk();
-  const all = ids.length > 0 && selected.size === ids.length;
-  return (
-    <input
-      type="checkbox"
-      aria-label="Select all projects on this page"
-      title="Select all on this page"
-      className={box}
-      disabled={ids.length === 0}
-      checked={all}
-      ref={(el) => { if (el) el.indeterminate = selected.size > 0 && !all; }}
-      onChange={() => setAll(!all)}
-    />
-  );
-}
-
-/** The checkbox of one row. Shift + click picks everything between this and the last one clicked. */
-export function RowCheck({ id, name }: { id: string; name: string }) {
-  const { selected, toggle } = useBulk();
-  return (
-    <input
-      type="checkbox"
-      data-row-check
-      aria-label={`Select ${name}`}
-      className={box}
-      checked={selected.has(id)}
-      onChange={() => undefined}
-      onClick={(e) => toggle(id, e.shiftKey)}
-    />
+    </BulkSelect>
   );
 }
 
