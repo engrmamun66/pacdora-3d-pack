@@ -1,6 +1,6 @@
 # SVG templates mapping
 
-The downloaded SVG template files, with the page each one came from and the categories it gets when it is imported. Read by the `/import-svg <name>` skill, which adds one template to the local database as a Draft and then sets `imported` to `yes`. Finished templates go to production with Export and Import on the admin's Templates page (see [deploy.md](deploy.md)).
+The downloaded SVG template files, with the page each one came from and the categories it gets when it is imported. Read by the `/import-svg <name>` skill, which adds one template to the local database as a Draft and then sets `imported` to `yes`. `/import-svg-bulk 2 10` does the same for 10 rows, starting at `sr` 2. Finished templates go to production with Export and Import on the admin's Templates page (see [deploy.md](deploy.md)).
 
 - Files: `assets/svg-templates` (2060 files, git-ignored, so only on the machine that downloaded them).
 - URLs: `svg-urls-2026-12-28.csv`, the export of the Chrome extension. Its 89 URLs that are not downloaded are not listed here.
