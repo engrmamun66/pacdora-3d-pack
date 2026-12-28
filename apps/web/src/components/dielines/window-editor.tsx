@@ -709,7 +709,7 @@ export function WindowEditor({
       // Dragging out of a new point pulls out its two handles (Alt: only the forward one).
       const back = { x: 2 * a.x - to.x, y: 2 * a.y - to.y };
       setPen({ ...pen, anchors: pen.anchors.map((x, k) => (k === d.i ? { ...x, hout: to, hin: e.altKey ? x.hin : back, smooth: !e.altKey } : x)) });
-    } else setPen({ ...pen, anchors: setHandle(pen.anchors, d.i, d.kind, to, e.altKey) });
+    } else if (d.kind !== "marquee") setPen({ ...pen, anchors: setHandle(pen.anchors, d.i, d.kind, to, e.altKey) });
   };
 
   const patch = (id: string, change: Partial<WindowSpec>, push = true) => {
