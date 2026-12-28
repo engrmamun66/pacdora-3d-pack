@@ -4,7 +4,9 @@
  * detect the 3D fold, choose the categories. The template starts as a Draft.
  * Finished templates go to another site with Export and Import on the admin's Templates page.
  * Address, categories and "imported" come from docs/svg-templates-mapping.md.
+ * A template that is not in the database is made again, also when the mapping says "imported".
  *   npm run db:import-svg -w web -- <file name>
+ *   npm run db:import-svg -w web -- --list <start-from> <limit>   (imports nothing: which rows are in the database)
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -35,7 +37,37 @@ function stop(message: string): never {
   process.exit(1);
 }
 
+async function connect(): Promise<Client> {
+  const url = process.env.DATABASE_URL;
+  if (!url) stop("DATABASE_URL is not set.");
+  const db = new Client({ connectionString: url });
+  await db.connect().catch((e: Error) => stop(`No database connection (${e.message}). Start it with "npm run db:up".`));
+  return db;
+}
+
+/** The template of a row, if it is in the database: by its address, or by its source URL when an admin changed the address. */
+async function findTemplate(db: Client, slug: string, sourceUrl: string): Promise<string | null> {
+  const r = await db.query<{ id: string }>('SELECT "id" FROM "template" WHERE "id" = $1 OR "sourceUrl" = $2 LIMIT 1', [slug, sourceUrl]);
+  return r.rows[0]?.id ?? null;
+}
+
+/** One line per row: sr, then "exists" (in the database), "deleted" (marked imported, but not there) or "new", then the file. */
+async function list(start: number, limit: number) {
+  if (!Number.isInteger(start) || !Number.isInteger(limit) || start < 1 || limit < 1) stop("Use --list <start-from> <limit>, two whole numbers of 1 or more.");
+  const rows = [...parseMapping(readFileSync(MAPPING, "utf8")).values()].filter((r) => r.sr >= start && r.sr < start + limit);
+  const db = await connect();
+  try {
+    for (const r of rows) {
+      const found = await findTemplate(db, templateNameAndSlug(r.file, r.url).slug, r.url);
+      console.log(`${r.sr} ${found ? "exists" : r.imported ? "deleted" : "new"} ${r.file}`);
+    }
+  } finally {
+    await db.end();
+  }
+}
+
 async function main() {
+  if (process.argv[2] === "--list") return list(Number(process.argv[3]), Number(process.argv[4] ?? 1));
   const arg = process.argv.slice(2).join(" ").trim();
   if (!arg) stop("Give the name of one SVG file.");
   const file = `${path.basename(arg).replace(/\.svg$/i, "")}.svg`;
@@ -43,17 +75,14 @@ async function main() {
   const mapping = readFileSync(MAPPING, "utf8");
   const row = parseMapping(mapping).get(file);
   if (!row) stop(`${file} is not in docs/svg-templates-mapping.md.`);
-  if (row.imported) stop(`${file} is already imported (see docs/svg-templates-mapping.md).`);
   const source = path.join(FILES, file);
   if (!existsSync(source)) stop(`assets/svg-templates/${file} does not exist.`);
   const { name, slug, renamed } = templateNameAndSlug(file, row.url);
 
-  const url = process.env.DATABASE_URL;
-  if (!url) stop("DATABASE_URL is not set.");
-  const db = new Client({ connectionString: url });
-  await db.connect().catch((e: Error) => stop(`No database connection (${e.message}). Start it with "npm run db:up".`));
+  const db = await connect();
   try {
-    if ((await db.query('SELECT 1 FROM "template" WHERE "id" = $1', [slug])).rowCount) stop(`A template with the address ${slug} already exists.`);
+    const found = await findTemplate(db, slug, row.url);
+    if (found) stop(`${file} is already in the database: /doraadmin/templates/${found}/edit`);
 
     // The same steps as the Add template page.
     const full = importSvg(stripAppLayers(readFileSync(source, "utf8")), OPTIONS);
@@ -97,7 +126,7 @@ async function main() {
     console.log(`OK    ${file}
 name        ${name}
 address     ${slug}${renamed ? "\nnote        The file carries the title of another page, so the name comes from its URL." : ""}
-size        ${geometry.dieline.widthMm.toFixed(1)} x ${geometry.dieline.heightMm.toFixed(1)} mm (flat sheet)
+${row.imported ? "note        Made again: the mapping said imported, but the template was not in the database.\n" : ""}size        ${geometry.dieline.widthMm.toFixed(1)} x ${geometry.dieline.heightMm.toFixed(1)} mm (flat sheet)
 3D fold     ${foldNote}
 categories  ${row.categories.map((c) => c.name).join(", ")}
 status      Draft

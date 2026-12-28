@@ -10,7 +10,7 @@ The downloaded SVG template files, with the page each one came from and the cate
 | Column | Meaning |
 | --- | --- |
 | `sr` | Serial number in this file. It is not the Sr of the extension. |
-| `imported` | `no` until the template is in the local database, then `yes`. |
+| `imported` | `no` until the template is in the local database, then `yes`. If that template is deleted later, importing the row again makes it again. |
 | `name` | File name in `svg-templates`. The number at the end is in letters (1 = a, 2 = b, ... 9 = i, 0 = j): `-322232` is `-cbbbcb`. Files the extension saves have digits: rename them the same way. |
 | `url` | Source page. |
 | `categories` | Ids from the category table below, comma separated, 2 at most. The main one is first. |

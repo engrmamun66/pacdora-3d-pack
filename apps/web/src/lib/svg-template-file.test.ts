@@ -42,7 +42,7 @@ describe("mapping file", () => {
   const md = "| id | kind | slug | name | templates |\n| `abc` | use | `food` | Food | 1 |\n| `def` | model | `tray-boxes` | Tray Boxes | 1 |\n\n| 1 | no | a.svg | https://example.com/a | def,abc |\n| 2 | no | b.svg | https://example.com/b | abc |";
 
   it("reads the rows with their categories", () => {
-    expect(parseMapping(md).get("a.svg")).toEqual({ imported: false, file: "a.svg", url: "https://example.com/a", categories: [{ kind: "model", slug: "tray-boxes", name: "Tray Boxes" }, { kind: "use", slug: "food", name: "Food" }] });
+    expect(parseMapping(md).get("a.svg")).toEqual({ sr: 1, imported: false, file: "a.svg", url: "https://example.com/a", categories: [{ kind: "model", slug: "tray-boxes", name: "Tray Boxes" }, { kind: "use", slug: "food", name: "Food" }] });
   });
 
   it("marks one row as imported", () => {

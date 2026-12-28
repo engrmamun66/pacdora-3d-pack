@@ -3,6 +3,8 @@ import { templateNameFromFile } from "./template-name";
 
 /** One row of docs/svg-templates-mapping.md. */
 export interface MappedFile {
+  /** Serial number in the mapping. */
+  sr: number;
   imported: boolean;
   /** File name in assets/svg-templates. */
   file: string;
@@ -35,7 +37,7 @@ export function parseMapping(markdown: string): Map<string, MappedFile> {
         if (!cat) throw new Error(`Row ${c[0]}: unknown category id "${x.trim()}".`);
         return cat;
       });
-      files.set(c[2]!, { imported: c[1] === "yes", file: c[2]!, url: c[3]!, categories });
+      files.set(c[2]!, { sr: Number(c[0]), imported: c[1] === "yes", file: c[2]!, url: c[3]!, categories });
     }
   }
   return files;

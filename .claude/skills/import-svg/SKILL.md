@@ -16,7 +16,7 @@ npm run -s db:import-svg -w web -- '$ARGUMENTS'
 
 The script (`apps/web/prisma/import-svg.ts`) does everything:
 
-1. Reads the URL and the categories from the file's row in the mapping. Stops if the row says it is already imported.
+1. Reads the URL and the categories from the file's row in the mapping. Stops if the template is already in the database. If the row says `yes` but the template is not in the database (it was deleted), it is made again.
 2. Makes the name and the address. The number at the end is in letters (1 = a, 2 = b, ... 9 = i, 0 = j), as in the file name: `...-dieline-cbbbcb`. The words come from the URL, because a few files carry the title of another page.
 3. Reads the drawing in millimetres, leaves out the size arrows, gives every line a role and detects the 3D fold. Same code as the admin's Save (`apps/web/src/lib/template-geometry.ts`).
 4. Saves the template with its categories in the database of `apps/web/.env.local`, all or nothing.
@@ -32,5 +32,5 @@ If it prints `FAIL`, show the reason and stop. Nothing was imported.
 
 - One file per call.
 - The template is only in the local database. It goes to production with Export and Import on the admin's Templates page (`docs/deploy.md`), never with a migration.
-- If the row says `yes` but the template was deleted, set it back to `no` before importing it again.
+- The database decides, not the `imported` column. Never delete a template to import it again, unless the user asks.
 - Do not commit or push unless the user asks.
