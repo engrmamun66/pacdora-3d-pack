@@ -383,3 +383,26 @@ describe("panels that close on top of each other", () => {
     expect(Math.abs(l - b)).toBeCloseTo(0.6, 6);
   });
 });
+
+describe("onlyHinges", () => {
+  const rootId = geo.foldTree.rootId;
+  const wall = geo.foldTree.hinges.find((h) => h.parentId === rootId && geo.foldTree.panels.find((p) => p.id === h.childId)!.role === "body")!;
+  const g = { ...geo, foldTree: { ...geo.foldTree, groundId: rootId, frontId: wall.childId } };
+
+  it("keeps the box standing, turned and sized as the whole closed box", () => {
+    const whole = buildCartonModel(g);
+    const part = buildCartonModel(g, { progress: 1, onlyHinges: [wall.id] });
+    expect(part.size.distanceTo(whole.size)).toBe(0);
+    expect(part.object.quaternion.angleTo(whole.object.quaternion)).toBeCloseTo(0, 6);
+  });
+
+  it("lays the sheet flat on the floor when no hinge is listed", () => {
+    // Flat all over: no flap is moved to its layer yet, whether the sheet is held flat or simply not folded.
+    for (const opts of [{ progress: 1, onlyHinges: [] }, { progress: 0 }]) {
+      const { object } = buildCartonModel(g, { ...opts, thickness: 2 });
+      object.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(object);
+      expect(box.max.y - box.min.y).toBeCloseTo(2, 3);
+    }
+  });
+});

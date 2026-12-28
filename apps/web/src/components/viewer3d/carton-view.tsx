@@ -74,6 +74,8 @@ export interface CartonViewProps {
   textureRect: TextureRect | null;
   /** 0 = flat, 1 = closed. */
   progress: number;
+  /** Only these hinges fold, the rest of the sheet stays flat at every fold amount (keep the array the same while its ids are). Null/absent = all of them. */
+  onlyHinges?: readonly string[] | null;
   outsideColor: string;
   insideColor: string;
   /** Board thickness in mm, drawn as the real thickness of the panels. Default 0 (paper-thin). */
@@ -219,7 +221,7 @@ export interface CartonViewHandle {
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, progress, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -1360,7 +1362,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         inTex.colorSpace = THREE.SRGBColorSpace;
         tex.userData.mimeType = inTex.userData.mimeType = "image/jpeg";
         const { p, hp } = lastBuild.current;
-        model = buildCartonModel(geo, { progress: p, ...(hp ? { hingeProgress: hp } : {}), outsideTexture: tex, textureRect: rect, outsideColor: 0xffffff, insideTexture: inTex, insideColor, thickness, ...edgeOptions(boardEdge, thickness), surface: { roughness: paper.roughness, insideRoughness: paper.insideRoughness, gloss: paper.gloss } });
+        model = buildCartonModel(geo, { progress: p, ...(hp ? { hingeProgress: hp } : {}), ...(onlyHinges ? { onlyHinges } : {}), outsideTexture: tex, textureRect: rect, outsideColor: 0xffffff, insideTexture: inTex, insideColor, thickness, ...edgeOptions(boardEdge, thickness), surface: { roughness: paper.roughness, insideRoughness: paper.insideRoughness, gloss: paper.gloss } });
         temp = { model, tex: [tex, inTex] };
       }
       const flats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
@@ -1725,6 +1727,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       t.model = buildCartonModel(geo, {
         progress: p,
         ...(hingeProgress ? { hingeProgress } : {}),
+        ...(onlyHinges ? { onlyHinges } : {}),
         outsideTexture: useTex ? outsideTex : null,
         textureRect: sheet,
         surface: { roughness: paper.roughness, insideRoughness: paper.insideRoughness, gloss: paper.gloss, relief, reliefScale: paper.relief },
@@ -1755,7 +1758,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     }
   // `frame` only reads frameMm, which stays constant for the life of a view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geo, texture, textureRect, progress, outsideColor, insideColor, thickness, watermark, grainAmount, boardEdge?.color, boardEdge?.flute, paper]);
+  }, [geo, texture, textureRect, progress, onlyHinges, outsideColor, insideColor, thickness, watermark, grainAmount, boardEdge?.color, boardEdge?.flute, paper]);
 
   // A different layout (or none): arrange the copies and glide the camera to the layout's view (or back to the standard one).
   useEffect(() => {

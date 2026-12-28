@@ -312,6 +312,47 @@ describe("pieces have their own fold steps and timing", () => {
     expect(stagedHingeProgress(tree, 1)![lidHinges[0]!.id]).toBe(1);
     expect(() => foldTree(tree, { progress: 0.6 })).not.toThrow();
   });
+
+  describe("onlyHinges: the rest of the sheet stays flat", () => {
+    const flat = (tree: FoldTree, id: string, world: Map<string, readonly number[]>) => {
+      const p = tree.panels.find((q) => q.id === id)!;
+      return p.polygon.every((v) => {
+        const q = transformPoint(world.get(id)! as never, flatPoint(v));
+        return Math.hypot(q.x - v.x, q.y - v.y, q.z) < 1e-9;
+      });
+    };
+
+    it("folds just the listed hinges, fully, and leaves the lid where the sheet has it", () => {
+      const tree = treeOf(staged);
+      const one = lidHinges[0]!;
+      const world = foldTree(tree, { progress: 1, onlyHinges: [one.id] });
+      for (const p of tree.panels) expect(flat(tree, p.id, world)).toBe(p.id !== one.childId);
+      const wall = tree.panels.find((p) => p.id === one.childId)!;
+      expect(Math.max(...wall.polygon.map((v) => transformPoint(world.get(wall.id)!, flatPoint(v)).z))).toBeCloseTo(15, 6);
+    });
+
+    it("folds nothing when the list is empty, at any fold amount", () => {
+      const tree = treeOf(staged);
+      for (const progress of [0, 0.5, 1]) {
+        const world = foldTree(tree, { progress, onlyHinges: [] });
+        for (const p of tree.panels) expect(flat(tree, p.id, world)).toBe(true);
+      }
+    });
+
+    it("shares the whole fold out over the listed hinges", () => {
+      const after: FoldSetup = { ...staged, parts: staged.parts!.map((q) => ({ ...q, timing: "after" as const })) };
+      const tree = treeOf(after);
+      // Only the lid's second step is listed: it does not wait for the main body or for the lid's first step.
+      const p = stagedHingeProgress(tree, 0.5, new Set([lidHinges[0]!.id]))!;
+      for (const h of tree.hinges) expect(p[h.id]).toBeCloseTo(h.id === lidHinges[0]!.id ? 0.5 : 0, 9);
+    });
+
+    it("is the ordinary fold once every hinge is listed", () => {
+      const tree = treeOf(staged);
+      const all = tree.hinges.map((h) => h.id);
+      for (const progress of [0.3, 0.9, 1]) expect([...foldTree(tree, { progress, onlyHinges: all })]).toEqual([...foldTree(tree, { progress })]);
+    });
+  });
 });
 
 describe("a part hops over the other piece on its way", () => {

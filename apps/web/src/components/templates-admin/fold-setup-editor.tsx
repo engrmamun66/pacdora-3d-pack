@@ -235,6 +235,9 @@ export function FoldSetupEditor({
   const [editHinge, setEditHinge] = useState<string | null>(null);
   // "Preview 3D folding" in the Quick sort bar: while on, the 3D box folds in the order being sorted (steps of the clicked lines first).
   const [previewSort, setPreviewSort] = useState(true);
+  // "Strict" next to it: while on, only the queued lines fold in that preview. The other panels stay flat, at every fold amount.
+  const [strictSort, setStrictSort] = useState(true);
+  const strictHinges = useMemo(() => (quick && previewSort && strictSort ? queue.map((q) => q.id) : null), [quick, previewSort, strictSort, queue]);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [progress, setProgress] = useState(startView?.progress ?? 1);
   const view = useRef<CartonViewHandle>(null);
@@ -490,8 +493,11 @@ export function FoldSetupEditor({
   const play = () => {
     if (anim.current) cancelAnimationFrame(anim.current);
     const start = performance.now();
+    // 1.2 s a step. While only the lines being sorted fold, their steps are all there is to show.
+    const count = strictHinges ? new Set(queue.map((q) => q.step)).size : fold ? Math.max(...rootsOf(fold).map((_, i) => stepsOf(fold, i).length), 1) : 1;
+    const total = Math.max(1500, 1200 * count * ((fold?.parts ?? []).filter((q) => q.timing === "after").length + 1));
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / Math.max(1500, 1200 * (fold ? Math.max(...rootsOf(fold).map((_, i) => stepsOf(fold, i).length), 1) * ((fold.parts ?? []).filter((q) => q.timing === "after").length + 1) : 1)));
+      const t = Math.min(1, (now - start) / total);
       setProgress(t);
       anim.current = t < 1 ? requestAnimationFrame(step) : null;
     };
@@ -608,7 +614,7 @@ export function FoldSetupEditor({
   };
   const chord = tool === "split" && cutFrom && cutTo ? cutPreview(fold, cutFrom, cutTo) : null;
   const mergePair = tool === "merge" && mergeHover ? fold.hinges.find((h) => h.id === mergeHover) ?? null : null;
-  const stopQuick = () => { setQuick(false); setSortHover(null); setPicked(null); setEditHinge(null); setQueue([]); setQuickStep(1); setQuickCount(1); setPreviewSort(true); };
+  const stopQuick = () => { setQuick(false); setSortHover(null); setPicked(null); setEditHinge(null); setQueue([]); setQuickStep(1); setQuickCount(1); setPreviewSort(true); setStrictSort(true); };
   // "Sort again": Quick sort opens with this piece's lines already grouped in the steps they have now, and an empty step after them.
   const sortAgain = () => {
     const orders = stepsOf(fold, curTab.k === "piece" ? curTab.i : 0);
@@ -880,7 +886,7 @@ export function FoldSetupEditor({
         <div className="flex min-w-0 flex-col gap-2 xl:min-w-0 xl:flex-1 xl:basis-0 xl:pl-2">
           <div className="relative overflow-hidden rounded-xl border bg-muted/40">
             {geo.geo ? (
-              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} boardGrain={boardLook.grain} boardEdge={{ color: boardLook.edge, flute: boardLook.flute }} surface={boardLook.surface} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
+              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} boardGrain={boardLook.grain} boardEdge={{ color: boardLook.edge, flute: boardLook.flute }} surface={boardLook.surface} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
             ) : (
               <p className="grid h-48 place-items-center px-4 text-center text-sm text-muted-foreground">{geo.error ?? "Fix the problems above to see the 3D preview."}</p>
             )}
@@ -1111,6 +1117,8 @@ export function FoldSetupEditor({
           partNames={sortingParts}
           activeId={editHinge}
           lightId={overChip}
+          strict={strictSort}
+          onStrictChange={setStrictSort}
           preview={previewSort}
           onPreviewChange={setPreviewSort}
           onAddStep={() => { setQuickCount(stepsShown + 1); setQuickStep(stepsShown + 1); }}

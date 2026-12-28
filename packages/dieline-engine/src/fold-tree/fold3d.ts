@@ -77,6 +77,12 @@ export interface FoldOptions {
   readonly progress?: number;
   /** Optional per-hinge progress override (0..1). If absent and `progress` is given, hinges with a foldOrder are staged. */
   readonly hingeProgress?: Readonly<Record<string, number>>;
+  /**
+   * Only these hinges fold (at `progress` 1 they are at their full angle); every other hinge stays flat, and the steps are
+   * shared out over these hinges alone. While a hinge is held flat like this, extra parts stay where the sheet has them.
+   * Absent = every hinge folds.
+   */
+  readonly onlyHinges?: readonly string[];
 }
 
 /**
@@ -112,6 +118,11 @@ function pieceHingeGroups(tree: FoldTree): { rootId: string; hinges: FoldTree["h
  * piece before it has finished. Returns, per piece, the window [from, to] of the whole fold (0..1).
  */
 export function foldWindows(tree: FoldTree): Map<string, { from: number; to: number }> {
+  return windowsOf(tree, () => true);
+}
+
+/** foldWindows, with time only for the pieces that fold (the others get the whole fold, which they do not use). */
+function windowsOf(tree: FoldTree, folds: (rootId: string) => boolean): Map<string, { from: number; to: number }> {
   const parts = tree.parts ?? [];
   const group = new Map<string, number>([[tree.rootId, 0]]);
   let g = 0;
@@ -119,21 +130,30 @@ export function foldWindows(tree: FoldTree): Map<string, { from: number; to: num
     if (q.timing === "after") g += 1;
     group.set(q.rootId, g);
   }
-  const n = g + 1;
-  return new Map([...group].map(([root, k]) => [root, { from: k / n, to: (k + 1) / n }]));
+  const used = [...new Set([...group].filter(([root]) => folds(root)).map(([, k]) => k))].sort((a, b) => a - b);
+  const n = used.length;
+  return new Map(
+    [...group].map(([root, k]) => {
+      const at = used.indexOf(k);
+      return [root, at < 0 ? { from: 0, to: 1 } : { from: at / n, to: (at + 1) / n }];
+    }),
+  );
 }
 
 /**
  * Staged fold progress per hinge, for a whole-fold progress 0..1. Hinges of the same piece with the
  * same foldOrder fold together; lower numbers fold first. A piece's hinges spread over that piece's
  * own window (see foldWindows). Undefined when no hinge has a foldOrder.
+ * With `only`, just those hinges fold: they share the whole fold among them and every other hinge stays at 0.
  */
-export function stagedHingeProgress(tree: FoldTree, progress: number): Record<string, number> | undefined {
-  if (!tree.hinges.some((h) => typeof h.foldOrder === "number" && Number.isFinite(h.foldOrder))) return undefined;
-  const windows = foldWindows(tree);
+export function stagedHingeProgress(tree: FoldTree, progress: number, only?: ReadonlySet<string>): Record<string, number> | undefined {
+  if (!only && !tree.hinges.some((h) => typeof h.foldOrder === "number" && Number.isFinite(h.foldOrder))) return undefined;
+  const pieces = pieceHingeGroups(tree).map((q) => (only ? { ...q, hinges: q.hinges.filter((h) => only.has(h.id)) } : q));
+  const folding = new Set(pieces.filter((q) => !only || q.hinges.length > 0).map((q) => q.rootId));
+  const windows = windowsOf(tree, (rootId) => folding.has(rootId));
   const p = Math.min(1, Math.max(0, progress));
-  const out: Record<string, number> = {};
-  for (const piece of pieceHingeGroups(tree)) {
+  const out: Record<string, number> = only ? Object.fromEntries(tree.hinges.map((h) => [h.id, 0])) : {};
+  for (const piece of pieces) {
     const w = windows.get(piece.rootId) ?? { from: 0, to: 1 };
     const local = Math.min(1, Math.max(0, (p - w.from) / (w.to - w.from)));
     const orders = [...new Set(piece.hinges.map((h) => h.foldOrder).filter((o): o is number => typeof o === "number" && Number.isFinite(o)))].sort((a, b) => a - b);
@@ -345,15 +365,20 @@ function foldPiece(tree: FoldTree, rootId: string, hp: Readonly<Record<string, n
  * rotated about its hinge (in the flat frame) and then carried along by its
  * parent's transform. Extra parts (tree.parts) are folded on their own (each with its own
  * steps, see foldWindows) and then moved next to, onto or into the piece they are placed
- * against; that move takes the last part of the animation.
+ * against; that move takes the last part of the animation. With `onlyHinges` the rest of the sheet
+ * stays flat, and the parts are not moved together until every hinge folds.
  */
 export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Mat4> {
   const progress = opts.progress ?? 1;
   const parts = tree.parts ?? [];
+  const listed = opts.onlyHinges ? new Set(opts.onlyHinges) : undefined;
+  // Something is held flat: only the listed hinges fold. (All of them listed is an ordinary fold.)
+  const only = listed && tree.hinges.some((h) => !listed.has(h.id)) ? listed : undefined;
+  const placing = parts.length > 0 && !only;
   // With extra parts the folding itself takes the first 80% and placing them the rest.
-  const foldProgress = parts.length > 0 ? Math.min(1, Math.max(0, progress) / (1 - PLACE_SHARE)) : progress;
-  const placeT = parts.length > 0 ? Math.min(1, Math.max(0, (progress - (1 - PLACE_SHARE)) / PLACE_SHARE)) : 1;
-  const staged = opts.hingeProgress ?? (opts.progress !== undefined ? stagedHingeProgress(tree, foldProgress) : undefined);
+  const foldProgress = placing ? Math.min(1, Math.max(0, progress) / (1 - PLACE_SHARE)) : progress;
+  const placeT = placing ? Math.min(1, Math.max(0, (progress - (1 - PLACE_SHARE)) / PLACE_SHARE)) : parts.length > 0 ? 0 : 1;
+  const staged = only ? stagedHingeProgress(tree, foldProgress, only) : opts.hingeProgress ?? (opts.progress !== undefined ? stagedHingeProgress(tree, foldProgress) : undefined);
   const windows = foldWindows(tree);
   // Progress of one piece when its hinges have no staging of their own: its window of the whole fold.
   const pieceProgress = (rootId: string) => {

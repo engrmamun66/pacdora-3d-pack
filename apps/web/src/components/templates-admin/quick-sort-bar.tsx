@@ -34,6 +34,8 @@ export interface QuickItem {
 export function QuickSortBar({
   items,
   step,
+  strict,
+  onStrictChange,
   preview,
   onPreviewChange,
   total,
@@ -60,6 +62,9 @@ export function QuickSortBar({
   step: number;
   /** How many panels fold in all (every fold line swings one panel): the number to pick from. */
   total: number;
+  /** Whether only the panels in the steps fold in the 3D preview (the others stay flat). Nothing to choose while the preview is off. */
+  strict: boolean;
+  onStrictChange: (on: boolean) => void;
   /** Whether the 3D box folds in the order being sorted. */
   preview: boolean;
   onPreviewChange: (on: boolean) => void;
@@ -227,7 +232,7 @@ export function QuickSortBar({
               {partNames.length === 1 ? "Part" : "Parts"}: {partNames.join(", ")}
             </span>
           ) : null}
-          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}). A line already in another step moves to it; click a line in its own step to take it out. Add step makes a new empty step at the end. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip.</InfoTip>
+          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}). A line already in another step moves to it; click a line in its own step to take it out. Add step makes a new empty step at the end. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
         </div>
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {`${items.length} ${items.length === 1 ? "panel" : "panels"} selected / ${total} ${total === 1 ? "panel" : "panels"}${items.length ? ` - in ${usedSteps} ${usedSteps === 1 ? "step" : "steps"}` : ""}`}
@@ -235,6 +240,13 @@ export function QuickSortBar({
         <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-sm">
           <input type="checkbox" checked={preview} onChange={(e) => onPreviewChange(e.target.checked)} className="size-4 accent-foreground" />
           Preview 3D folding
+        </label>
+        <label
+          className="flex shrink-0 cursor-pointer items-center gap-1.5 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50"
+          title={preview ? "Only the panels in the steps below fold in 3D; the others stay flat, even when the fold is fully closed" : "Turn on Preview 3D folding first"}
+        >
+          <input type="checkbox" checked={strict} disabled={!preview} onChange={(e) => onStrictChange(e.target.checked)} className="size-4 accent-foreground" />
+          Strict
         </label>
         <div className="flex shrink-0 items-center gap-2">
           <Button type="button" variant="dark" size="sm" onClick={() => {
