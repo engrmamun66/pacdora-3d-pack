@@ -11,6 +11,21 @@ const bbox = (pts: number[]) => {
 };
 const allPts = (d: ReturnType<typeof importSvg>) => d.paths.flatMap((p) => p.pts);
 
+describe("outlines that return to their start", () => {
+  const cut = 'stroke="#ff0000" stroke-width="0.25" fill="none"';
+
+  it("reads a path that ends on its first point as closed, without a Z", () => {
+    const d = importSvg(mm(`<path d="M0,0 L127,0 L127,89 L0,89 L0,0" ${cut}/>`));
+    expect(d.paths[0]!.closed).toBe(true);
+    expect(d.paths[0]!.pts).toEqual([0, 0, 127, 0, 127, 89, 0, 89]);
+  });
+
+  it("leaves a path with a gap, and a line drawn there and back, open", () => {
+    const d = importSvg(mm(`<path d="M0,0 L127,0 L127,89 L0,89 L0,0.5" ${cut}/><path d="M0,0 L50,50 L0,0" ${cut}/>`));
+    expect(d.paths.map((p) => p.closed)).toEqual([false, false]);
+  });
+});
+
 describe("basic geometry", () => {
   const svg = mm(
     `<rect x="10" y="5" width="80" height="40" stroke="#ff0000" stroke-width="0.25" fill="none"/>

@@ -237,6 +237,11 @@ export class Sink {
       this.budget.nonFinite++;
       return;
     }
+    // Many exports draw the outline back to its first point without a "Z": that is a closed shape too.
+    if (!closed && c.length >= 8 && Math.hypot(c[0]! - c[c.length - 2]!, c[1]! - c[c.length - 1]!) < 1e-3) {
+      c.length -= 2;
+      closed = true;
+    }
     if (closed && c.length >= 4 && Math.abs(c[0]! - c[c.length - 2]!) < 1e-7 && Math.abs(c[1]! - c[c.length - 1]!) < 1e-7) {
       c.length -= 2;
     }
