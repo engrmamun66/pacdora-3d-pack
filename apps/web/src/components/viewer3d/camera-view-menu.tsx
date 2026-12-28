@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Video } from "lucide-react";
 import { CAMERA_VIEWS, viewIconFaces, type CameraViewPreset } from "@/lib/camera-views";
+import { isTyping } from "@/lib/shortcut-target";
 import { STANDARD_VIEW } from "@/lib/view-settings";
 import type { CartonViewHandle } from "./carton-view";
 import { stripFrame, stripItem, useCanvasBottom, useStrip } from "./strip";
 
 /**
  * Keyboard shortcuts for the camera views (`CameraViewPreset.keys`: F, T, L, R, B and the two-letter FL, FR, TL, TR, Bo).
- * They work anywhere on the page unless the person is typing (an input, a text area, a select, an editable text) or holds Ctrl / Cmd / Alt.
+ * They work anywhere on the page, also while a slider (the fold amount) or a checkbox has the focus, unless the person is typing
+ * (a text field, a select, an editable text: `isTyping`) or holds Ctrl / Cmd / Alt.
  * F, T and B are also the first letter of a two-letter shortcut, so the single view is shown at once and, if the second letter comes within
  * the next 0.6 s, the camera moves on to the two-letter view. With several 3D views on the page, the one under the mouse takes the key,
  * else the biggest one on the screen.
@@ -22,13 +24,6 @@ interface KeyTarget {
 const keyTargets = new Set<KeyTarget>();
 const pointer = { x: -1, y: -1 };
 let sequence: { key: string; at: number } | null = null;
-
-function isTyping(t: EventTarget | null): boolean {
-  if (!(t instanceof HTMLElement)) return false;
-  if (t.isContentEditable) return true;
-  if (t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='textbox'], [role='combobox'], [role='searchbox'], [role='spinbutton']")) return true;
-  return false;
-}
 
 /** Which 3D view takes the key: under the mouse, else the largest one that is on screen (and not behind an open dialog). */
 function pickTarget(): KeyTarget | null {

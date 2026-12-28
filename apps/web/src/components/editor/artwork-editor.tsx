@@ -45,6 +45,7 @@ import { Preview3D, type ThreeDSettings } from "@/components/viewer3d/preview-3d
 import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { EditorController, type OverlayOptions, type Viewport } from "./editor-controller";
 import { AutoSaver, type SaveState } from "@/lib/autosave";
+import { controlUsesKey } from "@/lib/shortcut-target";
 import { ExportDialog } from "./export-dialog";
 import { LayerList } from "./layer-list";
 import { UserMenuClient } from "@/components/app/user-menu-client";
@@ -594,10 +595,10 @@ export function ArtworkEditor({
 
   // ------------------------------------------------------------ keyboard
   useEffect(() => {
-    const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
     const down = (e: KeyboardEvent) => {
       const c = ctl.current;
-      if (!c || isTyping(e.target)) return;
+      if (!c || controlUsesKey(e)) return; // typing, or a slider moved with the arrow keys
+      if (document.querySelector("dialog[open]")) return; // the keys belong to the open dialog, not to the design behind it
       const mod = e.metaKey || e.ctrlKey;
       if (e.code === "Space") {
         c.spaceDown = true;

@@ -35,6 +35,7 @@ import { boxOf, pointIn, snapMove, windowGaps, type Guide } from "@/lib/window-g
 import { CropImageError, traceCropFile } from "@/lib/window-crop-image";
 import { cornerAnchor, insertAnchor, moveAnchor, nearestOnPath, pathData, setHandle, snap45, toggleSmooth, type Anchor, type Pt } from "@/lib/window-pen";
 import { anchorsOf, windowFromAnchors } from "@/lib/window-edit-points";
+import { controlUsesKey } from "@/lib/shortcut-target";
 
 /** Pixels per millimetre on screen, and the centre of what is shown (mm). */
 interface View {
@@ -895,7 +896,7 @@ export function WindowEditor({
 
   // ---- keys ----
   const onKey = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === "INPUT") return;
+    if (controlUsesKey(e)) return;
     if (edit) {
       const key = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && key === "z") {

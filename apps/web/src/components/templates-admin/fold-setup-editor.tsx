@@ -30,6 +30,7 @@ import { boardLookOf } from "@/lib/board-look";
 import { WindowEditorModal } from "./window-editor-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createSize } from "@/lib/saved-size";
+import { isTyping } from "@/lib/shortcut-target";
 import { RangeSlider } from "@/components/ui/range-slider";
 
 /** The "Bottom (on the ground)" picker is hidden for now (the code stays; set this to true to show it again). A ground panel set earlier still applies. */
@@ -172,14 +173,9 @@ export function FoldSetupEditor({
       const k = e.key.toLowerCase();
       const redo = (k === "z" && e.shiftKey) || (k === "y" && !e.metaKey && !e.shiftKey);
       if (k !== "z" && !redo) return;
-      const t = e.target;
       // Typing in a field keeps the browser's own undo; so does an open dialog (the window editor has its own).
       // A slider, checkbox or button has no text to undo, so the shortcut works while one of those has focus (the Open / Closed slider).
-      if (t instanceof HTMLElement) {
-        const field = t.closest("input, textarea, select, [contenteditable='true']");
-        const plain = field instanceof HTMLInputElement && ["range", "checkbox", "radio", "button", "submit", "reset", "color"].includes(field.type);
-        if (t.isContentEditable || (field && !plain)) return;
-      }
+      if (isTyping(e.target)) return;
       if (document.querySelector("dialog[open], [role='dialog']")) return;
       e.preventDefault();
       if (redo) historyKeys.current.redo();
