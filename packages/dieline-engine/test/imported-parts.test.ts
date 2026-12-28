@@ -4,6 +4,8 @@ import {
   type FlatPath,
   type FoldSetup,
   type FoldTree,
+  type PartPlacement,
+  PRINTED_NORMAL,
   createImportedGenerator,
   detectFoldSetup,
   flatPoint,
@@ -14,6 +16,7 @@ import {
   importedCutSize,
   importedDefaults,
   scaleImportedPaths,
+  transformDirection,
   transformPoint,
   validateFoldSetup,
 } from "../src";
@@ -400,6 +403,44 @@ describe("a part hops over the other piece on its way", () => {
     expect(bad(-1)).toMatch(/lift while moving/);
     expect(bad(1e9)).toMatch(/lift while moving/);
     expect(bad(25)).toBe("");
+  });
+});
+
+describe("the part lies on the ground: the main body moves over it", () => {
+  const detected = detectFoldSetup(BOX_AND_LID).setup;
+  const partRoot = detected.parts![0]!.rootId;
+  const treeOf = (placement: PartPlacement, groundId?: string): FoldTree => {
+    const tree = createImportedGenerator("t", BOX_AND_LID, { ...detected, parts: detected.parts!.map((p) => ({ ...p, placement })) }).generate({ width: 224, bleed: 3 }).foldTree;
+    return { ...tree, ...(groundId ? { groundId } : {}) };
+  };
+  /** Lowest point of the whole model over the ground panel (0 = nothing is under it). */
+  const underGround = (tree: FoldTree, progress: number) => {
+    const world = foldTree(tree, { progress });
+    const m = world.get(tree.groundId!)!;
+    const down = transformDirection(m, PRINTED_NORMAL);
+    const up = (q: { x: number; y: number; z: number }) => -(q.x * down.x + q.y * down.y + q.z * down.z);
+    const floor = up(transformPoint(m, { x: 0, y: 0, z: 0 }));
+    return Math.min(...tree.panels.flatMap((p) => p.polygon.map((v) => up(transformPoint(world.get(p.id)!, flatPoint(v))) - floor)));
+  };
+  const steps = Array.from({ length: 41 }, (_, i) => 0.8 + i * 0.005);
+  const placements: PartPlacement[] = [{ mode: "closed" }, { mode: "open", openDeg: 30 }, { mode: "open", openDeg: 0, hop: 0 }, { mode: "beside" }, { mode: "closed", start: { from: "left", x: 20 } }];
+
+  it("nothing swings through under the floor", () => {
+    for (const placement of placements) {
+      const tree = treeOf(placement, partRoot);
+      const ends = Math.min(underGround(tree, 0.8), underGround(tree, 1), 0);
+      for (const p of steps) expect(underGround(tree, p), `${JSON.stringify(placement)} at ${p}`).toBeGreaterThan(ends - 1e-6);
+    }
+  });
+
+  it("starts and arrives exactly where it does otherwise, without a jump", () => {
+    for (const placement of placements) {
+      const tree = treeOf(placement, partRoot);
+      const plain = treeOf(placement);
+      for (const p of [0, 0.5, 0.8, 1]) foldTree(tree, { progress: p }).forEach((m, id) => m.forEach((n, i) => expect(n).toBeCloseTo(foldTree(plain, { progress: p }).get(id)![i]!, 6)));
+      const at = (p: number) => transformPoint(foldTree(tree, { progress: p }).get(partRoot)!, { x: 0, y: 0, z: 0 });
+      for (const [p, q] of [[0.8, 0.8001], [0.9999, 1]] as const) expect(Math.hypot(at(p).x - at(q).x, at(p).y - at(q).y, at(p).z - at(q).z)).toBeLessThan(1);
+    }
   });
 });
 

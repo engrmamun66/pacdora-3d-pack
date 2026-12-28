@@ -71,6 +71,15 @@ export interface CartonModel {
   readonly object: THREE.Group;
   /** Closed carton size in mm (x, y, z after the y-up rotation). */
   readonly size: THREE.Vector3;
+  /** The panel that lies on the floor at every fold amount. Null: none does (the sheet stands upright), the lowest point rests on the floor. */
+  readonly base: CartonBase | null;
+}
+
+export interface CartonBase {
+  /** Name of the panel's group in `object`. */
+  readonly panelId: string;
+  /** How far (mm) the open sheet or the closed box reaches under this panel: only that much may lift it off the floor. */
+  readonly under: number;
 }
 
 /** Visual stacking layer per role: 0 = outer skin, higher = further inside. */
@@ -445,6 +454,19 @@ function mainBodyPanels(tree: DielineGeometry["foldTree"]): Set<string> {
   return main;
 }
 
+/** The panel that lies on the floor: the ground panel, else (a box with extra parts stands on its base) the main base. */
+function restingBase(geo: DielineGeometry, closed: Map<string, Mat4>): CartonBase | null {
+  const tree = geo.foldTree;
+  const panelId = tree.groundId && closed.has(tree.groundId) ? tree.groundId : (tree.parts?.length ?? 0) > 0 ? tree.rootId : null;
+  if (panelId === null) return null;
+  const only = new Set([panelId]);
+  const under = [foldTree(tree, { progress: 0 }), closed].map((world) => {
+    const turn = tree.groundId === panelId ? groundTurn(geo, world)! : closedStand(geo, closed);
+    return foldedBounds(geo, world, turn, only).min.y - foldedBounds(geo, world, turn).min.y;
+  });
+  return { panelId, under: Math.max(0, ...under) };
+}
+
 export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions = {}): CartonModel {
   if ((opts.outsideTexture || opts.insideTexture) && !opts.textureRect) throw new Error("textureRect is required with outsideTexture or insideTexture");
   const world = foldTree(geo.foldTree, opts);
@@ -645,7 +667,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   object.add(inner);
   // The turn the model was built with, so a viewer that re-aims the object (a layout) can keep it standing the right way up.
   object.userData.stand = object.quaternion.clone();
-  return { object, size };
+  return { object, size, base: restingBase(geo, closedWorld) };
 }
 
 /** Free GPU resources of a model built by buildCartonModel. */

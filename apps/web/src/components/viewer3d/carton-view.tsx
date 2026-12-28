@@ -577,6 +577,15 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     applyShadow();
     if (shadowsAtStart.current && standing.current > 0) t.contact.update(t.renderer, t.scene, boxes, whole, r, weights);
   };
+  /**
+   * The height of `obj` that belongs on the floor: its lowest point, but never far under the base. The base of a box lies on the
+   * floor all the time; a flap that swings below it for a moment while folding must not lift the whole box.
+   */
+  const restingHeight = (obj: THREE.Object3D, whole: THREE.Box3) => {
+    const base = three.current?.model?.base;
+    const panel = base ? obj.getObjectByName(base.panelId) : undefined;
+    return base && panel ? Math.max(whole.min.y, new THREE.Box3().setFromObject(panel).min.y - base.under * Math.max(obj.scale.x, obj.scale.y, obj.scale.z)) : whole.min.y;
+  };
   const placeLayoutOnly = () => {
     const t = three.current;
     if (!t?.model) return;
@@ -597,10 +606,10 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       m.object.scale.setScalar(1);
       // Rest the model on the floor as it is NOW. The model is centred on the closed box, so when some panels fold below the
       // base (the closed box reaches under the flat sheet) a height taken from the closed box would leave the flat sheet
-      // floating in the air. The lowest point moves smoothly while folding, so nothing jumps.
+      // floating in the air. The resting height moves smoothly while folding, so nothing jumps.
       m.object.position.set(0, 0, 0);
       m.object.updateMatrixWorld(true);
-      const low = new THREE.Box3().setFromObject(m.object).min.y;
+      const low = restingHeight(m.object, new THREE.Box3().setFromObject(m.object));
       m.object.position.set(0, Number.isFinite(low) ? FLOOR - low : m.size.y / 2 + FLOOR, 0);
       groupBounds.current = null;
       return;
@@ -621,7 +630,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       obj.position.set(it.x * u.x, 0, it.z * u.z);
       obj.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(obj);
-      obj.position.y += FLOOR - box.min.y + it.y * u.y;
+      // A box that leans rests on its lowest corner or edge, not on its base.
+      obj.position.y += FLOOR - (it.pitchDeg || it.rollDeg ? box.min.y : restingHeight(obj, box)) + it.y * u.y;
       obj.updateMatrixWorld(true);
       whole.union(box.setFromObject(obj));
       placed.push(obj);

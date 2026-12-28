@@ -274,6 +274,62 @@ function placementMatrix(ref: Bounds3, part: Bounds3, mode: "closed" | "open" | 
   return multiply(translation(0, 0, lift), multiply(shift, base));
 }
 
+/** The way back of a turn and a move (no scaling). */
+function invertRigid(m: Mat4): Mat4 {
+  const [x, y, z] = [m[12]!, m[13]!, m[14]!];
+  const row = (i: number) => -(m[i]! * x + m[i + 1]! * y + m[i + 2]! * z);
+  return [m[0]!, m[4]!, m[8]!, 0, m[1]!, m[5]!, m[9]!, 0, m[2]!, m[6]!, m[10]!, 0, row(0), row(4), row(8), 1];
+}
+
+/**
+ * The move into place of the part that lies on the ground (it has the ground panel). Such a part cannot hop: it stays on the
+ * floor, and the main body goes up, turns over and comes down on it. Otherwise the main body would swing through under the floor.
+ * `moveAt` is the part's ordinary move (0 = start, 1 = in place); both ends and the turn are kept, only the way between differs.
+ */
+function moveOverGround(tree: FoldTree, closedMain: ReadonlyMap<string, Mat4>, main: Bounds3, closedPart: ReadonlyMap<string, Mat4>, pl: PartPlacement, moveAt: (t: number) => Mat4, t: number): Mat4 {
+  const panel = tree.panels.find((p) => p.id === tree.groundId);
+  const ground = panel ? closedPart.get(panel.id) : undefined;
+  if (!panel || !ground || t <= 0 || t >= 1) return moveAt(t);
+  // Everything here is seen from the part. Up is away from the printed side of the ground panel.
+  const down = transformDirection(ground, PRINTED_NORMAL);
+  const height = (p: Vec3) => -(p.x * down.x + p.y * down.y + p.z * down.z);
+  const heights = (world: ReadonlyMap<string, Mat4>, move: Mat4) => {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const p of tree.panels) {
+      const own = world.get(p.id);
+      if (!own) continue;
+      const m = multiply(move, own);
+      for (const v of p.polygon) {
+        const h = height(transformPoint(m, flatPoint(v)));
+        low = Math.min(low, h);
+        high = Math.max(high, h);
+      }
+    }
+    return { low, high };
+  };
+  const floor = height(transformPoint(ground, flatPoint(panel.polygon[0]!)));
+  const middle: Vec3 = { x: (main.minX + main.maxX) / 2, y: (main.minY + main.maxY) / 2, z: (main.minZ + main.maxZ) / 2 };
+  const from = invertRigid(moveAt(0));
+  const to = invertRigid(moveAt(1));
+  const a = transformPoint(from, middle);
+  const b = transformPoint(to, middle);
+  const turn = invertRigid(moveAt(t));
+  const flips = pl.mode !== "beside" && pl.mode !== "inside";
+  const partH = heights(closedPart, IDENTITY).high - floor;
+  const auto = flips ? Math.max(partH + 10, 0.5 * partH + (main.maxY - main.minY) / 2 - 0.5 * (main.maxZ - main.minZ) + 10) : partH + 10;
+  const hop = (Number.isFinite(pl.hop) ? Math.max(0, pl.hop!) : auto) * Math.sin(Math.PI * t);
+  const place = (lift: number): Mat4 => {
+    const c: Vec3 = { x: a.x + (b.x - a.x) * t - down.x * lift, y: a.y + (b.y - a.y) * t - down.y * lift, z: a.z + (b.z - a.z) * t - down.z * lift };
+    const turned: Mat4 = [...turn.slice(0, 12), 0, 0, 0, 1];
+    return multiply(translation(c.x, c.y, c.z), multiply(turned, translation(-middle.x, -middle.y, -middle.z)));
+  };
+  // Turning over on its edge it needs room: never deeper than the floor, or than where it starts and ends.
+  const deepest = Math.min(floor, heights(closedMain, from).low * (1 - t) + heights(closedMain, to).low * t);
+  const short = deepest - heights(closedMain, place(hop)).low;
+  return invertRigid(place(hop + Math.max(0, short)));
+}
+
 /** How an extra part's closed size compares with the space in the piece it is placed against. */
 export interface PartFit {
   readonly rootId: string;
@@ -365,7 +421,8 @@ function foldPiece(tree: FoldTree, rootId: string, hp: Readonly<Record<string, n
  * rotated about its hinge (in the flat frame) and then carried along by its
  * parent's transform. Extra parts (tree.parts) are folded on their own (each with its own
  * steps, see foldWindows) and then moved next to, onto or into the piece they are placed
- * against; that move takes the last part of the animation. With `onlyHinges` the rest of the sheet
+ * against; that move takes the last part of the animation. A part that lies on the ground stays there: the main body moves
+ * over it instead (seen from the part, see moveOverGround). With `onlyHinges` the rest of the sheet
  * stays flat, and the parts are not moved together until every hinge folds.
  */
 export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Mat4> {
@@ -413,11 +470,11 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
       const partBounds = boundsOfPanels(tree, closedOwn);
       const wanted = part.placement.relativeTo;
       const refBounds = (wanted && wanted !== part.rootId ? finalBounds.get(wanted) : undefined) ?? mainBounds;
-      let place: Mat4 = IDENTITY;
+      let placeAt = (_t: number): Mat4 => IDENTITY;
       if (refBounds && partBounds) {
         const mode = part.placement.mode === "auto" ? (fitsInside(sizeOf(refBounds), sizeOf(partBounds)) ? "inside" : "closed") : part.placement.mode;
-        place = placementMatrix(refBounds, partBounds, mode, part.placement, placeT);
-        const end = boundsOfPanels(tree, closedOwn, placementMatrix(refBounds, partBounds, mode, part.placement, 1));
+        placeAt = (t) => placementMatrix(refBounds, partBounds, mode, part.placement, t);
+        const end = boundsOfPanels(tree, closedOwn, placeAt(1));
         if (end) finalBounds.set(part.rootId, end);
       }
       // The part's starting position: shifted at the start of the move into place, back to zero on arrival.
@@ -444,10 +501,11 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
           else { sx += rcx - pcx; sy += ref.maxY + gap - mine.minY; }
         }
       }
-      const startShift = st ? translation((1 - placeT) * sx, (1 - placeT) * sy, (1 - placeT) * sz) : IDENTITY;
+      const moveAt = (t: number) => (st ? multiply(translation((1 - t) * sx, (1 - t) * sy, (1 - t) * sz), placeAt(t)) : placeAt(t));
+      const move = mainBounds && tree.groundId && own.has(tree.groundId) ? moveOverGround(tree, closedMain, mainBounds, closedOwn, part.placement, moveAt, placeT) : moveAt(placeT);
       for (const [id, m] of own) {
         if (world.has(id)) throw new Error(`Panel "${id}" reached twice: fold tree has a cycle.`);
-        world.set(id, multiply(startShift, multiply(place, m)));
+        world.set(id, multiply(move, m));
       }
     }
   }

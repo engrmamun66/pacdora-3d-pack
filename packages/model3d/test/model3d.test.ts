@@ -300,6 +300,30 @@ describe("a box with a lid (extra part)", () => {
     expect(make("beside").size.y).toBeCloseTo(40, 4);
   });
 
+  it("names the panel that lies on the floor: the ground panel, else the main base; none for an upright sheet", () => {
+    const partRoot = setup.parts![0]!.rootId;
+    expect(make("closed").base).toEqual({ panelId: setup.rootId, under: expect.closeTo(0, 6) });
+    const g = createImportedGenerator("t", flat, { ...setup, parts: setup.parts!.map((p) => ({ ...p, placement: { mode: "closed" as const } })) }).generate({});
+    const onPart = { ...g, foldTree: { ...g.foldTree, groundId: partRoot } };
+    expect(buildCartonModel(onPart).base).toEqual({ panelId: partRoot, under: expect.closeTo(0, 6) });
+    expect(buildCartonModel(geo).base).toBeNull();
+    // Whatever moves, that panel stays the lowest one, in the same place.
+    const places = [0.8, 0.85, 0.9, 0.95, 1].map((progress) => {
+      const { object } = buildCartonModel(onPart, { progress });
+      const ground = worldBox(object.getObjectByName(partRoot)!);
+      expect(worldBox(object).min.y).toBeCloseTo(ground.min.y, 4);
+      return ground.getCenter(new THREE.Vector3());
+    });
+    for (const c of places) expect(c.distanceTo(places[0]!)).toBeLessThan(1e-3);
+  });
+
+  it("says how far a box reaches under its base when panels fold down past it", () => {
+    const g = { ...geo, foldTree: { ...geo.foldTree, groundId: geo.foldTree.rootId } };
+    const down = { ...g, foldTree: { ...g.foldTree, hinges: g.foldTree.hinges.map((h) => (h.parentId === g.foldTree.rootId ? { ...h, foldAngleDeg: -h.foldAngleDeg } : h)) } };
+    expect(buildCartonModel(g).base!.under).toBeCloseTo(0, 6);
+    expect(buildCartonModel(down).base!.under).toBeGreaterThan(40);
+  });
+
   it("an open lid is raised above the closed one", () => {
     expect(worldBox(make("open").object).max.y).toBeGreaterThan(worldBox(make("closed").object).max.y + 1);
   });
