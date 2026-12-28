@@ -124,6 +124,8 @@ model Template {
   name              String
   category          String // e.g. "folding-carton", "mailer", "shipping"
   description       String
+  /// Page the drawing came from, so a super admin can compare the two. Sent to the browser for super admins only.
+  sourceUrl         String?
   schemaVersion     Int
   defaultParameters Json               @db.JsonB
   previewUrl        String?

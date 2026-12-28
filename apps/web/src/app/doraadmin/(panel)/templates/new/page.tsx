@@ -14,7 +14,7 @@ export default async function NewTemplatePage() {
       <NewTemplate
         svgColors={svgColors}
         categories={categories.map((c) => ({ id: c.id, kind: c.kind as "use" | "model", name: c.name }))}
-        initial={{ slug: "", name: "", description: "", status: "draft", sortOrder: 0, backgroundUrl: null, categoryIds: [], source: null, dieline: null, excluded: [], roles: {}, options: { unit: "px", scale: 1, pxPerInch: 96 }, fold: null, referenceStyles: [], material: null, view: null, windows: [] }}
+        initial={{ slug: "", name: "", description: "", sourceUrl: "", status: "draft", sortOrder: 0, backgroundUrl: null, categoryIds: [], source: null, dieline: null, excluded: [], roles: {}, options: { unit: "px", scale: 1, pxPerInch: 96 }, fold: null, referenceStyles: [], material: null, view: null, windows: [] }}
       />
     </div>
   );

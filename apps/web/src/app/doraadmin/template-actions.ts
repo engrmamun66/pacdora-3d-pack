@@ -4,9 +4,11 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath, updateTag } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
-import { ImportedDielineError, applyWindows, assertImportable, createImportedGenerator, getGenerator, getPreset, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup, type GeneratorDefinition, type WindowSpec } from "@packaging/dieline-engine";
-import { SvgImportError, applyLineEdits, excludePaths, importSvg, toFlatDieline, type ImportedDieline, type Role } from "@packaging/svg-import";
-import { MAX_SVG_CHARS, thumbnailSvg } from "@/lib/template-import";
+import { applyWindows, createImportedGenerator, getGenerator, getPreset, type FlatDieline, type GeneratorDefinition, type WindowSpec } from "@packaging/dieline-engine";
+import { SvgImportError, importSvg, toFlatDieline, type ImportedDieline } from "@packaging/svg-import";
+import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometry";
+import { MAX_SVG_CHARS } from "@/lib/template-import";
+import { isHttpUrl } from "@/lib/http-url";
 import { isValidSlug } from "@/lib/slug";
 import { templateWindowsSchema } from "@/lib/template-windows";
 import { importedStartParams } from "@/server/imported-templates";
@@ -108,6 +110,7 @@ export async function cloneTemplate(slug: string): Promise<SaveTemplateResult> {
         name,
         category: t.category,
         description: t.description,
+        sourceUrl: t.sourceUrl,
         schemaVersion: t.schemaVersion,
         defaultParameters: t.defaultParameters as Prisma.InputJsonValue,
         status: "draft",
@@ -151,6 +154,8 @@ const saveSchema = z.object({
   sortOrder: z.number().int().min(0).max(100000).default(0),
   name: z.string().trim().min(2, "Name must be at least 2 characters.").max(120, "Name is too long (120 characters max)."),
   description: z.string().trim().max(500, "Description is too long (500 characters max).").default(""),
+  /** Page the drawing came from, for admins only; "" = none. Absent = keep what the template has. */
+  sourceUrl: z.string().trim().max(500, "Source URL is too long (500 characters max).").refine((u) => u === "" || isHttpUrl(u), "Source URL must start with https:// or http://.").optional(),
   status: z.enum(TEMPLATE_STATUS_VALUES),
   categoryIds: z.array(z.string().min(1).max(60)).min(1, "Choose at least one category.").max(24),
   /** SVG text. Required when creating; when editing, send it only to replace the geometry. */
@@ -186,101 +191,9 @@ function windowsProblem(gen: GeneratorDefinition, params: Record<string, unknown
 
 const windowsData = (w: readonly WindowSpec[] | undefined) => (w === undefined ? {} : { windows: w.length === 0 ? Prisma.DbNull : (w as unknown as Prisma.InputJsonValue) });
 
+const sourceUrlData = (u: string | undefined) => (u === undefined ? {} : { sourceUrl: u || null });
+
 export type SaveTemplateResult = ActionResult & { slug?: string };
-
-interface StoredGeometry {
-  v: 1;
-  dieline: ImportedDieline;
-  /** Set when some parts were excluded in the clean-up step: the dieline as imported, before that. */
-  full?: ImportedDieline;
-  /** Ids of the excluded paths (they refer to `full`). */
-  excluded?: number[];
-  roles: Record<string, Role>;
-  options: { unit: string; scale: number; pxPerInch: number };
-  /** 3D fold setup, or null for flat only. */
-  fold: FoldSetup | null;
-  /** Style keys of ignored lines offered as a reference picture. */
-  referenceStyles: string[];
-}
-
-const dimName = z.enum(["width", "depth", "height"]);
-const sizeMm = z.number().finite().min(0.1).max(10000).optional();
-/** Box settings of an imported template (see engine imported-construction.ts). */
-const constructionSchema = z.object({
-  sizeMode: z.enum(["manufacture", "inner"]).optional(),
-  thickness: z.number().finite().min(0.05).max(5).optional(),
-  allowanceFactor: z.number().finite().min(0).max(5).optional(),
-  cutGapFactor: z.number().finite().min(0).max(5).optional(),
-  names: z.object({ baseWidth: dimName.optional(), baseHeight: dimName.optional(), boxHeight: dimName.optional() }).optional(),
-  start: z.object({ baseWidth: sizeMm, baseHeight: sizeMm, boxHeight: sizeMm, tuckDepth: sizeMm, glueFlapWidth: sizeMm, dustFlapDepth: sizeMm }).optional(),
-  flaps: z.array(z.enum(["tuckDepth", "glueFlapWidth", "dustFlapDepth"])).max(3).optional(),
-});
-
-/** A distance or shift of an extra part, in mm. */
-const partShift = z.number().finite().min(-5000).max(5000);
-
-const foldSchema = z.object({
-  rootId: z.string().min(1).max(40),
-  construction: constructionSchema.optional(),
-  /** The panel lying flat on the ground in 3D; absent = automatic. */
-  groundId: z.string().min(1).max(40).optional(),
-  parts: z
-    .array(
-      z.object({
-        rootId: z.string().min(1).max(40),
-        placement: z.object({
-          mode: z.enum(["closed", "open", "beside", "inside", "auto"]),
-          openDeg: z.number().finite().min(0).max(120).optional(),
-          side: z.enum(["right", "left", "front", "back"]).optional(),
-          gap: partShift.optional(),
-          offset: z.object({ x: partShift.optional(), y: partShift.optional(), z: partShift.optional() }).optional(),
-          relativeTo: z.string().min(1).max(40).optional(),
-          hop: z.number().finite().min(0).max(5000).optional(),
-          start: z.object({ from: z.enum(["right", "left", "front", "back"]).optional(), x: partShift.optional(), y: partShift.optional(), z: partShift.optional() }).optional(),
-        }),
-        name: z.string().trim().min(1).max(40).optional(),
-        timing: z.enum(["together", "after"]).optional(),
-        link: z.object({ mode: z.enum(["follow", "own", "fixed"]).optional(), swap: z.boolean().optional() }).optional(),
-      }),
-    )
-    .max(8)
-    .optional(),
-  mainName: z.string().trim().min(1).max(40).optional(),
-  panels: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(40),
-        label: z.string().trim().min(1).max(40),
-        role: z.enum(["body", "closure", "tuck", "dust-flap", "glue-flap", "bottom-flap", "lock-flap"]),
-        printable: z.boolean(),
-        polygon: z.array(z.number().finite().min(-100000).max(100000)).min(6).max(8000),
-      }),
-    )
-    .min(1)
-    .max(200),
-  hinges: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(40),
-        parentId: z.string().min(1).max(40),
-        childId: z.string().min(1).max(40),
-        line: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
-        angleDeg: z.number().finite().min(-180).max(180),
-        order: z.number().int().min(1).max(100),
-      }),
-    )
-    .max(400),
-});
-
-const MAX_GEOMETRY_JSON = 6_000_000;
-
-/** Merge the admin's choices over the heuristic suggestions; every style gets a role, and one must be Cut. */
-function finalRoles(d: ImportedDieline, chosen: Record<string, Role>): Record<string, Role> | string {
-  const roles: Record<string, Role> = {};
-  for (const st of d.styles) roles[st.key] = chosen[st.key] ?? st.suggestedRole;
-  if (!Object.values(roles).includes("cut")) return "Choose at least one line style as Cut.";
-  return roles;
-}
 
 /**
  * Create or update a template. Everything the client sent is validated again;
@@ -320,7 +233,7 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
     await db.template.update({
       where: { id: current },
       data: {
-        name: v.name, description: v.description, status: v.status, published: isPublicStatus(v.status), sortOrder: v.sortOrder, categories: { set: categories },
+        name: v.name, description: v.description, ...sourceUrlData(v.sourceUrl), status: v.status, published: isPublicStatus(v.status), sortOrder: v.sortOrder, categories: { set: categories },
         ...(v.defaultThickness !== undefined ? { defaultThickness: v.defaultThickness } : {}),
         ...windowsData(v.windows as WindowSpec[] | undefined),
       },
@@ -354,59 +267,10 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
   } else {
     return { ok: false, message: "Upload an SVG file first." };
   }
-  // Hand-edited fold lines (before the clean-up, so stored `full` and `dieline` both carry them).
-  if (v.lineEdits.length > 0) {
-    try {
-      base = applyLineEdits(base, v.lineEdits);
-    } catch (e) {
-      if (e instanceof SvgImportError) return { ok: false, message: e.message };
-      throw e;
-    }
-  }
-  // Clean-up step: parts the admin left out. Done here again so the stored geometry never comes from the browser.
-  const excluded = [...new Set(v.excluded)].filter((id) => base.paths.some((p) => p.id === id)).sort((a, b) => a - b);
-  let dieline: ImportedDieline;
-  try {
-    dieline = excludePaths(base, excluded);
-  } catch (e) {
-    if (e instanceof SvgImportError) return { ok: false, message: e.message };
-    throw e;
-  }
-
-  const roles = finalRoles(dieline, v.roles);
-  if (typeof roles === "string") return { ok: false, message: roles };
-  // Clients get a resizable sheet from the Cut lines, so they must form a closed outline.
-  try {
-    assertImportable(toFlatDieline(dieline, roles) as FlatDieline);
-  } catch (e) {
-    if (e instanceof ImportedDielineError) return { ok: false, message: e.message };
-    throw e;
-  }
-
-  // 3D fold: checked again here (shape, then the engine itself at the default, smallest and largest size).
-  let fold: FoldSetup | null = null;
-  if (v.fold !== undefined && v.fold !== null) {
-    const f = foldSchema.safeParse(v.fold);
-    if (!f.success) return { ok: false, message: "The 3D fold data is not valid. Detect the panels again." };
-    const problems = validateFoldSetup(f.data);
-    if (problems.length) return { ok: false, message: problems[0]! };
-    try {
-      const flat = toFlatDieline(dieline, roles) as FlatDieline;
-      const gen = createImportedGenerator("check", flat, f.data);
-      const width = gen.params.find((p) => p.key === "width");
-      gen.generate(importedDefaults(flat));
-      if (width && width.kind === "number") {
-        gen.generate({ width: width.min });
-        gen.generate({ width: width.max });
-      }
-    } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : "This 3D fold does not work." };
-    }
-    fold = f.data;
-  }
-
-  // Only styles that really are ignored can be kept as reference.
-  const referenceStyles = [...new Set(v.referenceStyles)].filter((k) => roles[k] === "ignore");
+  const built = buildStoredGeometry(base, { options, lineEdits: v.lineEdits, excluded: v.excluded, roles: v.roles, fold: v.fold, referenceStyles: v.referenceStyles });
+  if (!built.ok) return built;
+  const { geometry, thumbnail } = built;
+  const { dieline, roles, fold } = geometry;
 
   // Window holes: they need the 3D fold (the panels) and must fit the dieline at its starting size.
   let windows = v.windows as WindowSpec[] | undefined;
@@ -417,12 +281,10 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
     if (bad) return { ok: false, message: bad };
   }
 
-  const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options, fold, referenceStyles };
-  if (JSON.stringify(geometry).length > MAX_GEOMETRY_JSON) return { ok: false, message: "This dieline is too detailed to store. Simplify the SVG and try again." };
-  const thumbnail = thumbnailSvg(dieline, roles);
   const data = {
     name: v.name,
     description: v.description,
+    ...sourceUrlData(v.sourceUrl),
     status: v.status,
     published: isPublicStatus(v.status),
     sortOrder: v.sortOrder,

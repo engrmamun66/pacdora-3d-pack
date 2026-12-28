@@ -5,12 +5,13 @@ import { createPref } from "@/lib/local-pref";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ChevronLeft, ChevronRight, FileUp, ImagePlus, RotateCcw, Trash2, Wand2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ExternalLink, FileUp, ImagePlus, RotateCcw, Trash2, Wand2 } from "lucide-react";
 import { applyWindows, createImportedGenerator, generateDieline, getPreset, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldSetup, type WindowSpec } from "@packaging/dieline-engine";
 import { SvgImportError, applyLineEdits, excludePaths, importSvg, stripAppLayers, suggestRoles, toFlatDieline, type ImportedDieline, type Role } from "@packaging/svg-import";
 import { Button } from "@/components/ui/button";
 import { saveTemplate } from "@/app/doraadmin/template-actions";
 import { notify } from "@/lib/notify";
+import { isHttpUrl } from "@/lib/http-url";
 import { isValidSlug, slugify } from "@/lib/slug";
 import { MAX_SVG_CHARS, MAX_SVG_FILE_BYTES, ROLE_COLOR, ROLE_HINTS, ROLE_LABELS, ROLE_ORDER } from "@/lib/template-import";
 import { DefaultMaterialField } from "./default-material-field";
@@ -44,6 +45,8 @@ export interface WizardInitial {
   slug: string;
   name: string;
   description: string;
+  /** Page the drawing came from ("" = none). For admins only. */
+  sourceUrl: string;
   status: TemplateStatus;
   sortOrder: number;
   /** URL of the current box background picture, or null. */
@@ -111,6 +114,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
   const [slug, setSlug] = useState(initial.slug);
   const [slugTouched, setSlugTouched] = useState(mode === "edit");
   const [description, setDescription] = useState(initial.description);
+  const [sourceUrl, setSourceUrl] = useState(initial.sourceUrl);
   const [status, setStatus] = useState<TemplateStatus>(initial.status);
   const [sortOrder, setSortOrder] = useState(initial.sortOrder);
   // The starting 3D view: the fold preview below shows it, and changes to it (saved in its own section) show at once.
@@ -215,13 +219,13 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
   // Edit mode: has anything changed since the page loaded? (Compared as plain data.)
   const sortedRoles = (r: Record<string, Role>) => Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
   const snapshot = JSON.stringify({
-    name: name.trim(), slug, description: description.trim(), status, sortOrder,
+    name: name.trim(), slug, description: description.trim(), src: sourceUrl.trim(), status, sortOrder,
     cats: [...categoryIds].sort(), roles: sortedRoles(roles), opts, dt: defaultThickness, win: windows,
     newSvg: text !== null, ex: [...excluded].sort((a, b) => a - b), bg: bgFile ? "new" : bgRemoved ? "removed" : "same", fold, refs: [...refStyles].sort(), le: lineEdits,
   });
   const [baseline] = useState(() =>
     JSON.stringify({
-      name: initial.name.trim(), slug: initial.slug, description: initial.description.trim(), status: initial.status, sortOrder: initial.sortOrder,
+      name: initial.name.trim(), slug: initial.slug, description: initial.description.trim(), src: initial.sourceUrl.trim(), status: initial.status, sortOrder: initial.sortOrder,
       cats: [...initial.categoryIds].sort(), roles: sortedRoles(initial.roles), opts: initial.options, dt: initial.material?.value ?? null, win: initial.windows,
       newSvg: false, ex: [...initial.excluded].sort((a, b) => a - b), bg: "same", fold: initial.fold, refs: [...initial.referenceStyles].sort(), le: {},
     }),
@@ -254,6 +258,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
   const hasClosedCut = !dieline || dieline.paths.some((p) => p.closed && roles[p.style] === "cut");
   const slugOk = isValidSlug(slug);
   const nameOk = name.trim().length >= 2;
+  const sourceOk = sourceUrl.trim() === "" || isHttpUrl(sourceUrl.trim());
   const stepName = steps[step]!;
 
   const canNext =
@@ -321,11 +326,11 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
   }
 
   async function save() {
-    if (!nameOk || !slugOk) return;
+    if (!nameOk || !slugOk || !sourceOk) return;
     setSaving(true);
     try {
       const r = await saveTemplate({
-        mode, slug, name, description, status, categoryIds, sortOrder,
+        mode, slug, name, description, sourceUrl, status, categoryIds, sortOrder,
         ...(initial.material ? { defaultThickness } : {}),
         ...(mode === "edit" ? { originalSlug: initial.slug } : {}),
         ...(text ? { svg: text } : {}),
@@ -361,7 +366,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
   }
 
   const saveShortcut = useEffectEvent(() => {
-    if (!saving && dirty && nameOk && slugOk && categoryIds.length > 0 && (builtin || (hasCut && hasClosedCut && foldOk))) void save();
+    if (!saving && dirty && nameOk && slugOk && sourceOk && categoryIds.length > 0 && (builtin || (hasCut && hasClosedCut && foldOk))) void save();
   });
   useEffect(() => {
     if (mode !== "edit") return;
@@ -656,6 +661,31 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
               Description
               <textarea className={`${field} h-24 py-2`} value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} />
             </label>
+            <div className="flex flex-col gap-1 text-sm font-medium">
+              <span className="flex items-center gap-1">
+                <label htmlFor="template-source-url">Source URL</label>
+                <InfoTip label="Source URL">Optional. The page this drawing came from. Open it to compare the original with this template. Clients never see it.</InfoTip>
+              </span>
+              <div className="flex gap-2">
+                <input
+                  id="template-source-url"
+                  type="url"
+                  className={`${field} min-w-0 flex-1`}
+                  value={sourceUrl}
+                  maxLength={500}
+                  placeholder="https://"
+                  aria-invalid={!sourceOk}
+                  aria-describedby={sourceOk ? undefined : "source-url-hint"}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                />
+                {sourceOk && sourceUrl.trim() ? (
+                  <a href={sourceUrl.trim()} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm hover:bg-muted">
+                    <ExternalLink className="size-4" aria-hidden /> Open
+                  </a>
+                ) : null}
+              </div>
+              {sourceOk ? null : <span id="source-url-hint" className="text-xs font-normal text-destructive">Enter a full address that starts with https://.</span>}
+            </div>
             <label className="flex flex-col gap-1 text-sm font-medium">
               <span className="flex items-center gap-1">Display order <InfoTip label="Display order">Lower numbers come first in the template library.</InfoTip></span>
               <input className={`${field} w-32`} type="number" min={0} max={100000} step={1} value={sortOrder} onChange={(e) => setSortOrder(Math.max(0, Math.min(100000, Math.trunc(Number(e.target.value)) || 0)))} />
@@ -723,6 +753,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
     const problems = [
       !nameOk ? "Name needs at least 2 characters." : null,
       !slugOk ? "Fix the slug." : null,
+      !sourceOk ? "Fix the source URL." : null,
       categoryIds.length === 0 ? "Choose at least one category." : null,
       !builtin && cleaned.error ? cleaned.error : null,
       !builtin && !hasCut ? "Mark at least one line style as Cut." : null,
@@ -867,7 +898,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
           {step < steps.length - 1 ? (
             <Button type="button" className="h-10" disabled={!canNext} onClick={() => setStep(step + 1)}>Next</Button>
           ) : (
-            <Button type="button" className="h-10" disabled={saving || !nameOk || !slugOk} onClick={() => void save()}>
+            <Button type="button" className="h-10" disabled={saving || !nameOk || !slugOk || !sourceOk} onClick={() => void save()}>
               {saving ? "Saving…" : mode === "create" ? "Create template" : "Save changes"}
             </Button>
           )}

@@ -57,6 +57,8 @@ interface Props {
   viewer?: { name: string; email: string; image: string | null } | null;
   /** The visitor's own categories and tags for "Save as" (absent or empty lists = nothing to choose). */
   saveOptions?: SaveAsOptions | null;
+  /** The page the template came from. The server gives it to super admins only. */
+  sourceUrl?: string | null;
   /** Window holes the project already has. */
   initialWindows?: readonly WindowSpec[];
 }
@@ -95,7 +97,7 @@ function saveBlob(blob: Blob, filename: string) {
 /** How long the sidebars take to close or open (Split tab); the slow views are built after it, so the motion is not interrupted. Matches `duration-500` on the grid. */
 const SIDEBAR_MS = 520;
 
-export function DielineWorkspace({ mode, generatorId, imported, initialView = null, initialTab = "dieline", title, description, initialName, initialParams, initialSizeDefaults, modelId, watermark, viewer = null, saveOptions = null, initialWindows = [] }: Props) {
+export function DielineWorkspace({ mode, generatorId, imported, initialView = null, initialTab = "dieline", title, description, initialName, initialParams, initialSizeDefaults, modelId, watermark, viewer = null, saveOptions = null, sourceUrl = null, initialWindows = [] }: Props) {
   const router = useRouter();
   const gen = useMemo(() => (imported ? createImportedGenerator(imported.templateId, imported.flat as FlatDieline, imported.fold ?? null) : getGenerator(generatorId)), [generatorId, imported]);
   const [values, setValues] = useState<Values>(() =>
@@ -630,6 +632,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
         onDesignNewTab={designInNewTab}
         saveOptions={saveOptions}
         viewer={viewer}
+        sourceUrl={sourceUrl}
         {...(shown && foldable && !editingWindows ? { centre: viewTabs } : {})}
       />
 

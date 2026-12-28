@@ -4,7 +4,7 @@ import { useConfirmedSubmit } from "@/components/ui/confirm-host";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, CopyPlus, Download, ExternalLink, Menu, Pencil, Save, Share2 } from "lucide-react";
+import { ChevronDown, CopyPlus, Download, ExternalLink, Link2, Menu, Pencil, Save, Share2 } from "lucide-react";
 import { deleteProject } from "@/app/(app)/projects/actions";
 import { authClient } from "@/lib/auth-client";
 import { notify } from "@/lib/notify";
@@ -330,6 +330,7 @@ export function DielineTopBar({
   onDesignNewTab,
   saveOptions = null,
   viewer = null,
+  sourceUrl = null,
   centre,
 }: {
   title: string;
@@ -351,6 +352,8 @@ export function DielineTopBar({
   saveOptions?: SaveAsOptions | null;
   /** Signed-in visitor: shown as a profile icon with an account menu. */
   viewer?: { name: string; email: string; image: string | null } | null;
+  /** The page the template came from (super admins only, null for everyone else): a button that opens it to compare. */
+  sourceUrl?: string | null;
   /** Shown in the middle of the header on wide screens (e.g. the Dieline | 3D tabs). */
   centre?: React.ReactNode;
 }) {
@@ -381,6 +384,11 @@ export function DielineTopBar({
       </Link>
       <h1 className="mr-1 hidden min-w-0 max-w-[16rem] truncate text-base font-semibold sm:block" title={title}>{title}</h1>
       <MainMenu name={name} onName={onName} projectId={projectId} canSave={mayHere} saveHint={whyNot} saving={saving} onSaveAs={openSaveAs} />
+      {sourceUrl ? (
+        <a href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label="Open the source page in a new tab" title={`Source (only super admins see this): ${sourceUrl}`} className={`${ghost} shrink-0 border-dashed max-sm:hidden max-xl:w-8 max-xl:justify-center max-xl:px-0`}>
+          <Link2 className="size-3.5" aria-hidden /> <span className="max-xl:hidden">Source</span>
+        </a>
+      ) : null}
 
       {centre ? <div className="pointer-events-none absolute inset-x-0 top-1/2 hidden -translate-y-1/2 justify-center lg:flex"><div className="pointer-events-auto">{centre}</div></div> : null}
 
