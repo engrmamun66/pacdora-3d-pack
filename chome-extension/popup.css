@@ -60,6 +60,7 @@ button:disabled { opacity: .5; cursor: default; }
 /* URL table: borderless and compact */
 .listhead { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 3px; }
 .listhead .lbl { font-weight: 550; }
+.listhead .actions { display: flex; gap: 12px; }
 .tablewrap { max-height: 190px; overflow: auto; border-radius: 6px; background: #fff; border: 1px solid var(--line); }
 #urlTable { width: 100%; border-collapse: collapse; border: 0; font-size: 12px; }
 #urlTable th, #urlTable td { border: 0; padding: 3px 6px; text-align: left; vertical-align: middle; }

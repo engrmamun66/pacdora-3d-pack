@@ -1,4 +1,4 @@
-import { normalizeUrls } from "./lib.js";
+import { normalizeUrls, urlsToCsv } from "./lib.js";
 import { folderState, clearFolder } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -272,6 +272,17 @@ async function init() {
     saveSettingsSoon();
   });
   $("parse").addEventListener("click", parse);
+  $("export").addEventListener("click", () => {
+    if (!urlList.length) return say("parseMsg", "Nothing to export: the list is empty.", "bad");
+    const day = new Date().toISOString().slice(0, 10);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + urlsToCsv(urlList)], { type: "text/csv;charset=utf-8" })); // BOM so Excel reads UTF-8
+    a.download = `svg-urls-${day}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    const done = urlList.filter((x) => x.done).length;
+    say("parseMsg", `Exported ${urlList.length} URLs (${done} downloaded, ${urlList.length - done} not).`);
+  });
   $("clear").addEventListener("click", async () => {
     const n = $("rows").children.length;
     if (!n || !confirm(`Clear the whole list (${n} URL${n === 1 ? "" : "s"})?`)) return;

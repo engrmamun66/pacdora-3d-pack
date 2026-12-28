@@ -30,15 +30,17 @@ export function titleFromUrl(url) {
   }
 }
 
-/** A number at the end of the name moves to the front as letters, digit d -> 'a' + d: "Tray Dieline 100010" -> "baaaba Tray Dieline". */
-export function moveNumberToFront(name) {
-  const m = /^(.*\S)[\s-]+(\d+)$/.exec(name);
+/**
+ * The number at the very end of the name is re-coded in place, every digit d becoming d + 2 (so 0 = 2, 1 = 3, ... 8 = 10, 9 = 11):
+ * "Tray Dieline 100010" -> "Tray Dieline 322232". Matches the names of the files already renamed by hand.
+ */
+export function recodeEndNumber(name) {
+  const m = /^(.*\S[\s-]+)(\d+)$/.exec(name);
   if (!m) return name;
-  const letters = [...m[2]].map((d) => String.fromCharCode(97 + Number(d))).join("");
-  return `${letters} ${m[1]}`;
+  return m[1] + [...m[2]].map((d) => Number(d) + 2).join("");
 }
 
-/** "Gable Box | Site 12" -> "bc Gable Box - Site.svg". Falls back to the URL, then to a number. */
+/** "Gable Box | Site 12" -> "Gable Box - Site 34.svg". Falls back to the URL, then to a number. */
 export function fileNameFromTitle(title, url, index) {
   const clean = (s) =>
     String(s || "")
@@ -47,7 +49,7 @@ export function fileNameFromTitle(title, url, index) {
       .replace(/(?: -)+ /g, " - ") // "? \"" gave two separators in a row
       .replace(/^[\s.-]+|[\s.-]+$/g, "");
   let base = clean(title) || clean(titleFromUrl(url));
-  base = base ? moveNumberToFront(base) : `page-${index + 1}`;
+  base = base ? recodeEndNumber(base) : `page-${index + 1}`;
   base = truncateBytes(base, MAX_NAME_BYTES).replace(/[\s.]+$/g, "");
   if (RESERVED.test(base)) base += "_";
   return `${base}.svg`;
@@ -133,4 +135,11 @@ export function normalizeUrls(list) {
     out.push({ url, done: typeof it === "object" && !!it.done });
   }
   return out;
+}
+
+/** CSV of the saved list, Sr as shown in the popup (oldest = 1): sr,url,downloaded. Quotes only where a value needs them. */
+export function urlsToCsv(list) {
+  const cell = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const rows = normalizeUrls(list).map((x, i) => [String(i + 1), x.url, x.done ? "yes" : "no"].map(cell).join(","));
+  return ["sr,url,downloaded", ...rows].join("\r\n") + "\r\n";
 }

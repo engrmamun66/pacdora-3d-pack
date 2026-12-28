@@ -48,7 +48,7 @@ function ThemeToggle({ theme, onChange }: { theme: Theme; onChange: (t: Theme) =
 }
 
 /**
- * Frame of the admin area: ink sidebar (a drawer on phones), a sticky top bar and the page.
+ * Frame of the admin area: sidebar, light or ink with the theme (a drawer on phones), a sticky top bar and the page.
  * Light/dark is kept on this element only (class "dark" on #admin-root), so the rest of the site is untouched.
  */
 export function AdminShell({

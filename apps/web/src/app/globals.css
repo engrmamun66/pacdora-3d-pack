@@ -120,7 +120,7 @@
 
 /*
  * Admin dashboard palette (light + dark). Scoped to .admin-shell so the public site and the
- * editor keep their own look. Black is the one accent; the sidebar stays deep ink in both themes.
+ * editor keep their own look. Black is the one accent; the sidebar is light in the light theme and deep ink in the dark theme.
  */
 .admin-shell {
   color-scheme: light;
@@ -142,14 +142,14 @@
   --input: oklch(0.88 0.01 255);
   --ring: oklch(0.45 0 0);
   --destructive: oklch(0.577 0.245 27.325);
-  --sidebar: oklch(0.21 0.035 262);
-  --sidebar-foreground: oklch(0.9 0.012 262);
-  --sidebar-accent: oklch(1 0 0 / 8%);
-  --sidebar-accent-foreground: oklch(0.99 0 0);
-  --sidebar-primary: oklch(0.99 0 0);
-  --sidebar-primary-foreground: oklch(0.15 0 0);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.8 0 0);
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.32 0.02 258);
+  --sidebar-accent: oklch(0.955 0.006 255);
+  --sidebar-accent-foreground: oklch(0.15 0 0);
+  --sidebar-primary: oklch(0.15 0 0);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.92 0.008 255);
+  --sidebar-ring: oklch(0.45 0 0);
   background: var(--background);
   color: var(--foreground);
 }
@@ -176,7 +176,11 @@
   --sidebar: oklch(0.14 0.018 262);
   --sidebar-foreground: oklch(0.86 0.012 262);
   --sidebar-accent: oklch(1 0 0 / 7%);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-primary: oklch(0.99 0 0);
+  --sidebar-primary-foreground: oklch(0.15 0 0);
   --sidebar-border: oklch(1 0 0 / 7%);
+  --sidebar-ring: oklch(0.8 0 0);
 }
 
 @layer base {
