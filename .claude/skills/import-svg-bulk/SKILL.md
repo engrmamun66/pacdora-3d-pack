@@ -1,17 +1,17 @@
 ---
 name: import-svg-bulk
-description: Import several downloaded SVG templates in one go, by their serial numbers (sr) in docs/svg-templates-mapping.md. Calls the import-svg skill once for every file. Use when the user asks to import several SVG templates or calls /import-svg-bulk <start-from> <limit>.
-argument-hint: "<start-from> <limit>"
+description: Import several downloaded SVG templates in one go, by their serial numbers (sr) in docs/svg-templates-mapping.md. Calls the import-svg skill once for every file. Use when the user asks to import several SVG templates or calls /import-svg-bulk <start-from> [limit].
+argument-hint: "<start-from> [limit]"
 ---
 
 # Import SVG in bulk
 
 The two parameters, start-from and limit: `$ARGUMENTS`
 
-- start-from: the first row, by the `sr` column of `docs/svg-templates-mapping.md`.
-- limit: how many rows to take from there. `2 10` means the 10 rows from sr 2 to sr 11. Rows that are already imported count too.
+- start-from (required): the first row, by the `sr` column of `docs/svg-templates-mapping.md`.
+- limit (optional, 1 by default): how many rows to take from there. `2` means row 2 only, `2 10` means the 10 rows from sr 2 to sr 11. Rows that are already imported count too.
 
-If there are not exactly two whole numbers, both 1 or more, ask the user for them. Import nothing.
+Without a start-from number, do not run: import nothing, run no command, and only tell the user how to call it (`/import-svg-bulk <start-from> [limit]`). Do not guess a number. Do the same when a parameter is not a whole number of 1 or more, or when there are more than two.
 
 ## Steps
 
