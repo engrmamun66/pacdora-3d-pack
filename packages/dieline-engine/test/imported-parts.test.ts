@@ -276,7 +276,7 @@ describe("placing a part: inside, sides, distance, position, fit", () => {
   });
 });
 
-describe("pieces have their own fold steps and timing", () => {
+describe("fold steps of several pieces, and timing", () => {
   const detected = detectFoldSetup(BOX_AND_LID).setup;
   const root = detected.parts![0]!.rootId;
   // Main body: every fold at step 1. Lid: its folds at steps 1 and 2.
@@ -297,10 +297,28 @@ describe("pieces have their own fold steps and timing", () => {
     const mainHinge = tree.hinges.find((h) => !lidHinges.some((l) => l.id === h.id))!;
     const lidFirst = tree.hinges.find((h) => lidHinges.some((l) => l.id === h.id) && h.foldOrder === 1)!;
     const lidSecond = tree.hinges.find((h) => h.id === lidHinges[0]!.id)!;
-    expect(p[mainHinge.id]).toBeCloseTo(0.5, 6); // the main body has one step: it takes the whole time
-    expect(p[lidFirst.id]).toBe(1); // the lid's step 1 runs at the same time and is done at half time
+    expect(p[mainHinge.id]).toBe(1); // two steps in all: step 1 is done at half time
+    expect(p[lidFirst.id]).toBe(1); // and so is the lid's step 1
+    const quarter = stagedHingeProgress(tree, 0.25)!;
+    expect(quarter[mainHinge.id]).toBeCloseTo(0.5, 6);
+    expect(quarter[lidFirst.id]).toBeCloseTo(0.5, 6);
     expect(p[lidSecond.id]).toBe(0); // its step 2 has not started
     expect(stagedHingeProgress(tree, 1)![lidSecond.id]).toBe(1);
+  });
+
+  it("a part whose steps go on where the main body's end folds after it", () => {
+    // Main body: steps 1 and 2. Lid: steps 3 and 4 (a gap in the numbers takes no time, so 13 and 14 do the same).
+    for (const from of [3, 13]) {
+      const isLid = (id: string) => lidHinges.some((l) => l.id === id);
+      const mainIds = detected.hinges.filter((h) => !isLid(h.id)).map((h) => h.id);
+      const order = (id: string) => (isLid(id) ? (id === lidHinges[0]!.id ? from + 1 : from) : id === mainIds[0] ? 2 : 1);
+      const tree = treeOf({ ...detected, hinges: detected.hinges.map((h) => ({ ...h, order: order(h.id) })) });
+      const half = stagedHingeProgress(tree, 0.5)!;
+      for (const h of tree.hinges) expect(half[h.id]).toBeCloseTo(isLid(h.id) ? 0 : 1, 9);
+      const later = stagedHingeProgress(tree, 0.75)!;
+      for (const h of tree.hinges) expect(later[h.id]).toBeCloseTo(order(h.id) === from + 1 ? 0 : 1, 9);
+      for (const h of tree.hinges) expect(stagedHingeProgress(tree, 1)![h.id]).toBe(1);
+    }
   });
 
   it("timing 'after' folds the part when the main body is done", () => {

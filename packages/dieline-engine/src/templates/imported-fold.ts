@@ -67,7 +67,7 @@ export interface FoldPartSpec {
   readonly placement: PartPlacement;
   /** Shown to the admin ("Lid"). Absent = "Part 2", "Part 3"... */
   readonly name?: string;
-  /** "after": folds when the piece before it has finished. Absent = together with the main body. */
+  /** "after": folds when the piece before it has finished. Absent = by its step numbers, which count across the pieces. */
   readonly timing?: "together" | "after";
   /** How its sizes behave on the dieline page. Absent = follows the main body. */
   readonly link?: PartSizeLink;

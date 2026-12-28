@@ -161,7 +161,7 @@ export function PiecesEditor({ fold, fits, label, onChange }: { fold: FoldSetup;
                 </Field>
                 <Field label="Folds">
                   <select aria-label={`When ${who} folds`} className={`${field} w-40`} value={part.timing ?? "together"} onChange={(e) => onChange(updatePartMeta(fold, part.rootId, { timing: e.target.value as "together" | "after" }))}>
-                    <option value="together">With main body</option>
+                    <option value="together">By step number</option>
                     <option value="after">After previous</option>
                   </select>
                 </Field>

@@ -94,7 +94,7 @@ export interface FoldPart {
   readonly placement: PartPlacement;
   /** Shown to the admin, e.g. "Lid". */
   readonly name?: string;
-  /** "after": this piece starts folding when the previous piece has finished. Default: together with the main body. */
+  /** "after": this piece starts folding when the previous piece has finished. Default: by its step numbers, which count across the pieces. */
   readonly timing?: "together" | "after";
 }
 

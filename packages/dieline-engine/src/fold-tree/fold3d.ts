@@ -85,10 +85,7 @@ export interface FoldOptions {
   readonly onlyHinges?: readonly string[];
 }
 
-/**
- * Fold steps of one piece. Every piece (the main body and each extra part) has its own steps,
- * numbered from 1: a part's step 1 happens together with the main body's step 1.
- */
+/** The hinges of every piece: the main body first, then each extra part. */
 function pieceHingeGroups(tree: FoldTree): { rootId: string; hinges: FoldTree["hinges"] }[] {
   const childrenOf = new Map<string, FoldTree["hinges"][number][]>();
   for (const h of tree.hinges) {
@@ -114,8 +111,8 @@ function pieceHingeGroups(tree: FoldTree): { rootId: string; hinges: FoldTree["h
 }
 
 /**
- * When each piece folds. Pieces fold together by default; a part with timing "after" starts when the
- * piece before it has finished. Returns, per piece, the window [from, to] of the whole fold (0..1).
+ * When each piece folds. Pieces share the whole fold by default (their step numbers say what comes first); a part with
+ * timing "after" starts when the piece before it has finished, whatever its numbers. Returns, per piece, the window [from, to] of the whole fold (0..1).
  */
 export function foldWindows(tree: FoldTree): Map<string, { from: number; to: number }> {
   return windowsOf(tree, () => true);
@@ -141,9 +138,10 @@ function windowsOf(tree: FoldTree, folds: (rootId: string) => boolean): Map<stri
 }
 
 /**
- * Staged fold progress per hinge, for a whole-fold progress 0..1. Hinges of the same piece with the
- * same foldOrder fold together; lower numbers fold first. A piece's hinges spread over that piece's
- * own window (see foldWindows). Undefined when no hinge has a foldOrder.
+ * Staged fold progress per hinge, for a whole-fold progress 0..1. Hinges with the same foldOrder fold together, also when
+ * they belong to different pieces; lower numbers fold first. So a part whose steps go on where the main body's end (8, 9...
+ * after 1 to 7) folds after it. Every step in use takes the same share of the window (see foldWindows) its pieces fold in.
+ * Undefined when no hinge has a foldOrder.
  * With `only`, just those hinges fold: they share the whole fold among them and every other hinge stays at 0.
  */
 export function stagedHingeProgress(tree: FoldTree, progress: number, only?: ReadonlySet<string>): Record<string, number> | undefined {
@@ -153,14 +151,17 @@ export function stagedHingeProgress(tree: FoldTree, progress: number, only?: Rea
   const windows = windowsOf(tree, (rootId) => folding.has(rootId));
   const p = Math.min(1, Math.max(0, progress));
   const out: Record<string, number> = only ? Object.fromEntries(tree.hinges.map((h) => [h.id, 0])) : {};
+  const windowOf = (rootId: string) => windows.get(rootId) ?? { from: 0, to: 1 };
+  const ordersOf = (hinges: FoldTree["hinges"]) => [...new Set(hinges.map((h) => h.foldOrder).filter((o): o is number => typeof o === "number" && Number.isFinite(o)))].sort((a, b) => a - b);
   for (const piece of pieces) {
-    const w = windows.get(piece.rootId) ?? { from: 0, to: 1 };
+    const w = windowOf(piece.rootId);
     const local = Math.min(1, Math.max(0, (p - w.from) / (w.to - w.from)));
-    const orders = [...new Set(piece.hinges.map((h) => h.foldOrder).filter((o): o is number => typeof o === "number" && Number.isFinite(o)))].sort((a, b) => a - b);
-    const stepOf = new Map(orders.map((o, i) => [o, i]));
+    const first = ordersOf(piece.hinges)[0];
+    // The steps of all the pieces that fold in this window.
+    const orders = ordersOf(pieces.filter((q) => folding.has(q.rootId) && windowOf(q.rootId).from === w.from).flatMap((q) => q.hinges));
     for (const h of piece.hinges) {
-      const s = h.foldOrder === undefined ? 0 : (stepOf.get(h.foldOrder) ?? 0);
-      out[h.id] = orders.length === 0 ? local : Math.min(1, Math.max(0, local * orders.length - s));
+      const s = Math.max(0, orders.indexOf(h.foldOrder ?? first ?? 0)); // a hinge without a number folds with the first step of its piece
+      out[h.id] = first === undefined ? local : Math.min(1, Math.max(0, local * orders.length - s));
     }
   }
   return out;

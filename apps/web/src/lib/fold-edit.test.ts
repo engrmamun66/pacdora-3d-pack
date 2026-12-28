@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FoldSetup } from "@packaging/dieline-engine";
-import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, setTurnWhileFolding, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
+import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, setTurnWhileFolding, shiftSteps, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
 
 const sq = [0, 0, 10, 0, 10, 10, 0, 10];
 const setup: FoldSetup = {
@@ -143,7 +143,7 @@ describe("setTurnWhileFolding", () => {
   });
 });
 
-describe("two pieces, each with its own steps", () => {
+describe("two pieces, with step numbers that count across them", () => {
   const two: FoldSetup = {
     rootId: "a",
     panels: ["a", "b", "c", "x", "y", "z"].map((id) => ({ id, label: id, role: "body" as const, printable: true, polygon: sq })),
@@ -167,10 +167,29 @@ describe("two pieces, each with its own steps", () => {
     const r = moveHinge(two, "g2", 0);
     expect(orders(r)).toEqual({ h1: 1, h2: 2, g2: 1, g1: 2 });
   });
-  it("tidy renumbers each piece from 1", () => expect(orders(compactOrders(two))).toEqual({ h1: 1, h2: 2, g1: 1, g2: 2 }));
-  it("quick sort orders each piece on its own", () => {
+  it("tidy closes the gaps no piece uses, so what folded later still does", () => expect(orders(compactOrders(two))).toEqual({ h1: 1, h2: 2, g1: 1, g2: 3 }));
+  it("quick sort keeps the steps as sorted, whichever piece a line is in; the rest of a piece follows its own", () => {
     const r = applyFoldSequence(two, ["g2", "h2"]);
-    expect(orders(r)).toEqual({ h2: 1, h1: 2, g2: 1, g1: 2 });
+    expect(orders(r)).toEqual({ g2: 1, h2: 2, h1: 3, g1: 2 });
+  });
+  describe("a part that folds after the main body (steps 3 and 4)", () => {
+    const after: FoldSetup = { ...two, hinges: two.hinges.map((h) => (h.id === "g1" ? { ...h, order: 3 } : h.id === "g2" ? { ...h, order: 4 } : h)) };
+    it("keeps its numbers when its own lines are sorted or moved", () => {
+      expect(orders(moveHinge(after, "g2", 0))).toEqual({ h1: 1, h2: 2, g2: 3, g1: 4 });
+      expect(orders(applyFoldSteps(after, [{ id: "g2", step: 1 }, { id: "g1", step: 2 }]))).toEqual({ h1: 1, h2: 2, g2: 3, g1: 4 });
+      expect(orders(applyFoldSteps(after, [{ id: "g2", step: 1 }, { id: "g1", step: 1 }]))).toEqual({ h1: 1, h2: 2, g1: 3, g2: 3 });
+      expect(compactOrders(after)).toEqual(after);
+    });
+    it("moves along when the main body gets fewer or more steps", () => {
+      const fewer = applyFoldSteps(after, [{ id: "h1", step: 1 }, { id: "h2", step: 1 }]);
+      expect(orders(fewer)).toEqual({ h1: 1, h2: 1, g1: 2, g2: 3 });
+      expect(orders(applyFoldSteps(fewer, [{ id: "h2", step: 1 }, { id: "h1", step: 2 }]))).toEqual({ h2: 1, h1: 2, g1: 3, g2: 4 });
+    });
+    it("counts the steps of the whole fold", () => {
+      expect(stepCount(after)).toBe(4);
+      expect(stepCount(two)).toBe(3); // 1, 2 and 1, 5: step 1 is shared
+      expect(stepCount(updatePartMeta(two, "x", { timing: "after" }))).toBe(4);
+    });
   });
   it("a typed step may repeat so lines fold together", () => {
     expect(orders(updateHinge(two, "h2", { order: 1 }))).toMatchObject({ h1: 1, h2: 1 });

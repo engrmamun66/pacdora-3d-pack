@@ -8,7 +8,7 @@ import type { FlatDielineData } from "@packaging/svg-import";
 import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setTurnWhileFolding, shiftSteps, sortedHinges, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
+import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setTurnWhileFolding, shiftSteps, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { notify } from "@/lib/notify";
 import { ConstructionEditor, PieceLinksEditor } from "./construction-editor";
@@ -490,8 +490,8 @@ export function FoldSetupEditor({
     if (anim.current) cancelAnimationFrame(anim.current);
     const start = performance.now();
     // 1.2 s a step. While only the lines being sorted fold, their steps are all there is to show.
-    const count = strictHinges ? new Set(queue.map((q) => q.step)).size : fold ? Math.max(...rootsOf(fold).map((_, i) => stepsOf(fold, i).length), 1) : 1;
-    const total = Math.max(1500, 1200 * count * ((fold?.parts ?? []).filter((q) => q.timing === "after").length + 1));
+    const count = strictHinges ? new Set(queue.map((q) => q.step)).size : fold ? stepCount(fold) : 1;
+    const total = Math.max(1500, 1200 * count);
     const step = (now: number) => {
       const t = Math.min(1, (now - start) / total);
       setProgress(t);
@@ -1016,8 +1016,8 @@ export function FoldSetupEditor({
               if (v.order !== undefined || v.angleDeg !== undefined) next = updateHinge(next, h.id, { ...(v.order !== undefined ? { order: v.order } : {}), ...(v.angleDeg !== undefined ? { angleDeg: v.angleDeg } : {}) });
               if (v.kind !== undefined) next = updatePanel(next, h.childId, { role: v.kind as PanelRole });
               onChange(next);
-              // The chip follows its new step.
-              const step = v.order;
+              // The chip follows its new step. (The bar counts from 1, the list from the step this piece starts at.)
+              const step = v.order === undefined ? undefined : Math.max(1, v.order - stepsOf(fold, pieceOf(fold, h.childId))[0]! + 1);
               if (step !== undefined) setQueue((q) => (q.some((x) => x.id === h.id) ? q.map((x) => (x.id === h.id ? { ...x, step } : x)).sort((a, b) => a.step - b.step) : q));
             }}
           />
@@ -1076,7 +1076,7 @@ export function FoldSetupEditor({
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   {pieceCount > 1 ? `${stepsOf(fold, curTab.i).length} ${stepsOf(fold, curTab.i).length === 1 ? "step" : "steps"}` : "Steps"}
                   <InfoTip label="Steps">
-                    {pieceCount > 1 ? `${pieceName(roots[curTab.i]!)} has its own steps. ` : ""}Lines with the same step number fold together. Drag a row by its handle (or focus it and press the up / down arrow keys) to change which fold happens first. Type a step number to fold several lines together: give them the same number.
+                    Lines with the same step number fold together{pieceCount > 1 ? ", also in another part. To fold a part after another one, let its steps go on where the other one ends (Step + moves them all)" : ""}. Drag a row by its handle (or focus it and press the up / down arrow keys) to change which fold happens first. Type a step number to fold several lines together: give them the same number.
                   </InfoTip>
                 </p>
                 <div className="flex items-center gap-2">

@@ -215,13 +215,30 @@ export function shiftSteps(setup: FoldSetup, piece: number, delta: 1 | -1): Fold
   return { ...setup, hinges: setup.hinges.map((h) => (ids.has(h.id) ? { ...h, order: h.order + delta } : h)) };
 }
 
-/** Renumber the steps of the given lines (a piece's) 1, 2, 3... in the order of `seq`; the rest of the setup is untouched. */
+/**
+ * Give the listed lines (of one or more pieces) new step numbers. Step numbers count across the pieces, so a piece that
+ * starts after the last step of a renumbered one keeps starting after it: it moves along when that piece gets more or fewer steps.
+ */
 function renumber(setup: FoldSetup, order: Map<string, number>): FoldSetup {
-  return { ...setup, hinges: setup.hinges.map((h) => ({ ...h, order: order.get(h.id) ?? h.order })) };
+  const map = pieceMap(setup);
+  const pieceOfLine = (h: FoldHingeSpec) => map.get(h.childId) ?? 0;
+  const touched = new Set(setup.hinges.filter((h) => order.has(h.id)).map(pieceOfLine));
+  const last = (piece: number, now: boolean) => Math.max(...setup.hinges.filter((h) => pieceOfLine(h) === piece).map((h) => (now ? (order.get(h.id) ?? h.order) : h.order)));
+  const next = new Map(order);
+  for (let piece = 0; piece <= (setup.parts?.length ?? 0); piece++) {
+    if (touched.has(piece)) continue;
+    const mine = setup.hinges.filter((h) => pieceOfLine(h) === piece);
+    const start = Math.min(...mine.map((h) => h.order));
+    const before = [...touched].filter((t) => last(t, false) < start);
+    if (!mine.length || !before.length) continue;
+    const by = Math.max(...before.map((t) => last(t, true))) - Math.max(...before.map((t) => last(t, false)));
+    for (const h of mine) next.set(h.id, h.order + by);
+  }
+  return { ...setup, hinges: setup.hinges.map((h) => ({ ...h, order: next.get(h.id) ?? h.order })) };
 }
 
 /**
- * Move one fold line to another place in its piece's sequence and renumber that piece's steps 1, 2, 3...
+ * Move one fold line to another place in its piece's sequence and renumber that piece's steps one by one, from the number it starts at.
  * Lines that shared a step keep sharing it. The moved line gets its own step, unless it is
  * dropped between two lines of the same step: then it joins them.
  */
@@ -240,7 +257,7 @@ export function moveHinge(setup: FoldSetup, id: string, toIndex: number): FoldSe
   const seq = [...rest.slice(0, to), moved, ...rest.slice(to)];
   const group = (h: FoldHingeSpec) => (h.id === id ? (joins ?? `own:${id}`) : h.order);
   const order = new Map<string, number>();
-  let n = 0;
+  let n = list[0]!.order - 1;
   seq.forEach((h, i) => {
     if (i === 0 || group(h) !== group(seq[i - 1]!)) n += 1;
     order.set(h.id, n);
@@ -251,8 +268,7 @@ export function moveHinge(setup: FoldSetup, id: string, toIndex: number): FoldSe
 /**
  * Quick sort: fold the listed lines one after another, in the given order (step 1, 2, 3...).
  * Lines that are not listed come after them and keep their current order and any steps they
- * share. Unknown and repeated ids in the list are skipped. Each piece is sorted on its own:
- * a piece's listed lines are its first steps, in the order they were listed.
+ * share. Unknown and repeated ids in the list are skipped.
  */
 export function applyFoldSequence(setup: FoldSetup, ids: readonly string[]): FoldSetup {
   const seen = new Set<string>();
@@ -261,8 +277,9 @@ export function applyFoldSequence(setup: FoldSetup, ids: readonly string[]): Fol
 
 /**
  * Quick sort with steps: every listed line gets the step it was given, and lines given the same step fold together.
- * Within each piece the steps used are numbered 1, 2, 3... in order (so 1, 3, 3 becomes 1, 2, 2). Lines that are not listed
- * come after them and keep their current order and any steps they share. Unknown and repeated ids are skipped.
+ * The steps used are numbered one by one in order (so 1, 3, 3 becomes 1, 2, 2), from the number the sorted piece starts at, and
+ * they count across pieces: a lid sorted into step 3 folds after the main body's steps 1 and 2. A piece's lines that are not
+ * listed come after its listed ones and keep their current order and any steps they share. Unknown and repeated ids are skipped.
  */
 export function applyFoldSteps(setup: FoldSetup, items: readonly { readonly id: string; readonly step: number }[]): FoldSetup {
   const known = new Set(setup.hinges.map((h) => h.id));
@@ -272,14 +289,15 @@ export function applyFoldSteps(setup: FoldSetup, items: readonly { readonly id: 
   const map = pieceMap(setup);
   const pieceOfHinge = (id: string) => map.get(setup.hinges.find((h) => h.id === id)!.childId) ?? 0;
   const order = new Map<string, number>();
+  const used = [...new Set(chosen.map((it) => it.step))].sort((a, b) => a - b);
+  const start = Math.min(...[...new Set(chosen.map((it) => pieceOfHinge(it.id)))].map((piece) => stepsOf(setup, piece)[0]!));
   for (let piece = 0; piece <= (setup.parts?.length ?? 0); piece++) {
     const mine = chosen.filter((it) => pieceOfHinge(it.id) === piece);
     if (!mine.length) continue;
-    const used = [...new Set(mine.map((it) => it.step))].sort((a, b) => a - b);
-    for (const it of mine) order.set(it.id, used.indexOf(it.step) + 1);
+    for (const it of mine) order.set(it.id, start + used.indexOf(it.step));
     const picked = new Set(mine.map((it) => it.id));
     // The rest keep their relative steps: lines with the same old step still share one new step.
-    let n = used.length;
+    let n = Math.max(...mine.map((it) => order.get(it.id)!));
     let last: number | null = null;
     for (const h of sortedHinges(setup, piece).filter((x) => !picked.has(x.id))) {
       if (h.order !== last) n += 1;
@@ -290,14 +308,17 @@ export function applyFoldSteps(setup: FoldSetup, items: readonly { readonly id: 
   return renumber(setup, order);
 }
 
-/** Close gaps in the step numbers (1, 3, 3, 7 becomes 1, 2, 2, 3), piece by piece. */
+/** Close gaps in the step numbers (1, 3, 3, 7 becomes 1, 2, 2, 3). They count across the pieces, so what folds together still does. */
 export function compactOrders(setup: FoldSetup): FoldSetup {
-  const order = new Map<string, number>();
-  for (let piece = 0; piece <= (setup.parts?.length ?? 0); piece++) {
-    const steps = stepsOf(setup, piece);
-    for (const h of inPiece(setup, piece)) order.set(h.id, steps.indexOf(h.order) + 1);
-  }
-  return renumber(setup, order);
+  const steps = stepsOf(setup);
+  return { ...setup, hinges: setup.hinges.map((h) => ({ ...h, order: steps.indexOf(h.order) + 1 })) };
+}
+
+/** How many steps the whole fold takes, one after another: pieces that fold in the same time share their step numbers, an "after" piece adds its own. */
+export function stepCount(setup: FoldSetup): number {
+  const groups: number[][] = [[0]];
+  (setup.parts ?? []).forEach((p, i) => (p.timing === "after" ? groups.push([i + 1]) : groups[groups.length - 1]!.push(i + 1)));
+  return groups.reduce((sum, pieces) => sum + new Set(pieces.flatMap((piece) => stepsOf(setup, piece))).size, 0);
 }
 
 /** Number of hinges between a panel and the base panel. */
