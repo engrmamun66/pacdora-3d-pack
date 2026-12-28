@@ -1,6 +1,6 @@
 # SVG templates mapping
 
-The downloaded SVG template files, with the page each one came from and the categories it gets when it is imported. Read by the future import skill, which will add the templates through a migration.
+The downloaded SVG template files, with the page each one came from and the categories it gets when it is imported. Read by the `/import-svg <name>` skill, which adds one template through a migration and then sets `imported` to `yes`.
 
 - Files: `assets/svg-templates` (2060 files, git-ignored, so only on the machine that downloaded them).
 - URLs: `svg-urls-2026-12-28.csv`, the export of the Chrome extension. Its 89 URLs that are not downloaded are not listed here.
@@ -17,8 +17,8 @@ The downloaded SVG template files, with the page each one came from and the cate
 
 ## Before importing
 
-- **Category ids are from the local dev database.** The seed gives every database its own random ids, so a migration must not insert these ids as they are. Find the row's `kind` and `slug` in the category table, then look up the id in the target database.
-- **Four files have a misleading name** (sr 1, 2, 56, 84). They were all saved under the title of the double tray template. Their URLs here were matched by download order and by looking at the drawings, so trust `url`, not `name`.
+- **Category ids are from the local dev database.** The seed gives every database its own random ids, so the skill never writes them: its migration finds each category by `kind` and `slug`.
+- **Four files have a misleading name** (sr 1, 2, 56, 84). They were all saved under the title of the double tray template. Their URLs here were matched by download order and by looking at the drawings, so trust `url`, not `name`. The skill takes the template name from `url`.
 - **Categories are a first guess.** They come from the template number (100-109 is tuck end, 120-129 is tray, 430 is pouch and so on) and from words in the URL. The drawings were not checked one by one.
 - **Some drawings repeat.** 392 files fall into 165 groups with identical content: the same dieline published under different names.
 
