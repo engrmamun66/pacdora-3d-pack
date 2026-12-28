@@ -774,7 +774,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     const card = "scroll-mt-24 rounded-2xl border bg-card p-5 shadow-xs";
     return (
       <div className="flex flex-col gap-4">
-        <div className={`grid gap-6 ${navShut ? "lg:grid-cols-[2.25rem_minmax(0,1fr)]" : "lg:grid-cols-[190px_minmax(0,1fr)]"}`}>
+        <div className={`grid gap-6 lg:gap-x-4 ${navShut ? "lg:grid-cols-[2.25rem_minmax(0,1fr)]" : "lg:grid-cols-[8.25rem_minmax(0,1fr)]"}`}>
           <nav aria-label="Sections" className="lg:sticky lg:top-20 lg:self-start">
             <button
               type="button"
@@ -796,7 +796,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
                       document.getElementById(x.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
                     }}
                     aria-current={activeSection === x.id ? "location" : undefined}
-                    className={`block rounded-lg px-3 py-1.5 text-sm ${activeSection === x.id ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
+                    className={`block rounded-lg px-3 py-1.5 text-sm whitespace-nowrap lg:px-2.5 ${activeSection === x.id ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
                   >
                     {x.label}
                   </a>
