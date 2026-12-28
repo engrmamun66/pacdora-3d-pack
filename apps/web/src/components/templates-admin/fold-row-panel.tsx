@@ -85,7 +85,8 @@ export function FoldRowPanel({
         <button type="button" aria-label="Close" title="Close (Esc)" className="rounded p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={onClose}><X className="size-4" /></button>
       </div>
       <div key={hinge.id} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3 text-xs">
-        <p className="text-[11px] leading-snug text-muted-foreground">{name} folds along its edge with {parentName}.</p>
+        {/* mt-auto: everything sits at the bottom, near the Quick sort bar. (Not justify-end: in a low window the top could not be scrolled to.) */}
+        <p className="mt-auto text-[11px] leading-snug text-muted-foreground">{name} folds along its edge with {parentName}.</p>
         <LiveNumber label="Step" min={1} max={MAX_STEP} value={hinge.order} hint="Lines with the same step fold together." onValue={(n) => onChange({ order: n })} />
         <div className="flex flex-col gap-0.5 text-xs font-medium">
           <span id="fold-direction-label">Direction</span>
