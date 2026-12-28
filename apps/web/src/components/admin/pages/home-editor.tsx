@@ -60,7 +60,7 @@ export function HomeEditor({ initial }: { initial: HomeContent }) {
         <label className="flex max-w-xs flex-col gap-1.5 text-sm font-medium">
           How many templates to show
           <input type="number" min={3} max={16} value={v.showcase.count} onChange={(e) => set("showcase", { ...v.showcase, count: Math.max(3, Math.min(16, Math.round(Number(e.target.value)) || 3)) })} className={selectCls} />
-          <span className="text-xs font-normal text-muted-foreground">The first published templates, in the order of the Templates list (3 to 16).</span>
+          <span className="text-xs font-normal text-muted-foreground">The first templates on the public site (not Draft or Hide), in the order of the Templates list (3 to 16).</span>
         </label>
       </Panel>
 

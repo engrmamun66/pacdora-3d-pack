@@ -26,7 +26,7 @@ const optionalLinkSchema = z.object({ label: text(60), href: z.union([href, z.li
 /** The sections of the home page under the hero, in the order they are listed here by default. */
 export const HOME_SECTIONS = [
   { id: "tape", label: "Moving tape", hint: "A band of short words that scrolls by." },
-  { id: "showcase", label: "Template showcase", hint: "A row of your published templates." },
+  { id: "showcase", label: "Template showcase", hint: "A row of the templates on the public site." },
   { id: "features", label: "Features", hint: "Cards with a small moving picture each." },
   { id: "steps", label: "How it works", hint: "The steps, in order." },
   { id: "formats", label: "File formats", hint: "The files a customer can download." },

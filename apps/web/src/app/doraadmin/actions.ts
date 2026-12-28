@@ -82,7 +82,7 @@ export async function saveHeroSettings(_prev: HeroFormState, formData: FormData)
   });
   if (!parsed.success) return { ok: false, message: "Please choose a position and a colour like #1a2b3c." };
   if (parsed.data.templateId && !(await listHeroTemplateChoices()).some((t) => t.id === parsed.data.templateId)) {
-    return { ok: false, message: "That template cannot be shown on the home page. Choose a published template with a 3D view." };
+    return { ok: false, message: "That template cannot be shown on the home page. Choose a template that is on the public site (not Draft or Hide) and has a 3D view." };
   }
   await db.siteSetting.upsert({
     where: { key: "hero" },

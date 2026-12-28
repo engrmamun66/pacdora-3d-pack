@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
 import { lookupTemplates } from "@/app/doraadmin/template-actions";
 import { Button } from "@/components/ui/button";
+import { isPublicStatus, templateStatus } from "@/lib/template-status";
 import { TransferError, readTransfer, transferState, type TransferHead, type TransferState } from "@/lib/template-transfer";
 
 type Item = TransferHead & { state: TransferState; projects: number };
@@ -164,7 +165,7 @@ const Footer = ({ children }: { children: React.ReactNode }) => <div className="
 function Review({ items, chosen, onChoose, onCancel, onSend }: { items: Item[]; chosen: Record<TransferState, boolean>; onChoose: (s: TransferState, on: boolean) => void; onCancel: () => void; onSend: (items: Item[]) => void }) {
   const same = items.filter((i) => i.state === "same").length;
   const picked = items.filter((i) => i.state !== "same" && chosen[i.state]);
-  const live = picked.filter((i) => i.status === "published").length;
+  const live = picked.filter((i) => isPublicStatus(templateStatus(i.status))).length;
   const used = picked.reduce((n, i) => n + i.projects, 0);
   return (
     <>
@@ -191,7 +192,7 @@ function Review({ items, chosen, onChoose, onCancel, onSend }: { items: Item[]; 
           );
         })}
         {same > 0 ? <p className="text-sm text-muted-foreground">{plural(same, "template")} already here with no changes: skipped.</p> : null}
-        {live > 0 ? <p className="text-sm">{live} {live === 1 ? "is" : "are"} Published, so Clients see {live === 1 ? "it" : "them"} at once.</p> : null}
+        {live > 0 ? <p className="text-sm">{live} {live === 1 ? "has" : "have"} a public status (not Draft or Hide), so Clients see {live === 1 ? "it" : "them"} at once.</p> : null}
         {used > 0 ? <p className="text-sm text-amber-700">{plural(used, "client project")} on this site use templates that will be replaced. They get the new drawing.</p> : null}
       </div>
       <Footer>

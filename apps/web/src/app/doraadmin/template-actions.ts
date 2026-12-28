@@ -41,7 +41,7 @@ export async function lookupTemplates(ids: string[]): Promise<{ id: string; upda
   return rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt.toISOString(), projects: r._count.projects }));
 }
 
-/** Move a template to another status. Only "published" shows it on the public site (`published` follows). */
+/** Move a template to another status. Every status but Draft and Hide shows it on the public site (`published` follows). */
 export async function setTemplateStatus(slug: string, status: string): Promise<ActionResult> {
   await requireSuperAdmin();
   const s = slugParam.safeParse(slug);
@@ -49,7 +49,7 @@ export async function setTemplateStatus(slug: string, status: string): Promise<A
   const r = await db.template.updateMany({ where: { id: s.data }, data: { status, published: isPublicStatus(status) } });
   if (r.count === 0) return { ok: false, message: "Template not found." };
   refresh(s.data);
-  return { ok: true, message: isPublicStatus(status) ? "Template is now published." : `Status set to ${templateStatusLabel(status)}. Clients do not see it.` };
+  return { ok: true, message: `Status set to ${templateStatusLabel(status)}. Clients ${isPublicStatus(status) ? "see it on the site" : "do not see it"}.` };
 }
 
 /**

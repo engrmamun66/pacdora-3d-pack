@@ -692,12 +692,12 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
             </label>
             {initial.material ? <DefaultMaterialField min={initial.material.min} max={initial.material.max} value={defaultThickness} onChange={setDefaultThickness} /> : null}
             <label className="flex flex-col gap-1 text-sm font-medium">
-              <span className="flex items-center gap-1">Status <InfoTip label="Status">Only Published templates are visible on the public site.</InfoTip></span>
+              <span className="flex items-center gap-1">Status <InfoTip label="Status">Draft and Hide keep the template off the public site. Every other status shows it.</InfoTip></span>
               <select id="template-status" className={`${field} w-48`} value={status} onChange={(e) => setStatus(e.target.value as TemplateStatus)}>
                 {TEMPLATE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </label>
-            {status !== "published" ? <p role="status" className="-mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">Not published: clients will not see this template in the library until its status is Published.</p> : null}
+            {!isPublicStatus(status) ? <p role="status" className="-mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">Not public: clients do not see a template with the status Draft or Hide.</p> : null}
             
     </>
   );
@@ -837,7 +837,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, onCreated
             {isPublicStatus(initial.status) ? (
               <Link href={`/template/dieline/${initial.slug}`} target="_blank" rel="noreferrer" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Open public page ↗</Link>
             ) : (
-              <span className="text-sm text-muted-foreground" title="Clients only see templates with the status Published">Not published</span>
+              <span className="text-sm text-muted-foreground" title="Clients do not see templates with the status Draft or Hide">Not public</span>
             )}
             <Button type="button" className="h-10" disabled={!canSave} onClick={() => void save()} title="Ctrl/Cmd + S">
               {saving ? "Saving…" : "Save changes"}

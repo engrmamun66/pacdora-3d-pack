@@ -35,7 +35,7 @@ Templates are prepared on the local site and moved as a file. A deploy does not 
 1. Local admin, Templates: filter (for example Status = Published) and use **Export matching**, or tick rows and use **Export selected**. The file holds the drawing, 3D fold, categories, status, source URL, starting 3D view, window holes and pictures.
 2. Production admin, Templates: **Import**, choose the file, check the lists, confirm.
    - *New* and *Changed in the file* are ticked. *Changed here* (edited on production after the version in the file) is not: importing it replaces those edits.
-   - Published templates are public at once. Missing categories are created.
+   - Templates with any status but Draft and Hide are public at once. Missing categories are created.
 - Deploy the same version of the app on both sides first.
 - Templates are sent one by one, so a big file is fine. The largest single request is 45 MB (a template with two 10 MB pictures): Caddy has no limit by default, nginx needs `client_max_body_size 45m;`.
 - Built-in templates and client projects are not part of the file.

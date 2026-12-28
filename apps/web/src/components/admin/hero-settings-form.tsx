@@ -100,7 +100,7 @@ export function HeroSettingsForm({ initial, templates }: { initial: HeroSettings
           {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
         <p id="hero-template-hint" className="text-xs text-muted-foreground">
-          The box that folds and unfolds in the home page hero. Only published templates with a 3D view are listed. If the chosen template is hidden or loses its 3D view later, the home page shows the default box.
+          The box that folds and unfolds in the home page hero. Only templates on the public site (not Draft or Hide) with a 3D view are listed. If the chosen template is hidden or loses its 3D view later, the home page shows the default box.
         </p>
       </div>
 
