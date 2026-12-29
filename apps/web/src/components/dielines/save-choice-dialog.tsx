@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FilePlus2, RefreshCw } from "lucide-react";
 import type { SavedOfTemplate } from "@/app/(app)/projects/actions";
-import { confirmAction } from "@/lib/confirm";
 import { firstFree, isProjectSlug, projectSlug } from "@/lib/project-slug";
 
 type Result = { ok: boolean; message: string | null };
@@ -65,7 +64,7 @@ function SaveChoiceForm({ existing, name, onClose, onOverwrite, onSaveNew }: { e
       <div>
         <h2 id="save-choice-title" className="text-base font-semibold">You already saved this template</h2>
         <p className="text-sm text-muted-foreground">
-          {existing.length === 1 ? "1 project was" : `${existing.length} projects were`} made from it. Overwrite one with what you see now, or save a new project.
+          {existing.length === 1 ? "1 project was" : `${existing.length} projects were`} made from it. Overwrite one with the size and settings you see now (its artwork and 3D settings stay), or save a new project.
         </p>
       </div>
 
@@ -81,7 +80,6 @@ function SaveChoiceForm({ existing, name, onClose, onOverwrite, onSaveNew }: { e
               disabled={busy !== null}
               onClick={async () => {
                 setError(null);
-                if (!(await confirmAction({ title: `Overwrite "${p.name}"?`, description: "Its size and settings are replaced with what you see now. Its artwork and 3D settings stay. This cannot be undone.", confirmLabel: "Overwrite" }))) return;
                 setBusy(p.id);
                 done(await onOverwrite(p).catch(() => ({ ok: false, message: "Could not save. Please try again." })));
               }}
