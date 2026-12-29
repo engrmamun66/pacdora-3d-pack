@@ -421,7 +421,7 @@ export function FoldSetupEditor({
   }, [flat]);
   const size = Math.max(bounds.w, bounds.h);
   const pad = size * 0.04;
-  // Zoom and pan of the flat sheet: the wheel zooms toward the pointer, a drag moves the sheet. `view` is null while the whole sheet is shown.
+  // Zoom and pan of the flat sheet: the buttons zoom, a drag moves the sheet. The mouse wheel is left to the page, which scrolls. `view` is null while the whole sheet is shown.
   const base = { x: bounds.x - pad, y: bounds.y - pad, w: bounds.w + 2 * pad, h: bounds.h + 2 * pad };
   const [zoomed, setZoomed] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const baseRef = useRef(base);
@@ -434,34 +434,17 @@ export function FoldSetupEditor({
     setSeenBounds(boundsKey);
     setZoomed(null); // a different sheet: show all of it again
   }
-  const zoomBy = (factor: number, at?: [number, number]) =>
+  const zoomBy = (factor: number) =>
     setZoomed((cur) => {
       const b = baseRef.current;
       const v = cur ?? b;
       const w = Math.min(b.w * 1.5, Math.max(b.w / 30, v.w / factor));
       const k = w / v.w;
       const h = v.h * k;
-      const px = at ? at[0] : v.x + v.w / 2;
-      const py = at ? at[1] : v.y + v.h / 2;
+      const px = v.x + v.w / 2;
+      const py = v.y + v.h / 2;
       return { x: px - (px - v.x) * k, y: py - (py - v.y) * k, w, h };
     });
-  const hasFold = fold !== null;
-  useEffect(() => {
-    const svg = sheetSvg.current;
-    if (!svg) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const ctm = svg.getScreenCTM();
-      if (!ctm) return;
-      const pt = svg.createSVGPoint();
-      pt.x = e.clientX;
-      pt.y = e.clientY;
-      const at = pt.matrixTransform(ctm.inverse());
-      zoomBy(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), [at.x, at.y]);
-    };
-    svg.addEventListener("wheel", onWheel, { passive: false });
-    return () => svg.removeEventListener("wheel", onWheel);
-  }, [hasFold]);
   const dragged = useRef(false);
   const startPan = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button > 2) return; // left, middle or right button
@@ -765,7 +748,7 @@ export function FoldSetupEditor({
             <HelpTip label="About the colours and numbers">
               Colours show how deep a panel is from the base. Numbers on the fold lines are the fold steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
             </HelpTip>
-            <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Scroll to zoom, drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
+            <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
               {fold.panels.map((p) => {
                 const d = depth.get(p.id) ?? 0;
                 const on = sel?.kind === "panel" && sel.id === p.id;
