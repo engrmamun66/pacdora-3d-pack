@@ -1,9 +1,9 @@
 "use client";
 
 import { InfoTip } from "./help-tip";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { GripVertical, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createSize } from "@/lib/saved-size";
 
@@ -17,6 +17,9 @@ const CHIP_MS = 240;
 /** How long the bar takes to slide up or down (ms); the editor waits this long before it lets go of the sort. */
 export const QUICK_SLIDE_MS = 260;
 
+/** How long a step takes to slide to its new place after an arrow moved it (ms). */
+const MOVE_MS = 280;
+
 export interface QuickItem {
   id: string;
   label: string;
@@ -28,7 +31,8 @@ export interface QuickItem {
  * Quick sort bar, fixed to the bottom of the window while it is open (it does not move when the page scrolls).
  * An empty placeholder of the same height sits in the page, so nothing hides behind the bar and the bar keeps the editor's left edge and width.
  * The fold lines the admin clicked are shown in groups, one group per step. Step 1 is open at first, and "Add step" opens
- * the next one: the lines clicked from then on join it. Lines of one step fold together. Drag a chip into another step
+ * a new one right after the open step: the lines clicked from then on join it. Lines of one step fold together. The arrows at the
+ * right of a step move it, with its lines, before or after its neighbour. Drag a chip into another step
  * (or focus it and press Alt + left or right arrow), press x to drop it, Apply to use it.
  */
 export function QuickSortBar({
@@ -49,6 +53,7 @@ export function QuickSortBar({
   count,
   onSetStep,
   onMove,
+  onMoveStep,
   onRemoveStep,
   onRemove,
   onClear,
@@ -68,6 +73,7 @@ export function QuickSortBar({
   /** Whether the 3D box folds in the order being sorted. */
   preview: boolean;
   onPreviewChange: (on: boolean) => void;
+  /** Make a new empty step right after the open one, and open it. */
   onAddStep: () => void;
   /** Make this step the open one: the lines clicked next join it. */
   onSelectStep: (step: number) => void;
@@ -87,6 +93,8 @@ export function QuickSortBar({
   onSetStep: (id: string, step: number) => void;
   /** Put a line in a step just before another line of it (`beforeId`), or at the end of the step when `beforeId` is null. */
   onMove: (id: string, step: number, beforeId: string | null) => void;
+  /** A whole step, with its lines, changes places with the step before (-1) or after (1) it. */
+  onMoveStep: (step: number, by: -1 | 1) => void;
   /** Drop a whole step with its lines; the steps after it move up one. */
   onRemoveStep: (step: number) => void;
   onRemove: (id: string) => void;
@@ -151,18 +159,66 @@ export function QuickSortBar({
     return () => window.clearTimeout(timer);
   }, [leaving, fresh]);
 
-  // "Add step" opens the next group at the bottom of the list: when the list scrolls, glide down so the new step is in view.
+  // "Add step" opens a new group after the open one, and the arrows move a group: when it ends up out of view, glide the list to it.
   const list = useRef<HTMLOListElement>(null);
+  /** Scroll only the list (not the page), and only as far as needed to show this whole step. */
+  const reveal = (group: HTMLElement) => {
+    const box = list.current;
+    if (!box) return;
+    const top = group.offsetTop - box.offsetTop; // both are measured from the bar
+    const bottom = top + group.offsetHeight;
+    const to = top < box.scrollTop ? top : bottom > box.scrollTop + box.clientHeight ? bottom - box.clientHeight : null;
+    if (to !== null) box.scrollTo({ top: to, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
   const scrollToNew = useRef(false);
   useEffect(() => {
     if (!scrollToNew.current) return;
     scrollToNew.current = false;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const box = list.current;
-    const group = box?.querySelector<HTMLElement>(`[data-step="${step}"]`);
-    // Scroll only this list (not the page): down to where the new step's bottom edge meets the list's bottom edge.
-    if (box && group) box.scrollTo({ top: group.offsetTop + group.offsetHeight - box.clientHeight, behavior: reduce ? "auto" : "smooth" });
+    const group = list.current?.querySelector<HTMLElement>(`[data-step="${step}"]`);
+    if (group) reveal(group);
   }, [step]);
+
+  const groupOf = (n: number) => list.current?.querySelector<HTMLElement>(`[data-step="${n}"]`) ?? null;
+  // An arrow moved a step to `step`, `by` one place. `tops` = where that step and the one it changes places with were on screen just
+  // before (mid-slide too, when the arrow is pressed again quickly).
+  const [moved, setMoved] = useState<{ step: number; by: -1 | 1; tops: readonly [number, number] } | null>(null);
+  const moveStep = (n: number, by: -1 | 1) => {
+    const topOf = (k: number) => groupOf(k)?.getBoundingClientRect().top ?? 0;
+    setMoved({ step: n + by, by, tops: [topOf(n), topOf(n + by)] });
+    onMoveStep(n, by);
+  };
+  useLayoutEffect(() => {
+    if (!moved) return;
+    const group = groupOf(moved.step);
+    const other = groupOf(moved.step - moved.by);
+    if (!group || !other) return;
+    // The two rows have swapped what they show: each starts where its step was, and slides to where it is now. The moved one goes over
+    // the other, on a solid ground (the rows are see-through).
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const rows = [group, other];
+      for (const row of rows) {
+        row.style.transition = "none"; // the row takes the look of its new step at once, not fading into it
+        for (const a of row.getAnimations()) a.cancel();
+      }
+      const now = rows.map((row) => row.getBoundingClientRect().top);
+      rows.forEach((row, i) => {
+        const tint = getComputedStyle(row).backgroundColor;
+        row.style.transition = "";
+        const ground = { backgroundColor: "var(--card)", backgroundImage: `linear-gradient(${tint}, ${tint})`, zIndex: i === 0 ? 2 : 1 };
+        const lift = i === 0 ? "0 6px 16px -4px rgba(0,0,0,0.3)" : "none";
+        const timing = { duration: MOVE_MS, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
+        // The slide is an animation of its own: with nothing but a transform in it the browser runs it off the main thread, so it stays
+        // smooth while the 3D box is built again for the new order.
+        row.animate([{ transform: `translateY(${moved.tops[i]! - now[i]!}px)` }, { transform: "none" }], timing);
+        row.animate([{ ...ground, boxShadow: lift }, { ...ground, boxShadow: "0 0 0 0 rgba(0,0,0,0)" }], timing);
+      });
+    }
+    // The focus goes along to the same arrow of that step (the other one when it is at an end), so it can be pressed again to move the
+    // step further.
+    const arrow = (by: number) => group.querySelector<HTMLButtonElement>(`[data-move="${by}"]:not(:disabled)`);
+    (arrow(moved.by) ?? arrow(-moved.by))?.focus({ preventScroll: true });
+    reveal(group);
+  }, [moved]);
 
   // A panel under the pointer elsewhere: bring its step into view in the list (only the list scrolls, not the page).
   useEffect(() => {
@@ -232,7 +288,7 @@ export function QuickSortBar({
               {partNames.length === 1 ? "Part" : "Parts"}: {partNames.join(", ")}
             </span>
           ) : null}
-          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}). A line already in another step moves to it; click a line in its own step to take it out. A click on a panel in the 3D view only adds: a panel already in a step stays there. Add step makes a new empty step at the end. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
+          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}). A line already in another step moves to it; click a line in its own step to take it out. A click on a panel in the 3D view only adds: a panel already in a step stays there. Add step makes a new empty step right after the open one. The arrows at the right of a step move it up or down with its lines. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
         </div>
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {`${items.length} ${items.length === 1 ? "panel" : "panels"} selected / ${total} ${total === 1 ? "panel" : "panels"}${items.length ? ` - in ${usedSteps} ${usedSteps === 1 ? "step" : "steps"}` : ""}`}
@@ -252,7 +308,7 @@ export function QuickSortBar({
           <Button type="button" variant="dark" size="sm" onClick={() => {
             scrollToNew.current = true;
             onAddStep();
-          }} title={`Make a new empty step ${last + 1}: the lines you click next join it`}>
+          }} title={`Make a new empty step after step ${step}: the lines you click next join it`}>
             <Plus className="size-4" aria-hidden /> Add step
           </Button>
           <Button type="button" variant="dark" size="sm" disabled={idle} onClick={onClear} title="Remove every line and step"><Trash2 className="size-4" aria-hidden /> Clear</Button>
@@ -372,6 +428,27 @@ export function QuickSortBar({
                   <span className="grid size-5 place-items-center"><X className="size-3" aria-hidden /></span>
                 </div>
               ))}
+              {groups.length > 1 ? (
+                <div className="ml-auto flex shrink-0 items-center">
+                  {([[-1, "up", ChevronUp], [1, "down", ChevronDown]] as const).map(([by, way, Icon]) => (
+                    <button
+                      key={way}
+                      type="button"
+                      data-move={by}
+                      disabled={g.step + by < 1 || g.step + by > last}
+                      aria-label={`Move step ${g.step} ${way}`}
+                      title={`Move step ${g.step} ${way}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        moveStep(g.step, by);
+                      }}
+                      className="grid size-6 place-items-center rounded-full text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-30"
+                    >
+                      <Icon className="size-4" aria-hidden />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               {groups.length > 1 || g.items.length > 0 ? (
                 <button
                   type="button"
@@ -381,7 +458,7 @@ export function QuickSortBar({
                     e.stopPropagation();
                     onRemoveStep(g.step);
                   }}
-                  className="ml-auto grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className={`${groups.length > 1 ? "ml-1" : "ml-auto"} grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none`}
                 >
                   <X className="size-3.5" aria-hidden />
                 </button>

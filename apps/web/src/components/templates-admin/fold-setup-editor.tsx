@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
 import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldHingeSpec, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
@@ -20,6 +20,7 @@ import { FoldSeamsDialog } from "./fold-seams-dialog";
 import { PanelKindHelp } from "./panel-kind-help";
 import { confirmAction } from "@/lib/confirm";
 import { QUICK_SLIDE_MS, QuickSortBar } from "./quick-sort-bar";
+import { openStepAfter, swapSteps } from "@/lib/quick-sort";
 import type { ViewSettings } from "@/lib/view-settings";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
@@ -216,7 +217,7 @@ export function FoldSetupEditor({
     }
   }
   // Quick sort: while on, a click on a fold line (or the panel it swings) adds it to `queue` with the step now chosen
-  // (1 at first; "Add step" moves on to the next one, and the lines clicked from then on take that step).
+  // (1 at first; "Add step" opens a new one right after it, and the lines clicked from then on take that step).
   const [quick, setQuick] = useState(false);
   const [quickClosing, setQuickClosing] = useState(false);
   useEffect(() => {
@@ -233,7 +234,11 @@ export function FoldSetupEditor({
   const [previewSort, setPreviewSort] = useState(true);
   // "Strict" next to it: while on, only the queued lines fold in that preview. The other panels stay flat, at every fold amount.
   const [strictSort, setStrictSort] = useState(true);
-  const strictHinges = useMemo(() => (quick && previewSort && strictSort ? queue.map((q) => q.id) : null), [quick, previewSort, strictSort, queue]);
+  // What the 3D box is folded by while sorting (null = the saved fold). It follows a moment behind: the bar answers a click at once, and
+  // the box, which takes longer to build, comes after it.
+  const sorting = useMemo(() => (quick && previewSort ? { queue, strict: strictSort } : null), [quick, previewSort, strictSort, queue]);
+  const shownSort = useDeferredValue(sorting);
+  const strictHinges = useMemo(() => (shownSort?.strict ? shownSort.queue.map((q) => q.id) : null), [shownSort]);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [progress, setProgress] = useState(startView?.progress ?? 1);
   const view = useRef<CartonViewHandle>(null);
@@ -299,12 +304,12 @@ export function FoldSetupEditor({
     try {
       const f = flat as FlatDieline;
       const params = importedStartParams(flat, fold);
-      const shown = quick && previewSort && queue.length > 0 ? applyFoldSteps(fold, queue) : fold;
+      const shown = shownSort && shownSort.queue.length > 0 ? applyFoldSteps(fold, shownSort.queue) : fold;
       return { geo: createImportedGenerator("preview", f, shown).generate(params), error: null, thickness: params.thickness };
     } catch (e) {
       return { geo: null, error: e instanceof Error ? e.message : "The 3D preview could not be built." };
     }
-  }, [fold, problems, stale, flat, quick, previewSort, queue]);
+  }, [fold, problems, stale, flat, shownSort]);
   /** How far the chosen front and "Turn while folding" turn the open sheet about the vertical (degrees). */
   const sheetDeg = useMemo(() => Math.round((geo.geo ? modelTurnDeg(geo.geo, 0) : 0) * 100) / 100, [geo.geo]);
   /** Whether "Turn while folding" does anything for this box: its bottom is not the base and swings round while it folds. */
@@ -652,6 +657,20 @@ export function FoldSetupEditor({
     setQueue((q) => q.filter((x) => x.step !== n).map((x) => (x.step > n ? { ...x, step: x.step - 1 } : x)));
     setQuickStep((cur) => (cur >= n ? Math.max(1, cur - 1) : cur));
     setQuickCount(Math.max(1, stepsShown - 1));
+  };
+  // A new empty step right after the open one (the later steps move on by one); it becomes the open step.
+  const addQueuedStep = () => {
+    setQueue((q) => openStepAfter(q, quickStep));
+    setQuickCount(stepsShown + 1);
+    setQuickStep(quickStep + 1);
+  };
+  // A step changes places with the one before or after it. The open step stays the same step, wherever it goes.
+  const moveQueuedStep = (n: number, by: -1 | 1) => {
+    const to = n + by;
+    if (to < 1 || to > stepsShown) return;
+    setQueue((q) => swapSteps(q, n, to));
+    setQuickCount(stepsShown); // an empty step that is now the last one must not fall off
+    setQuickStep((cur) => (cur === n ? to : cur === to ? n : cur));
   };
   const selHinge = sel?.kind === "hinge" ? fold.hinges.find((h) => h.id === sel.id) : undefined;
   const setHinge = (id: string, patch: Partial<Pick<FoldHingeSpec, "angleDeg" | "order">>) => onChange(updateHinge(fold, id, patch));
@@ -1121,7 +1140,8 @@ export function FoldSetupEditor({
           onStrictChange={setStrictSort}
           preview={previewSort}
           onPreviewChange={setPreviewSort}
-          onAddStep={() => { setQuickCount(stepsShown + 1); setQuickStep(stepsShown + 1); }}
+          onAddStep={addQueuedStep}
+          onMoveStep={moveQueuedStep}
           onSetStep={setQueuedStep}
           onMove={moveQueued}
           onRemoveStep={removeQueuedStep}
