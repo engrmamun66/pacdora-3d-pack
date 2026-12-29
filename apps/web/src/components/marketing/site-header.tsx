@@ -82,7 +82,7 @@ export async function SiteHeader({ solid = false, inApp = false, background = nu
       </div>
   );
   return solid ? (
-    <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-md">
+    <header data-site-header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-md">
       {note}
       {bar}
     </header>

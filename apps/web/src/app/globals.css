@@ -445,7 +445,7 @@ dialog.drop-dialog[open]::backdrop {
 .marks-hover:focus-within::before, .marks-hover:focus-within::after { opacity: 1; transform: none; }
 
 /* A dog-ear: the corner of a card folds over when it is hovered. */
-.flap { position: relative; overflow: hidden; }
+.flap { position: relative; overflow: hidden; isolation: isolate; /* nothing in a card goes over a bar that stays on top */ }
 .flap > .flap-corner {
   position: absolute;
   top: 0;
@@ -453,7 +453,7 @@ dialog.drop-dialog[open]::backdrop {
   z-index: 20; /* over the pictures of the card */
   width: 0;
   height: 0;
-  background: linear-gradient(225deg, var(--card) 50%, var(--board) 50%); /* the folded-away half hides what lies under it */
+  background: linear-gradient(225deg, var(--behind, var(--card)) 50%, var(--board) 50%); /* the folded-away half hides what lies under it; --behind: the colour around the card */
   box-shadow: -2px 2px 6px oklch(0.22 0.045 258 / 0.18);
   transition: width 0.22s ease, height 0.22s ease;
   pointer-events: none;
