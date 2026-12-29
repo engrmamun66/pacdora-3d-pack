@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Ban, Search, X } from "lucide-react";
+import { Ban, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { loadArtworkChoices, type ArtworkChoice } from "@/app/doraadmin/template-view-actions";
 
 const artworkUrl = (id: string) => `/api/artworks/${encodeURIComponent(id)}/image`;
+
+const stepButton = "grid size-9 shrink-0 place-items-center rounded-lg border border-input bg-background outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
 
 /** Pick one picture of the artwork library (or none). Mount it to open it: the list is loaded then. */
 export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: ArtworkChoice | null; onPick: (a: ArtworkChoice | null) => void; onClose: () => void }) {
@@ -31,6 +33,16 @@ export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: Art
   }, [all]);
   // A category that was renamed meanwhile filters nothing.
   const group = counts.some(([c]) => c === category) ? category : "";
+  const list = useRef<HTMLDivElement>(null);
+  const show = (next: string) => {
+    setCategory(next);
+    list.current?.scrollTo({ top: 0 });
+  };
+  /** The category before (-1) or after (1) this one, "All artwork" included; past the end it starts again. */
+  const step = (by: 1 | -1) => {
+    const every = ["", ...counts.map(([c]) => c)];
+    show(every[(every.indexOf(group) + by + every.length) % every.length]!);
+  };
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return all.filter((a) => (!group || a.category === group) && words.every((w) => `${a.name} ${a.category}`.toLowerCase().includes(w)));
@@ -62,16 +74,20 @@ export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: Art
           <button type="button" aria-label="Close" className="rounded p-1 hover:bg-muted" onClick={() => ref.current?.close()}><X className="size-4" /></button>
         </div>
         <div className="flex flex-wrap gap-2 border-b px-5 py-3">
-          <select aria-label="Artwork category" value={group} onChange={(e) => setCategory(e.target.value)} className="h-9 min-w-0 flex-1 basis-48 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-            <option value="">All artwork ({all.length})</option>
-            {counts.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
-          </select>
+          <span className="flex min-w-0 flex-1 basis-60 gap-1.5">
+            <select aria-label="Artwork category" value={group} onChange={(e) => show(e.target.value)} className="h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+              <option value="">All artwork ({all.length})</option>
+              {counts.map(([c, n]) => <option key={c} value={c}>{c} ({n})</option>)}
+            </select>
+            <button type="button" aria-label="Previous category" title="Previous category" disabled={counts.length === 0} onClick={() => step(-1)} className={stepButton}><ChevronLeft className="size-4" aria-hidden /></button>
+            <button type="button" aria-label="Next category" title="Next category" disabled={counts.length === 0} onClick={() => step(1)} className={stepButton}><ChevronRight className="size-4" aria-hidden /></button>
+          </span>
           <span className="relative min-w-0 flex-1 basis-48">
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search artwork" className="h-9 w-full rounded-lg border border-input bg-background pr-2.5 pl-8 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
           </span>
         </div>
-        <div className="min-h-64 overflow-y-auto p-5">
+        <div ref={list} className="min-h-64 overflow-y-auto p-5">
           {items === null ? <p className="py-16 text-center text-sm text-muted-foreground">Loading…</p> : null}
           {items === "error" ? <p role="alert" className="py-16 text-center text-sm text-destructive">Could not load the artwork. Close this and try again.</p> : null}
           {Array.isArray(items) ? (
