@@ -152,3 +152,22 @@ export function materialFor(thickness: number, types: readonly MaterialType[] = 
   const t = types.find((x) => x.id === pref && x.grades.some((g) => g.id === CUSTOM_GRADE)) ?? types.find((x) => x.grades.some((g) => g.id === CUSTOM_GRADE)) ?? types[0]!;
   return { typeId: t.id, gradeId: t.grades.some((g) => g.id === CUSTOM_GRADE) ? CUSTOM_GRADE : t.grades[0]!.id };
 }
+
+/** The board a customer picked, as kept with a project. */
+export interface MaterialChoice {
+  readonly typeId: string;
+  readonly gradeId: string;
+}
+
+/** A material as sent with a form ("type/grade"), or null when there is no such material. */
+export function readMaterial(text: string): MaterialChoice | null {
+  const [typeId, gradeId, ...more] = text.split("/");
+  const known = more.length === 0 && MATERIAL_TYPES.find((t) => t.id === typeId)?.grades.some((g) => g.id === gradeId);
+  return known ? { typeId: typeId!, gradeId: gradeId! } : null;
+}
+
+/** The selection a project opens with: the board it was saved with when that still fits its thickness, else the one the thickness tells. */
+export function openingMaterial(saved: MaterialChoice | null | undefined, thickness: number, types: readonly MaterialType[] = MATERIAL_TYPES): MaterialChoice {
+  const grade = saved ? types.find((t) => t.id === saved.typeId)?.grades.find((g) => g.id === saved.gradeId) : undefined;
+  return saved && grade && (!grade.fixed || Math.abs(grade.thickness - thickness) < 1e-9) ? saved : materialFor(thickness, types);
+}

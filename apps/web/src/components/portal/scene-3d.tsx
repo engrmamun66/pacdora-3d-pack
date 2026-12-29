@@ -7,7 +7,7 @@ import { ShadowTool } from "@/components/viewer3d/shadow-menu";
 import { CameraViewTool } from "@/components/viewer3d/camera-view-menu";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { STUDIO_BACKDROP_CSS } from "@/components/viewer3d/studio";
-import { boardOf } from "@/lib/board-look";
+import { boardColors, boardOf } from "@/lib/board-look";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
 import type { PortalScene } from "@/server/portal";
@@ -40,20 +40,22 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     }
   }, [scene]);
 
-  const board = useMemo(() => (geo ? boardOf(geo) : null), [geo]);
+  const board = useMemo(() => (geo ? boardOf(geo, scene.material) : null), [geo, scene]);
+  const colors = board ? boardColors(scene.threeD, board) : null;
+  const sheetColor = colors?.outside;
 
   useEffect(() => onFoldable((geo?.foldTree.hinges.length ?? 0) > 0), [geo, onFoldable]);
 
   useEffect(() => {
-    if (!geo) return;
+    if (!geo || !sheetColor) return;
     let cancelled = false;
-    renderArtwork(geo, scene.artwork, { pxPerMm: 6, background: scene.threeD.outsideColor })
+    renderArtwork(geo, scene.artwork, { pxPerMm: 6, background: sheetColor })
       .then((r) => !cancelled && setRaster({ canvas: r.canvas, rect: r.rect }))
       .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
     };
-  }, [geo, scene]);
+  }, [geo, scene, sheetColor]);
 
   useEffect(() => () => {
     if (anim.current) cancelAnimationFrame(anim.current);
@@ -88,12 +90,12 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     anim.current = requestAnimationFrame(step);
   };
 
-  if (!geo || failed) return <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">The 3D view is not available for this template.</div>;
+  if (!geo || !board || !colors || failed) return <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">The 3D view is not available for this template.</div>;
   return (
     <div className="flex h-full flex-col">
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
       <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : STUDIO_BACKDROP_CSS }}>
-        <CartonView ref={view} className="size-full" transparent geo={geo} layout={layout} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={scene.threeD.outsideColor} insideColor={scene.threeD.insideColor} {...(board ? { thickness: board.thickness, boardGrain: board.look.grain, boardEdge: { color: board.look.edge, flute: board.look.flute }, surface: board.look.surface } : {})} initialView={scene.initialView} watermark={scene.watermark} />
+        <CartonView ref={view} className="size-full" transparent geo={geo} layout={layout} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={board.thickness} boardGrain={board.look.grain} boardEdge={{ color: board.look.edge, flute: board.look.flute }} surface={board.look.surface} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />
       </div>

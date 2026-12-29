@@ -42,6 +42,22 @@ describe("ProjectDoc", () => {
     }
   });
 
+  it("keeps a 3D colour only when it was picked", () => {
+    const colours = (threeD: object) => parseProjectDoc({ ...make(), threeD: { foldProgress: 1, ...threeD } }).threeD;
+    expect(make().threeD).toEqual({ foldProgress: 1 });
+    // The pair every project used to be saved with, whatever its material.
+    expect(colours({ outsideColor: "#ffffff", insideColor: "#c8a97e" })).toEqual({ foldProgress: 1 });
+    expect(colours({ outsideColor: "#ff0000", insideColor: "#c8a97e" })).toEqual({ foldProgress: 1, outsideColor: "#ff0000", insideColor: "#c8a97e" });
+    expect(colours({ outsideColor: "#ffffff" })).toEqual({ foldProgress: 1, outsideColor: "#ffffff" });
+  });
+
+  it("keeps the board that was picked", () => {
+    const d = make();
+    const material = { typeId: "kraft-paperboard", gradeId: "custom" };
+    expect(d.template.material).toBeUndefined();
+    expect(parseProjectDoc({ ...d, template: { ...d.template, material } }).template.material).toEqual(material);
+  });
+
   it("rejects an empty name", () => {
     expect(() => parseProjectDoc({ ...make(), meta: { ...make().meta, name: "  " } })).toThrow(ProjectDocError);
   });

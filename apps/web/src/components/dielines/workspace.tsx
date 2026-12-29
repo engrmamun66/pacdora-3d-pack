@@ -29,7 +29,7 @@ import { MaterialInfoButton } from "./material-info";
 import { MaterialPicker, ParamField, ThicknessField } from "./settings-fields";
 import { DIELINE_TOGGLES, SheetCanvas, type ViewToggles } from "./sheet-canvas";
 import { DOWNLOAD_FORMATS, FormatCard, FoldPreview, type DownloadFormat } from "./side-cards";
-import { materialFor, materialsFor, withUnitLabels, type Unit } from "./units";
+import { materialsFor, openingMaterial, withUnitLabels, type MaterialChoice, type Unit } from "./units";
 
 type Values = Record<string, string>;
 type Mode = { kind: "create"; presetId: string } | { kind: "edit"; projectId: string };
@@ -49,6 +49,8 @@ interface Props {
   initialParams: Record<string, unknown>;
   /** Template-starting dimension values. They remain active while their empty fields show as defaults. */
   initialSizeDefaults?: Record<string, unknown>;
+  /** The board a saved project was made with (absent: read from its thickness). */
+  initialMaterial?: MaterialChoice | null;
   /** Template id shown as "Model ID" in the info tab. */
   modelId: string;
   /** The watermark on the sheet and in downloads; null = none. Absent = the default look on screen only. */
@@ -97,7 +99,7 @@ function saveBlob(blob: Blob, filename: string) {
 /** How long the sidebars take to close or open (Split tab); the slow views are built after it, so the motion is not interrupted. Matches `duration-500` on the grid. */
 const SIDEBAR_MS = 520;
 
-export function DielineWorkspace({ mode, generatorId, imported, initialView = null, initialTab = "dieline", title, description, initialName, initialParams, initialSizeDefaults, modelId, watermark, viewer = null, saveOptions = null, sourceUrl = null, initialWindows = [] }: Props) {
+export function DielineWorkspace({ mode, generatorId, imported, initialView = null, initialTab = "dieline", title, description, initialName, initialParams, initialSizeDefaults, initialMaterial = null, modelId, watermark, viewer = null, saveOptions = null, sourceUrl = null, initialWindows = [] }: Props) {
   const router = useRouter();
   const gen = useMemo(() => (imported ? createImportedGenerator(imported.templateId, imported.flat as FlatDieline, imported.fold ?? null) : getGenerator(generatorId)), [generatorId, imported]);
   const [values, setValues] = useState<Values>(() =>
@@ -120,7 +122,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   const materialTypes = useMemo(() => (thickness ? materialsFor(thickness.min, thickness.max) : []), [thickness]);
   const [material, setMaterial] = useState(() => {
     const t = Number(initialParams.thickness);
-    return materialFor(Number.isFinite(t) && t > 0 ? t : 0.5, materialTypes.length ? materialTypes : undefined);
+    return openingMaterial(initialMaterial, Number.isFinite(t) && t > 0 ? t : 0.5, materialTypes.length ? materialTypes : undefined);
   });
   const [format, setFormat] = useState<DownloadFormat>("pdf");
   const [profile, setProfile] = useState("cc");
@@ -280,6 +282,8 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     setThickness(g.thickness);
   };
   const boardColor = materialType?.color ?? "#c9a574";
+  /** Sent with a save, so the design page and the shared pages show the same board. */
+  const materialField = hasThickness && materialType && materialGrade ? `${materialType.id}/${materialGrade.id}` : "";
 
   const formData = (projectId?: string) => {
     const fd = new FormData();
@@ -287,6 +291,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     if (projectId) fd.set("projectId", projectId);
     fd.set("name", name);
     fd.set("params", JSON.stringify(input));
+    fd.set("material", materialField);
     fd.set("windows", windows.length > 0 ? JSON.stringify(windows) : "");
     return fd;
   };
@@ -616,6 +621,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
         {mode.kind === "create" ? <input type="hidden" name="presetId" value={mode.presetId} /> : <input type="hidden" name="projectId" value={mode.projectId} />}
         <input type="hidden" name="name" value={name} />
         <input type="hidden" name="params" value={JSON.stringify(input)} />
+        <input type="hidden" name="material" value={materialField} />
         <input type="hidden" name="windows" value={windows.length > 0 ? JSON.stringify(windows) : ""} />
       </form>
 

@@ -271,6 +271,7 @@ export function ArtworkEditor({
   library = [],
   favoriteIds = [],
   threeD: initialThreeD,
+  material = null,
   watermark = null,
   layouts = [],
   previewLink = null,
@@ -298,6 +299,8 @@ export function ArtworkEditor({
   /** The signed-in user (their profile icon is shown at the right of the top bar). */
   viewer?: { name: string; email: string; image: string | null } | null;
   threeD: ThreeDSettings;
+  /** The board family picked on the dieline page; null = read it from the thickness. */
+  material?: string | null;
   /** Put into the PNG and 3D downloads (the server adds it to the other files); null = none. */
   watermark?: WatermarkSpec | null;
   /** The layouts customers' boxes can be shown in (Sample 1, Sample 2 ...), for the 3D pictures. */
@@ -857,10 +860,10 @@ export function ArtworkEditor({
           </ToolButton>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
+          {embedded ? null : <DeleteProjectButton projectId={projectId} name={name} beforeDelete={() => saver.dispose()} />}
           {previewLink ? (
             <>
               <PreviewModalButton path={previewLink.path} active={previewLink.active} beforeOpen={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} />
-          {embedded ? null : <DeleteProjectButton projectId={projectId} name={name} beforeDelete={() => saver.dispose()} />}
               <PreviewLinkButton path={previewLink.path} active={previewLink.active} />
               <PreviewOpenButton path={previewLink.path} active={previewLink.active} />
             </>
@@ -1106,7 +1109,7 @@ export function ArtworkEditor({
             {/* Clipped drawer: the preview keeps its full width while the column grows, so it slides in instead of being squeezed (no re-layout of the 3D canvas per frame). */}
             <div className={`absolute inset-0 overflow-hidden border-l transition-opacity motion-reduce:transition-none ${animating ? "duration-300" : "duration-0"} ${show3d && expanded ? "opacity-100" : "opacity-0"}`}>
               <div className="absolute inset-y-0 right-0" style={{ width: openW }}>
-                <Preview3D initialView={initialView} geo={geo} artwork={artworkForPreview} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
+                <Preview3D initialView={initialView} geo={geo} artwork={artworkForPreview} material={material} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
               </div>
             </div>
           </section>
@@ -1165,7 +1168,7 @@ export function ArtworkEditor({
           name={name}
           geo={geo}
           getArtwork={() => ctl.current?.toArtwork() ?? { objects, backgrounds }}
-          boardColor={threeD.outsideColor}
+          boardColor={threeD.outsideColor ?? "#ffffff"}
           flushSave={() => saver.settle(ctl.current?.toArtwork())}
           watermark={watermark}
           getGlb={async () => {

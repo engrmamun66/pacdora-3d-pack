@@ -31,8 +31,8 @@ export async function createDesignProject(adminId: string, name: string, boxId: 
   return { projectId: project.id };
 }
 
-/** What the sample box is dressed in: the artwork of the design's project and its board colours. Null when the design or its file is gone. */
-export async function loadDesignLook(designId: string): Promise<{ artwork: Artwork; outsideColor: string; insideColor: string; boxId: string } | null> {
+/** What the sample box is dressed in: the artwork of the design's project and the board colour under it (white, unless one was picked). Null when the design or its file is gone. */
+export async function loadDesignLook(designId: string): Promise<{ artwork: Artwork; outsideColor: string; boxId: string } | null> {
   const row = await db.layoutDesign.findUnique({ where: { id: designId }, select: { boxId: true, project: { select: { projectData: true } } } });
   if (!row) return null;
   let doc: ProjectDoc;
@@ -41,5 +41,5 @@ export async function loadDesignLook(designId: string): Promise<{ artwork: Artwo
   } catch {
     return null;
   }
-  return { artwork: doc.artwork, outsideColor: doc.threeD.outsideColor, insideColor: doc.threeD.insideColor, boxId: row.boxId };
+  return { artwork: doc.artwork, outsideColor: doc.threeD.outsideColor ?? "#ffffff", boxId: row.boxId };
 }

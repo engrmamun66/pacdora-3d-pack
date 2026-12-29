@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateDieline, type DielineGeometry } from "@packaging/dieline-engine";
 import { MATERIAL_TYPES } from "@/components/dielines/units";
-import { boardLookOf, boardOf } from "./board-look";
+import { boardColors, boardLookOf, boardOf } from "./board-look";
 
 const geo = generateDieline("tuck-end-carton", { width: 100, depth: 50, height: 150 });
 const thick = (thickness: unknown): DielineGeometry => ({ ...geo, params: { thickness } });
@@ -16,6 +16,17 @@ describe("board look", () => {
     expect(boardOf(thick(0.42))).toMatchObject({ thickness: 0.42, look: boardLookOf("white-paperboard") });
     expect(boardOf(thick(0.46))).toMatchObject({ thickness: 0.46, look: boardLookOf("kraft-paperboard") });
     expect(boardOf(thick(2.8))).toMatchObject({ thickness: 2.8, look: boardLookOf("corrugated") });
+  });
+
+  it("the material saved with the project goes before the thickness", () => {
+    expect(boardOf(thick(0.5), "kraft-paperboard")).toMatchObject({ thickness: 0.5, color: "#c6a47c", look: boardLookOf("kraft-paperboard") });
+    for (const unknown of [null, undefined, "no-such-board"]) expect(boardOf(thick(0.5), unknown)).toMatchObject({ color: "#f6f5f2", look: boardLookOf("white-paperboard") });
+  });
+
+  it("shows a picked colour, else the colours of the board", () => {
+    const white = boardOf(thick(0.5));
+    expect(boardColors({}, white)).toEqual({ outside: "#f6f5f2", inside: "#eceae6" });
+    expect(boardColors({ insideColor: "#ff0000" }, white)).toEqual({ outside: "#f6f5f2", inside: "#ff0000" });
   });
 
   it("a dieline without a thickness is paper-thin white card", () => {

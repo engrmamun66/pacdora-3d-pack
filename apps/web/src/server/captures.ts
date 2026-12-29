@@ -94,7 +94,7 @@ export async function captureDesign(projectId: string, userId: string): Promise<
   if (!row) return null;
   try {
     const doc = parseProjectDoc(row.projectData);
-    return { params: doc.template.params, windows: doc.windows ?? [], artwork: doc.artwork, threeD: doc.threeD };
+    return { params: doc.template.params, windows: doc.windows ?? [], artwork: doc.artwork, threeD: doc.threeD, material: doc.template.material?.typeId ?? null };
   } catch {
     return null;
   }

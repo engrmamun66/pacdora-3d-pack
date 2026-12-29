@@ -68,6 +68,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
       library={library}
       favoriteIds={favorites.map((f) => f.artworkId)}
       threeD={project.doc.threeD}
+      material={project.doc.template.material?.typeId ?? null}
       watermark={await getWatermark(user)}
       layouts={await listLayouts(true)}
       previewLink={allLink && !embedded ? { path: portalTemplate(allLink.hash, null, templateHash(project.id)), active: allLink.active && !offLink } : null}

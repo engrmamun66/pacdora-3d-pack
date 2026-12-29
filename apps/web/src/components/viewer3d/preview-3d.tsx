@@ -10,7 +10,7 @@ import { CartonView, type CartonViewHandle } from "./carton-view";
 import { GridToggle } from "./grid-toggle";
 import { RotationControls } from "./rotation-controls";
 import { RangeSlider } from "@/components/ui/range-slider";
-import { boardOf } from "@/lib/board-look";
+import { boardColors, boardOf } from "@/lib/board-look";
 import type { LayoutItem } from "@/lib/scene-layout";
 import { CaptureBar } from "./capture-bar";
 
@@ -23,6 +23,7 @@ export type ThreeDSettings = ProjectDoc["threeD"];
 export function Preview3D({
   geo,
   artwork,
+  material = null,
   settings,
   onSettings,
   viewRef,
@@ -49,6 +50,8 @@ export function Preview3D({
   initialView?: ViewSettings | null;
   geo: DielineGeometry;
   artwork: Artwork;
+  /** The board family saved with the project; null = read it from the thickness. */
+  material?: string | null;
   settings: ThreeDSettings;
   onSettings: (s: ThreeDSettings) => void;
   viewRef?: React.RefObject<CartonViewHandle | null>;
@@ -58,14 +61,15 @@ export function Preview3D({
   const localRef = useRef<CartonViewHandle>(null);
   const inner = viewRef ?? localRef;
   const anim = useRef<number | null>(null);
-  const board = useMemo(() => boardOf(geo), [geo]);
+  const board = useMemo(() => boardOf(geo, material), [geo, material]);
+  const colors = boardColors(settings, board);
   const layout = layouts.find((l) => l.id === layoutId)?.spec ?? null;
 
   // Re-render the texture shortly after the artwork or board colour changes.
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(() => {
-      void renderArtwork(geo, artwork, { pxPerMm: 6, background: settings.outsideColor }).then((r) => {
+      void renderArtwork(geo, artwork, { pxPerMm: 6, background: colors.outside }).then((r) => {
         if (!cancelled) setRaster({ canvas: r.canvas, rect: r.rect });
       });
     }, 350);
@@ -73,7 +77,7 @@ export function Preview3D({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [geo, artwork, settings.outsideColor]);
+  }, [geo, artwork, colors.outside]);
 
   useEffect(() => () => {
     if (anim.current) cancelAnimationFrame(anim.current);
@@ -100,8 +104,8 @@ export function Preview3D({
         texture={raster?.canvas ?? null}
         textureRect={raster?.rect ?? null}
         progress={progress}
-        outsideColor={settings.outsideColor}
-        insideColor={settings.insideColor}
+        outsideColor={colors.outside}
+        insideColor={colors.inside}
         thickness={board.thickness}
         boardGrain={board.look.grain}
         boardEdge={{ color: board.look.edge, flute: board.look.flute }}
@@ -138,8 +142,8 @@ export function Preview3D({
           </button>
         </div>
         <div className="flex items-center gap-3">
-          <NativeColor label="Board" ariaLabel="Board colour (outside)" value={settings.outsideColor} onCommit={(outsideColor) => onSettings({ ...settings, outsideColor })} />
-          <NativeColor label="Inside" ariaLabel="Inside colour" value={settings.insideColor} onCommit={(insideColor) => onSettings({ ...settings, insideColor })} />
+          <NativeColor label="Board" ariaLabel="Board colour (outside)" value={colors.outside} onCommit={(outsideColor) => onSettings({ ...settings, outsideColor })} />
+          <NativeColor label="Inside" ariaLabel="Inside colour" value={colors.inside} onCommit={(insideColor) => onSettings({ ...settings, insideColor })} />
         </div>
       </div>
     </div>

@@ -53,6 +53,23 @@ export const windowSchema = z.object({
 }).refine((w) => (w.loops ?? []).reduce((n, l) => n + l.length, 0) <= 3000, "The outline has too many points.");
 export type WindowDoc = z.infer<typeof windowSchema>;
 
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/**
+ * The 3D preview of a project. A colour is kept only when the customer picked it: absent = the colour of the board itself
+ * (see `template.material`). Every project used to be saved with the same pair of colours whatever its material, so that
+ * pair is read as "not picked".
+ */
+const threeDSchema = z
+  .object({
+    foldProgress: z.number().min(0).max(1),
+    outsideColor: hexColor.optional(),
+    insideColor: hexColor.optional(),
+  })
+  .transform((v): { foldProgress: number; outsideColor?: string | undefined; insideColor?: string | undefined } =>
+    v.outsideColor?.toLowerCase() === "#ffffff" && v.insideColor?.toLowerCase() === "#c8a97e" ? { foldProgress: v.foldProgress } : v,
+  );
+
 export const projectDocV1 = z.object({
   schemaVersion: z.literal(1),
   meta: z.object({
@@ -66,16 +83,14 @@ export const projectDocV1 = z.object({
     generatorSchemaVersion: z.number().int().positive(),
     /** Raw user parameters (validated by the generator, not here). */
     params: z.record(z.string().max(60), paramValue),
+    /** The board picked on the dieline page (ids of the app's material list). Absent in older files: then it is read from the thickness. */
+    material: z.object({ typeId: z.string().min(1).max(40), gradeId: z.string().min(1).max(40) }).optional(),
   }),
   /** Artwork placed on the dieline (see artwork.ts). */
   artwork: artworkSchema,
   /** Window holes the customer cut into the box (absent = none). Older files have none. */
   windows: z.array(windowSchema).max(24).optional(),
-  threeD: z.object({
-    foldProgress: z.number().min(0).max(1),
-    outsideColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-    insideColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  }),
+  threeD: threeDSchema,
   export: z.object({
     includeBleed: z.boolean(),
     includeDimensions: z.boolean(),
@@ -127,6 +142,7 @@ export function newProjectDoc(args: {
   generatorSchemaVersion: number;
   engineVersion: string;
   params: Record<string, number | string | boolean>;
+  material?: ProjectDoc["template"]["material"];
 }): ProjectDoc {
   return parseProjectDoc({
     schemaVersion: PROJECT_DOC_VERSION,
@@ -136,9 +152,10 @@ export function newProjectDoc(args: {
       generatorId: args.generatorId,
       generatorSchemaVersion: args.generatorSchemaVersion,
       params: args.params,
+      ...(args.material ? { material: args.material } : {}),
     },
     artwork: { objects: [] },
-    threeD: { foldProgress: 1, outsideColor: "#ffffff", insideColor: "#c8a97e" },
+    threeD: { foldProgress: 1 },
     export: { includeBleed: true, includeDimensions: false },
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUSTOM_GRADE, MATERIAL_TYPES, fmtLength, fmtRange, gradeLabel, toDisplay, materialFor, materialsFor } from "./units";
+import { CUSTOM_GRADE, MATERIAL_TYPES, fmtLength, fmtRange, gradeLabel, toDisplay, materialFor, materialsFor, openingMaterial, readMaterial } from "./units";
 
 describe("materials", () => {
   const grade = (type: string, id: string) => MATERIAL_TYPES.find((t) => t.id === type)!.grades.find((g) => g.id === id)!;
@@ -11,6 +11,22 @@ describe("materials", () => {
     expect(grade("white-paperboard", "wp-400").thickness).toBe(0.55);
     expect(grade("kraft-paperboard", "kp-190").thickness).toBe(0.26);
     expect(grade("art-paper", "ap-350").thickness).toBe(0.32);
+  });
+
+  it("a project opens with the board it was saved with", () => {
+    const kraft = { typeId: "kraft-paperboard", gradeId: CUSTOM_GRADE };
+    // 0.5 mm alone means 350g white paperboard.
+    expect(openingMaterial(null, 0.5)).toEqual({ typeId: "white-paperboard", gradeId: "wp-350" });
+    expect(openingMaterial(kraft, 0.5)).toEqual(kraft);
+    // The thickness was changed without the board: a fixed grade no longer fits.
+    expect(openingMaterial({ typeId: "kraft-paperboard", gradeId: "kp-190" }, 0.5)).toEqual({ typeId: "white-paperboard", gradeId: "wp-350" });
+    // Not offered for this template.
+    expect(openingMaterial(kraft, 1.5, materialsFor(1, 3)).typeId).toBe("corrugated");
+  });
+
+  it("reads a sent material, and only a known one", () => {
+    expect(readMaterial("art-paper/ap-350")).toEqual({ typeId: "art-paper", gradeId: "ap-350" });
+    for (const bad of ["", "art-paper", "art-paper/wp-350", "nope/custom", "art-paper/ap-350/x"]) expect(readMaterial(bad)).toBeNull();
   });
 
   it("custom grades start at their default and carry a suggestion", () => {

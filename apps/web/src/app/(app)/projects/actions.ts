@@ -15,6 +15,7 @@ import { copyTemplateBackground } from "@/server/template-background";
 import { storage } from "@/server/storage";
 import { randomUUID } from "node:crypto";
 import { readViewSettings } from "@/lib/view-settings";
+import { readMaterial } from "@/components/dielines/units";
 
 export type DesignState = { ok: boolean; message: string | null; issues: { path: string; message: string }[] };
 
@@ -46,6 +47,12 @@ function readWindows(formData: FormData): WindowDoc[] | null | undefined {
   } catch {
     return null;
   }
+}
+
+/** The board picked on the dieline page, as the part of the project's template it is kept in; nothing when none (or no known one) was sent. */
+function sentMaterial(formData: FormData) {
+  const material = readMaterial(String(formData.get("material") ?? ""));
+  return material ? { material } : {};
 }
 
 /** The windows must all fit on the dieline these params make (the engine decides); one that does not stops the save. */
@@ -106,6 +113,7 @@ async function insertProject(formData: FormData): Promise<{ id: string } | Desig
     generatorSchemaVersion: generator.schemaVersion,
     engineVersion: ENGINE_VERSION,
     params,
+    ...sentMaterial(formData),
   });
   // The editor's 3D view starts at the fold amount the admin saved in "Starting 3D view" (the camera comes from the template itself).
   const startView = readViewSettings((await db.template.findUnique({ where: { id: presetId }, select: { viewSettings: true } }))?.viewSettings ?? null);
@@ -178,7 +186,7 @@ export async function updateProject(_prev: DesignState, formData: FormData): Pro
   const next = parseProjectDoc({
     ...doc,
     meta: { ...doc.meta, name: name.data, engineVersion: ENGINE_VERSION },
-    template: { ...doc.template, params },
+    template: { ...doc.template, params, ...sentMaterial(formData) },
     ...(sent !== undefined ? { windows } : {}),
   });
   await db.project.update({ where: { id: row.id }, data: { name: name.data, projectData: next } });
@@ -244,7 +252,7 @@ export async function saveProjectAs(formData: FormData): Promise<DesignState & {
   // "Save as" is asked for a name of its own, so a taken name or slug is an error, not a number added behind its back.
   const claimed = await claimNameAndSlug(user.id, name.data, formData.has("slug") ? String(formData.get("slug") ?? "").trim() : null, true);
   if ("error" in claimed) return fail({ ok: false, message: claimed.error, issues: [] });
-  const next = parseProjectDoc({ ...doc, meta: { ...doc.meta, name: claimed.name, engineVersion: ENGINE_VERSION }, template: { ...doc.template, params }, ...(sent !== undefined ? { windows } : {}) });
+  const next = parseProjectDoc({ ...doc, meta: { ...doc.meta, name: claimed.name, engineVersion: ENGINE_VERSION }, template: { ...doc.template, params, ...sentMaterial(formData) }, ...(sent !== undefined ? { windows } : {}) });
   let copy: { id: string };
   try {
     copy = await db.project.create({

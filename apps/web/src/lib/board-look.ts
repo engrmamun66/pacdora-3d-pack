@@ -41,10 +41,23 @@ const DEFAULT_LOOK: BoardLook = { inside: "#c8a97e", edge: "#b8935f", grain: 0.6
 
 export const boardLookOf = (typeId: string | undefined): BoardLook => (typeId ? (LOOKS[typeId] ?? DEFAULT_LOOK) : DEFAULT_LOOK);
 
-/** The board a dieline was made for, read from its own thickness: for pages that have the dieline but no material picker. */
-export function boardOf(geo: DielineGeometry): { thickness: number; color: string; look: BoardLook } {
+export interface Board {
+  readonly thickness: number;
+  /** The printed (outer) side. */
+  readonly color: string;
+  readonly look: BoardLook;
+}
+
+/**
+ * The board of a dieline, for pages that have the dieline but no material picker: the material saved with the project, or
+ * (none saved) the one its thickness tells.
+ */
+export function boardOf(geo: DielineGeometry, materialId?: string | null): Board {
   const t = Number((geo.params as { thickness?: unknown } | null)?.thickness);
   const thickness = Number.isFinite(t) && t > 0 ? t : 0;
-  const { typeId } = materialFor(thickness || 0.5);
-  return { thickness, color: MATERIAL_TYPES.find((m) => m.id === typeId)?.color ?? "#ffffff", look: boardLookOf(typeId) };
+  const type = MATERIAL_TYPES.find((m) => m.id === materialId) ?? MATERIAL_TYPES.find((m) => m.id === materialFor(thickness || 0.5).typeId);
+  return { thickness, color: type?.color ?? "#ffffff", look: boardLookOf(type?.id) };
 }
+
+/** The colours a project's box is shown in: the ones the customer picked, else those of the board. */
+export const boardColors = (picked: { outsideColor?: string | undefined; insideColor?: string | undefined }, board: Board) => ({ outside: picked.outsideColor ?? board.color, inside: picked.insideColor ?? board.look.inside });

@@ -38,6 +38,7 @@ async function ProjectView({ params, searchParams }: { params: PageProps<"/proje
       description={`Last saved ${project.updatedAt.toISOString().replace("T", " ").slice(0, 16)} UTC`}
       initialName={project.name}
       initialParams={project.doc.template.params}
+      initialMaterial={project.doc.template.material ?? null}
       initialWindows={(project.doc.windows ?? []) as WindowSpec[]}
       initialTab={initialTab}
       watermark={watermark}
