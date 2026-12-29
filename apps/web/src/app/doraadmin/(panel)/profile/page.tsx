@@ -44,9 +44,9 @@ export default async function AdminProfile() {
         </div>
       </div>
 
-      <section aria-labelledby="h-details" className="flex flex-col gap-3">
-        <h2 id="h-details" className="font-medium">Details</h2>
-        <dl className="max-w-2xl rounded-xl border bg-card px-5 shadow-xs">
+      <section aria-labelledby="h-details" className="max-w-2xl rounded-xl border bg-card shadow-xs">
+        <h2 id="h-details" className="rounded-t-xl border-b bg-muted px-5 py-3 font-medium">Details</h2>
+        <dl className="px-5">
           <Row label="Name">{admin.name}</Row>
           <Row label="Email">{admin.email}</Row>
           <Row label="Role">Super admin</Row>
@@ -58,13 +58,13 @@ export default async function AdminProfile() {
         </dl>
       </section>
 
-      <section aria-labelledby="h-name" className="flex max-w-md flex-col gap-3 rounded-xl border bg-card p-5 shadow-xs">
-        <h2 id="h-name" className="font-medium">Display name</h2>
+      <section aria-labelledby="h-name" className="flex max-w-md flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs">
+        <h2 id="h-name" className="-mx-5 -mt-5 rounded-t-xl border-b bg-muted px-5 py-3 font-medium">Display name</h2>
         <ProfileForm name={admin.name} />
       </section>
 
-      <section aria-labelledby="h-pw" className="flex max-w-md flex-col gap-3 rounded-xl border bg-card p-5 shadow-xs">
-        <h2 id="h-pw" className="font-medium">Change password</h2>
+      <section aria-labelledby="h-pw" className="flex max-w-md flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs">
+        <h2 id="h-pw" className="-mx-5 -mt-5 rounded-t-xl border-b bg-muted px-5 py-3 font-medium">Change password</h2>
         <ChangePasswordForm />
       </section>
     </div>

@@ -82,7 +82,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
 export function Panel({ title, summary, defaultOpen = false, children }: { title: string; summary?: string; defaultOpen?: boolean; children: ReactNode }) {
   return (
     <details open={defaultOpen} className="group rounded-xl border bg-card shadow-xs">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl bg-muted px-4 py-3.5 outline-none transition-colors group-open:rounded-b-none hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
           <span className="block font-medium">{title}</span>
           {summary ? <span className="block truncate text-xs text-muted-foreground">{summary}</span> : null}

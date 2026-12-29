@@ -17,7 +17,7 @@ import { isValidSlug, slugify } from "@/lib/slug";
 import { MAX_SVG_CHARS, MAX_SVG_FILE_BYTES, ROLE_COLOR, ROLE_HINTS, ROLE_LABELS, ROLE_ORDER } from "@/lib/template-import";
 import { DefaultMaterialField } from "./default-material-field";
 import { HelpTip, InfoTip } from "./help-tip";
-import { SectionFold } from "./section-fold";
+import { SectionFold, sectionBar } from "./section-fold";
 import { ImportedPreview } from "./imported-preview";
 import { RoleSampleButton } from "./role-sample";
 import { SvgPreviewButton } from "./svg-preview";
@@ -652,7 +652,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   ) : null;
   const windowsSection = (
     <section aria-labelledby="s-win" className="flex flex-col gap-4">
-      <div className="flex items-center gap-1.5">
+      <div className={`flex items-center gap-1.5 ${sectionBar}`}>
         <h2 id="s-win" className="text-lg font-semibold">Window holes</h2>
         <InfoTip label="Window holes">Optional. Cut-outs in a panel that every new project starts with, for example a window on a food box. Clients can change them.</InfoTip>
       </div>
@@ -875,7 +875,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
             {builtin ? <div id="sec-windows" className={card}>{windowsSection}</div> : null}
             {builtin || initial.fold ? (
               <section id="sec-view" aria-labelledby="s-view" className={card}>
-                <div className="mb-4 flex items-center gap-1.5">
+                <div className={`mb-4 flex items-center gap-1.5 ${sectionBar}`}>
                   <h2 id="s-view" className="text-lg font-semibold">Starting 3D view</h2>
                   <InfoTip label="Starting 3D view">Set how the 3D preview looks when a client opens this template. It is saved on its own, not with the Save button below.{!builtin && !foldOk ? " Save the 3D fold first." : ""}</InfoTip>
                 </div>
