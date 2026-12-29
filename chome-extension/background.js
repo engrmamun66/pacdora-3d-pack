@@ -1,7 +1,7 @@
 // Service worker: walks the saved URLs one by one in a single work tab,
-// reads the SVG element from each page and downloads it named after the page title.
+// reads the SVG element from each page (or all its pieces, merged into one drawing) and downloads it named after the page title.
 import { getFolder, saveToFolder } from "./store.js";
-import { fileNameFromTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl, normalizeUrls } from "./lib.js";
+import { fileNameFromTitle, isOtherPagesTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl, normalizeUrls } from "./lib.js";
 
 const MAX_DATA_URL_BYTES = 1_400_000; // Chrome refuses data URLs over ~2 MB (after base64)
 const LOAD_TIMEOUT_MS = 60_000;
@@ -9,6 +9,7 @@ const DOWNLOAD_TIMEOUT_MS = 20_000;
 const TITLE_WAIT_MS = 6000; // a title equal to the previous page's may just be late
 const TITLE_WAIT_AGAIN_MS = 1500; // ...but if that already happened, do not wait long every time
 const SETTLE_MS = 500; // the SVG markup must stay unchanged this long before we read it
+const PIECES_SETTLE_MS = 1500; // ...and longer when a page draws several pieces, they may come one by one
 const LOG_LIMIT = 300;
 const PAUSE_MS = 1000; // between two pages
 const SVG_WAIT_MS = 45_000; // longest wait for the SVG element on one page
@@ -77,33 +78,122 @@ async function setBadge(text, color) {
 
 // ---------- the function that runs inside each page ----------
 // Must be self-contained: it is serialized and injected.
-async function grabSvg(selector, maxWaitMs, settleMs, prevTitle, titleWaitMs) {
+async function grabSvg(selector, piecesSelector, maxWaitMs, settleMs, piecesSettleMs, prevTitle, titleWaitMs) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const find = () => document.querySelector(selector);
+  // One <svg> per container, only those on screen. An <svg> inside another <svg> belongs to that drawing.
+  const findPieces = () => {
+    if (!piecesSelector) return [];
+    const taken = new Set();
+    return [...document.querySelectorAll(piecesSelector)].filter((s) => {
+      const box = s.parentElement;
+      if (!(s instanceof SVGSVGElement) || box.closest("svg") || taken.has(box) || !s.getBoundingClientRect().width) return false;
+      taken.add(box);
+      return true;
+    });
+  };
+  const find = () => {
+    const one = document.querySelector(selector);
+    return one ? { els: [one], settle: settleMs } : { els: findPieces(), settle: piecesSettleMs };
+  };
+
+  // ----- several pieces -> one SVG, every piece a named group, all in the same units (millimetres on these pages) -----
+  const GAP = 20;
+  const num = (v) => String(Math.round(v * 1000) / 1000);
+  const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+  // Box around the drawn lines, in the svg's own units. Pictures (a watermark) do not count: they run past the sheet.
+  const extent = (svg) => {
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const inv = svg.getScreenCTM().inverse();
+    for (const el of svg.querySelectorAll("path, line, polyline, polygon, rect, circle, ellipse")) {
+      if (el.closest("clipPath, defs, marker, mask, pattern") || !el.getClientRects().length) continue;
+      const b = el.getBBox();
+      const m = inv.multiply(el.getScreenCTM());
+      for (const [x, y] of [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]) {
+        const p = new DOMPoint(x, y).matrixTransform(m);
+        box.x0 = Math.min(box.x0, p.x);
+        box.y0 = Math.min(box.y0, p.y);
+        box.x1 = Math.max(box.x1, p.x);
+        box.y1 = Math.max(box.y1, p.y);
+      }
+    }
+    if (!Number.isFinite(box.x0 + box.y0 + box.x1 + box.y1)) throw new Error("a piece has no lines");
+    return box;
+  };
+
+  // The title printed next to a piece, else its container's id in words ("knife-CoverGreyboard" -> "Cover Greyboard").
+  const nameOf = (svg, all, i) => {
+    let card = svg;
+    while (card.parentElement && all.every((o) => o === svg || !card.parentElement.contains(o))) card = card.parentElement;
+    const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const text = texts.currentNode.data.replace(/\s+/g, " ").trim();
+      if (text && !texts.currentNode.parentElement.closest("svg, script, style") && !svg.parentElement.contains(texts.currentNode)) return text.slice(0, 80);
+    }
+    const words = svg.parentElement.id.replace(/^knife-/, "").replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();
+    return words || `Piece ${i + 1}`;
+  };
+
+  // Laid out in rows like on the page: a new row starts where the next piece is not further to the right.
+  const merge = (els) => {
+    let x = 0, y = 0, rowHeight = 0, width = 0, lastLeft = -Infinity;
+    const names = [];
+    const groups = els.map((svg, i) => {
+      const box = extent(svg);
+      const left = svg.getBoundingClientRect().left;
+      if (left <= lastLeft) {
+        y += rowHeight + GAP;
+        x = rowHeight = 0;
+      }
+      lastLeft = left;
+      const group = `<g id="${attr(svg.parentElement.id || `piece-${i + 1}`)}" data-name="${attr((names[i] = nameOf(svg, els, i)))}" transform="translate(${num(x - box.x0)} ${num(y - box.y0)})">${svg.innerHTML}</g>`;
+      x += box.x1 - box.x0;
+      width = Math.max(width, x);
+      x += GAP;
+      rowHeight = Math.max(rowHeight, box.y1 - box.y0);
+      return group;
+    });
+    const [w, h] = [num(width), num(y + rowHeight)];
+    return { names, html: `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">${groups.join("")}</svg>` };
+  };
+
+  let found;
   try {
-    find();
+    found = find();
   } catch (e) {
     return { ok: false, error: "Invalid selector: " + e.message, title: document.title };
   }
   const t0 = Date.now();
-  let el = find();
-  while (!el && Date.now() - t0 < maxWaitMs) {
+  while (!found.els.length && Date.now() - t0 < maxWaitMs) {
     await sleep(200);
-    el = find();
+    found = find();
   }
-  if (!el) {
-    return { ok: false, error: `Nothing matches "${selector}" after ${Math.round(maxWaitMs / 1000)} s`, title: document.title };
+  if (!found.els.length) {
+    const tried = [selector, piecesSelector].filter(Boolean).map((s) => `"${s}"`).join(" or ");
+    return { ok: false, error: `Nothing matches ${tried} after ${Math.round(maxWaitMs / 1000)} s`, title: document.title };
   }
   // The app may still be drawing: wait until the markup stops changing.
-  let last = el.outerHTML;
+  const markup = (f) => f.els.map((el) => el.outerHTML).join("");
+  let last = markup(found);
   let stableSince = Date.now();
-  while (Date.now() - stableSince < settleMs && Date.now() - t0 < maxWaitMs + 5000) {
+  while (Date.now() - stableSince < found.settle && Date.now() - t0 < maxWaitMs + 5000) {
     await sleep(100);
-    el = find() || el;
-    const now = el.outerHTML;
+    const again = find();
+    if (again.els.length) found = again;
+    const now = markup(found);
     if (now !== last) {
       last = now;
       stableSince = Date.now();
+    }
+  }
+  let pieces = [];
+  if (found.els.length > 1) {
+    try {
+      const merged = merge(found.els);
+      last = merged.html;
+      pieces = merged.names;
+    } catch (e) {
+      return { ok: false, error: `Could not put the ${found.els.length} pieces together: ${e.message}`, title: document.title };
     }
   }
   // Some sites keep the old title for a while (or for good). Give a title equal to the previous page's time to change.
@@ -115,7 +205,7 @@ async function grabSvg(selector, maxWaitMs, settleMs, prevTitle, titleWaitMs) {
     title = document.title;
     stale = title.trim() === prevTitle.trim();
   }
-  return { ok: true, html: last, title, stale };
+  return { ok: true, html: last, pieces, title, stale };
 }
 
 // ---------- steps ----------
@@ -171,7 +261,7 @@ async function grab(tabId, job, signal) {
         chrome.scripting.executeScript({
           target: { tabId },
           func: grabSvg,
-          args: [job.svgSelector, SVG_WAIT_MS, SETTLE_MS, job.lastTitle || "", job.staleRun ? TITLE_WAIT_AGAIN_MS : TITLE_WAIT_MS],
+          args: [job.svgSelector, job.piecesSelector || "", SVG_WAIT_MS, SETTLE_MS, PIECES_SETTLE_MS, job.lastTitle || "", job.staleRun ? TITLE_WAIT_AGAIN_MS : TITLE_WAIT_MS],
         }),
         signal
       );
@@ -292,14 +382,19 @@ async function processOne(job, url, signal) {
   if (r.title) job.lastTitle = r.title;
   if (!r.ok) throw new Error(r.error);
   job.staleRun = r.stale ? (job.staleRun || 0) + 1 : 0;
-  // A title that never changed from the previous page is not this page's title: name the file from the URL instead.
-  const name = fileNameFromTitle(r.stale ? "" : r.title, url, job.index);
+  // A title that never changed from the previous page, or that ends in another number than the URL, is not this page's title:
+  // name the file from the URL instead.
+  const other = isOtherPagesTitle(r.title, url);
+  const name = fileNameFromTitle(r.stale || other ? "" : r.title, url, job.index);
   const fixed = await repair(tabId, withSvgNamespace(r.html), signal);
   const saved = await saveSvg(fixed.text, name, signal);
   const named = r.stale
     ? `title "${r.title}" is the same as the previous page, named from the URL`
-    : `title: ${r.title}`;
-  return { saved, note: [named, fixed.note].filter(Boolean).join("; "), bad: !!fixed.bad || !!r.stale };
+    : other
+      ? `title "${r.title}" belongs to another page, named from the URL`
+      : `title: ${r.title}`;
+  const pieces = r.pieces.length ? `${r.pieces.length} pieces in one file: ${r.pieces.join(", ")}` : "";
+  return { saved, note: [named, pieces, fixed.note].filter(Boolean).join("; "), bad: !!fixed.bad || !!r.stale };
 }
 
 // ---------- the loop ----------
@@ -318,7 +413,7 @@ async function runJob() {
 
     while (!signal.aborted && job.index < queue.length) {
       const url = queue[job.index];
-      const row = (await getUrls()).find((x) => x.url === url);
+      const row = job.direct ? { done: false } : (await getUrls()).find((x) => x.url === url);
       if (!row || row.done) { // removed or marked as downloaded while we were running
         job.index++;
         await setJob(job);
@@ -334,7 +429,7 @@ async function runJob() {
         entry.warn = r.bad;
         entry.ok = true;
         job.ok++;
-        await markDone(url);
+        if (!job.direct) await markDone(url);
       } catch (e) {
         if (signal.aborted) break;
         if (e instanceof FolderError) {
@@ -381,20 +476,25 @@ async function runJob() {
   }
 }
 
-async function startJob() {
-  if (running) return { ok: false, error: "A download is already running." };
-  const { settings = {} } = await chrome.storage.local.get("settings");
-  // Range by the Sr number shown in the popup (position in the list, starting at 1).
+// Rows of the list in the range of the Sr numbers shown in the popup (position in the list, starting at 1), oldest first.
+async function pendingRows(settings) {
   const from = Math.max(1, parseInt(settings.fromSr, 10) || 1);
   const to = parseInt(settings.toSr, 10) || Infinity;
   const picked = (await getUrls())
     .map((x, i) => ({ url: x.url, done: x.done, sr: i + 1 }))
-    .filter((x) => x.sr >= from && x.sr <= to && !x.done); // oldest first
+    .filter((x) => x.sr >= from && x.sr <= to && !x.done);
+  if (picked.length) return { picked };
+  const range = settings.fromSr || settings.toSr ? ` in Sr ${from} to ${Number.isFinite(to) ? to : "last"}` : "";
+  return { error: `Nothing to download${range}: no rows, or every row there is marked as downloaded.` };
+}
+
+/** Download the list, or with `directUrl` just that page. The list is not read or changed then. */
+async function startJob(directUrl = "") {
+  if (running) return { ok: false, error: "A download is already running." };
+  const { settings = {} } = await chrome.storage.local.get("settings");
+  const { picked, error } = directUrl ? { picked: [{ url: directUrl, sr: 0 }] } : await pendingRows(settings);
+  if (error) return { ok: false, error };
   const urls = picked.map((x) => x.url);
-  if (!urls.length) {
-    const range = settings.fromSr || settings.toSr ? ` in Sr ${from} to ${Number.isFinite(to) ? to : "last"}` : "";
-    return { ok: false, error: `Nothing to download${range}: no rows, or every row there is marked as downloaded.` };
-  }
   const dir = await getFolder();
   if (dir) {
     try {
@@ -407,6 +507,7 @@ async function startJob() {
   if (!svgSelector) return { ok: false, error: "Enter the SVG selector." };
   const job = {
     status: "running",
+    direct: !!directUrl,
     total: urls.length,
     index: 0,
     ok: 0,
@@ -416,6 +517,7 @@ async function startJob() {
     note: "",
     tabId: null,
     svgSelector,
+    piecesSelector: String(settings.piecesSelector || "").trim(),
     lastTitle: "",
     staleRun: 0,
     startedAt: Date.now(),
@@ -445,7 +547,7 @@ async function stopJob(note = "") {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target) return; // not for us
   if (msg.type === "start") {
-    startJob().then(sendResponse);
+    startJob(msg.url).then(sendResponse);
     return true;
   }
   if (msg.type === "stop") {

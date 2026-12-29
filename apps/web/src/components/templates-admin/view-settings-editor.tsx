@@ -41,27 +41,21 @@ const STEP = { angle: 15, move: 0.1, zoom: 1.15 } as const;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const wrap = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
 
-/** One round arrow-style button of the camera pad. */
-function PadButton({ label, onClick, children, className = "" }: { label: string; onClick: () => void; children: React.ReactNode; className?: string }) {
+/** One step of a camera strip. */
+function StepButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-      className={`inline-flex size-9 items-center justify-center rounded-lg border border-input bg-background text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-muted ${className}`}
-    >
+    <button type="button" title={label} aria-label={label} onClick={onClick} className="grid h-8 w-[30px] place-items-center outline-none transition-colors first:rounded-l-[7px] last:rounded-r-[7px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-muted [&_svg]:size-4">
       {children}
     </button>
   );
 }
 
-/** A titled group of pad buttons. */
-function PadGroup({ title, children }: { title: string; children: React.ReactNode }) {
+/** The steps that belong together, in one strip with its name above. */
+function Strip({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl bg-muted/50 p-3">
-      <span className="text-xs font-medium text-muted-foreground">{title}</span>
-      {children}
+    <div role="group" aria-label={title} className="flex flex-col gap-1">
+      <span aria-hidden className="text-xs text-muted-foreground">{title}</span>
+      <div className="flex w-fit items-center divide-x rounded-lg border bg-background">{children}</div>
     </div>
   );
 }
@@ -167,11 +161,11 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
 
   if (!built.geo || !board) return <p role="alert" className="text-sm text-destructive">{built.error}</p>;
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="flex min-w-0 flex-col gap-2">
-        <div className="mx-auto flex w-full flex-col gap-2" style={{ maxWidth: "min(100%, 52vh)" }}>
-          {/* 3:4, the shape of the product image, so what you see is what gets saved. */}
-          <div className="relative overflow-hidden rounded-xl border" style={{ background: STUDIO_BACKDROP_CSS }}>
+    <div className="@container">
+      <div className="grid gap-x-6 gap-y-5 @3xl:grid-cols-[min(20rem,max(16rem,50vh))_minmax(0,1fr)] @4xl:grid-cols-[min(23.75rem,max(16rem,50vh))_minmax(0,1fr)]">
+        {/* 3:4, the shape of the product image, so what you see is what gets saved. How far the box is folded belongs to it. */}
+        <div className="mx-auto w-full max-w-[min(23.75rem,max(16rem,50vh))] self-start overflow-hidden rounded-xl border">
+          <div className="relative" style={{ background: STUDIO_BACKDROP_CSS }}>
             <CartonView
               ref={ref}
               transparent
@@ -192,75 +186,58 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             />
             <GridToggle viewRef={ref} />
           </div>
-          <label className="flex items-center gap-3 rounded-xl border px-3 py-2 text-sm">
+          <label className="flex items-center gap-3 border-t px-3 py-2 text-sm">
             <span className="text-muted-foreground">Folded</span>
             <RangeSlider min={0} max={100} value={Math.round(progress * 100)} aria-label="How far the box is folded" className="min-w-0 flex-1" onChange={(e) => move({ progress: Number(e.target.value) / 100 })} />
             <span className="w-10 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
           </label>
         </div>
-        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-          Camera
-          <InfoTip label="Camera">Drag to turn the box, scroll to zoom, right-drag or two fingers to move it, or use the buttons for small steps. What you see here is the whole product image, and the template list shows all of it.</InfoTip>
-        </p>
-      </div>
 
-      <div className="flex flex-col gap-4">
-        <section aria-label="Starting view" className="flex flex-col gap-3 rounded-xl border p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold"><Camera className="size-4" aria-hidden /> Starting view</h3>
-            {saved ? (
-              dirty ? <StatusPill tone="amber">Unsaved changes</StatusPill> : <StatusPill tone="green">Saved</StatusPill>
-            ) : (
-              <StatusPill tone="grey">{dirty ? "Not saved" : "Standard view"}</StatusPill>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <PadGroup title="Rotate">
-              <div className="grid grid-cols-3 gap-1">
-                <span />
-                <PadButton label="Tilt up" onClick={() => move({ elevationDeg: clamp(current.elevationDeg + STEP.angle, -89, 89) })}><ChevronUp className="size-4" aria-hidden /></PadButton>
-                <span />
-                <PadButton label="Turn left" onClick={() => move({ azimuthDeg: wrap(current.azimuthDeg - STEP.angle) })}><ChevronLeft className="size-4" aria-hidden /></PadButton>
-                <PadButton label="Roll left" onClick={() => move({ rollDeg: wrap(current.rollDeg - STEP.angle) })}><RotateCcw className="size-4" aria-hidden /></PadButton>
-                <PadButton label="Turn right" onClick={() => move({ azimuthDeg: wrap(current.azimuthDeg + STEP.angle) })}><ChevronRight className="size-4" aria-hidden /></PadButton>
-                <span />
-                <PadButton label="Tilt down" onClick={() => move({ elevationDeg: clamp(current.elevationDeg - STEP.angle, -89, 89) })}><ChevronDown className="size-4" aria-hidden /></PadButton>
-                <PadButton label="Roll right" onClick={() => move({ rollDeg: wrap(current.rollDeg + STEP.angle) })}><RotateCw className="size-4" aria-hidden /></PadButton>
+        <div className="flex min-w-0 flex-col gap-5">
+          <section aria-label="Camera" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <Camera className="size-4" aria-hidden /> Camera
+                <InfoTip label="Camera">Drag to turn the box, scroll to zoom, right-drag or two fingers to move it, or use the buttons for small steps. Save view keeps what is on screen, the fold too: clients see the template like this first. Until a view is saved they see the standard view.</InfoTip>
+              </h3>
+              {saved ? (
+                dirty ? <StatusPill tone="amber">Unsaved changes</StatusPill> : <StatusPill tone="green">Saved</StatusPill>
+              ) : (
+                <StatusPill tone="grey">{dirty ? "Not saved" : "Standard view"}</StatusPill>
+              )}
+              <div className="ml-auto flex items-center gap-1">
+                {saved ? <Button type="button" variant="ghost" size="icon-sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy} aria-label="Remove the saved view" title="Remove the saved view: clients get the standard view again" onClick={() => void clear()}><Trash2 aria-hidden /></Button> : null}
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { move({ ...STANDARD_VIEW, progress }); }} title="Move the camera back to the standard position">Standard view</Button>
+                <Button type="button" size="sm" disabled={busy} onClick={() => void save()}><Save aria-hidden /> Save view</Button>
               </div>
-            </PadGroup>
-            <PadGroup title="Move">
-              <div className="grid grid-cols-3 gap-1">
-                <span />
-                <PadButton label="Move up" onClick={() => move({ panY: clamp(current.panY + STEP.move, -3, 3) })}><ChevronUp className="size-4" aria-hidden /></PadButton>
-                <PadButton label="Move closer" onClick={() => move({ panZ: clamp(current.panZ + STEP.move, -3, 3) })}><ArrowUpRight className="size-4" aria-hidden /></PadButton>
-                <PadButton label="Move left" onClick={() => move({ panX: clamp(current.panX - STEP.move, -3, 3) })}><ChevronLeft className="size-4" aria-hidden /></PadButton>
-                <span />
-                <PadButton label="Move right" onClick={() => move({ panX: clamp(current.panX + STEP.move, -3, 3) })}><ChevronRight className="size-4" aria-hidden /></PadButton>
-                <PadButton label="Move away" onClick={() => move({ panZ: clamp(current.panZ - STEP.move, -3, 3) })}><ArrowDownLeft className="size-4" aria-hidden /></PadButton>
-                <PadButton label="Move down" onClick={() => move({ panY: clamp(current.panY - STEP.move, -3, 3) })}><ChevronDown className="size-4" aria-hidden /></PadButton>
-                <span />
-              </div>
-            </PadGroup>
-          </div>
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/50 p-3">
-            <span className="text-xs font-medium text-muted-foreground">Zoom</span>
-            <span className="flex items-center gap-2">
-              <PadButton label="Zoom out" onClick={() => move({ zoom: clamp(current.zoom / STEP.zoom, 0.2, 10) })}><Minus className="size-4" aria-hidden /></PadButton>
-              <span className="w-12 text-center text-sm tabular-nums">{current.zoom.toFixed(2)}×</span>
-              <PadButton label="Zoom in" onClick={() => move({ zoom: clamp(current.zoom * STEP.zoom, 0.2, 10) })}><Plus className="size-4" aria-hidden /></PadButton>
-            </span>
-          </div>
-          <div className="flex flex-col gap-2 border-t pt-3">
-            <Button type="button" size="lg" className="w-full" disabled={busy} onClick={() => void save()}><Save className="size-4" aria-hidden /> Save view</Button>
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { move({ ...STANDARD_VIEW, progress }); }} title="Move the camera back to the standard position"><RotateCcw aria-hidden /> Standard view</Button>
-              {saved ? <Button type="button" variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy} onClick={() => void clear()}><Trash2 aria-hidden /> Remove saved</Button> : null}
             </div>
-            {!saved ? <p className="flex items-center gap-1 text-xs text-muted-foreground">Not saved yet <InfoTip label="Not saved yet">Clients see the standard view until you save one.</InfoTip></p> : null}
-          </div>
-        </section>
+            <div className="flex flex-wrap gap-x-3 gap-y-3">
+              <Strip title="Rotate">
+                <StepButton label="Turn left" onClick={() => move({ azimuthDeg: wrap(current.azimuthDeg - STEP.angle) })}><ChevronLeft aria-hidden /></StepButton>
+                <StepButton label="Turn right" onClick={() => move({ azimuthDeg: wrap(current.azimuthDeg + STEP.angle) })}><ChevronRight aria-hidden /></StepButton>
+                <StepButton label="Tilt up" onClick={() => move({ elevationDeg: clamp(current.elevationDeg + STEP.angle, -89, 89) })}><ChevronUp aria-hidden /></StepButton>
+                <StepButton label="Tilt down" onClick={() => move({ elevationDeg: clamp(current.elevationDeg - STEP.angle, -89, 89) })}><ChevronDown aria-hidden /></StepButton>
+                <StepButton label="Roll left" onClick={() => move({ rollDeg: wrap(current.rollDeg - STEP.angle) })}><RotateCcw aria-hidden /></StepButton>
+                <StepButton label="Roll right" onClick={() => move({ rollDeg: wrap(current.rollDeg + STEP.angle) })}><RotateCw aria-hidden /></StepButton>
+              </Strip>
+              <Strip title="Move">
+                <StepButton label="Move left" onClick={() => move({ panX: clamp(current.panX - STEP.move, -3, 3) })}><ChevronLeft aria-hidden /></StepButton>
+                <StepButton label="Move right" onClick={() => move({ panX: clamp(current.panX + STEP.move, -3, 3) })}><ChevronRight aria-hidden /></StepButton>
+                <StepButton label="Move up" onClick={() => move({ panY: clamp(current.panY + STEP.move, -3, 3) })}><ChevronUp aria-hidden /></StepButton>
+                <StepButton label="Move down" onClick={() => move({ panY: clamp(current.panY - STEP.move, -3, 3) })}><ChevronDown aria-hidden /></StepButton>
+                <StepButton label="Move closer" onClick={() => move({ panZ: clamp(current.panZ + STEP.move, -3, 3) })}><ArrowUpRight aria-hidden /></StepButton>
+                <StepButton label="Move away" onClick={() => move({ panZ: clamp(current.panZ - STEP.move, -3, 3) })}><ArrowDownLeft aria-hidden /></StepButton>
+              </Strip>
+              <Strip title="Zoom">
+                <StepButton label="Zoom out" onClick={() => move({ zoom: clamp(current.zoom / STEP.zoom, 0.2, 10) })}><Minus aria-hidden /></StepButton>
+                <span className="w-12 text-center text-xs tabular-nums">{current.zoom.toFixed(2)}×</span>
+                <StepButton label="Zoom in" onClick={() => move({ zoom: clamp(current.zoom * STEP.zoom, 0.2, 10) })}><Plus aria-hidden /></StepButton>
+              </Strip>
+            </div>
+          </section>
 
-        <ProductImagesPanel slug={slug} initial={data.productImages} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} shoot={shoot} disabled={busy} />
+          <ProductImagesPanel slug={slug} initial={data.productImages} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} shoot={shoot} disabled={busy} />
+        </div>
       </div>
     </div>
   );
@@ -268,5 +245,5 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
 
 function StatusPill({ tone, children }: { tone: "green" | "amber" | "grey"; children: React.ReactNode }) {
   const color = tone === "green" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : tone === "amber" ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300" : "bg-muted text-muted-foreground";
-  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${color}`}>{children}</span>;
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${color}`}>{children}</span>;
 }

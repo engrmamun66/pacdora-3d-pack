@@ -7,6 +7,7 @@ import { ClientOrdersTable, adminOrderSelect } from "@/components/admin/client-o
 import { db } from "@/server/db";
 import { SUPERADMIN, requireSuperAdmin } from "@/server/admin";
 import { templateHash } from "@/server/share-hash";
+import { storeSlugs } from "@/server/store-address";
 import { portalHome, portalTemplate } from "@/lib/portal-paths";
 import { fmtDateTime } from "@/lib/format-date";
 
@@ -50,12 +51,14 @@ export default async function AdminClient({ params, searchParams }: PageProps<"/
   });
   if (!user || user.role === SUPERADMIN) notFound();
 
-  const [links, customerCount, newOrders] = await Promise.all([
+  const [links, customerCount, newOrders, names] = await Promise.all([
     db.shareLink.findMany({ where: { userId: id }, orderBy: { createdAt: "asc" }, select: { scope: true, targetId: true, projectId: true, hash: true, active: true } }),
     db.customer.count({ where: { orders: { some: { clientId: id } } } }),
     db.order.count({ where: { clientId: id, status: "new" } }),
+    storeSlugs([id]),
   ]);
   const allLink = links.find((l) => l.scope === "all") ?? null;
+  const address = names.get(id) ?? allLink?.hash ?? null; // the first part of their shared addresses
   const title = user.businessName?.trim() || user.name;
 
   const href = (t: Tab) => `/doraadmin/users/${id}?tab=${t}`;
@@ -74,8 +77,8 @@ export default async function AdminClient({ params, searchParams }: PageProps<"/
         description={`${user.name} · ${user.email} · joined ${fmtDateTime(user.createdAt.toISOString())} · last active ${user.sessions[0] ? fmtDateTime(user.sessions[0].updatedAt.toISOString()) : "never"}`}
         actions={
           <>
-            {allLink?.active ? (
-              <Link href={portalHome(allLink.hash)} target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm hover:bg-muted">
+            {allLink?.active && address ? (
+              <Link href={portalHome(address)} target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm hover:bg-muted">
                 Open portal <ExternalLink className="size-3.5" aria-hidden />
               </Link>
             ) : null}
@@ -107,17 +110,17 @@ export default async function AdminClient({ params, searchParams }: PageProps<"/
         ))}
       </nav>
 
-      {tab === "templates" ? <TemplatesTab userId={id} allHash={allLink?.hash ?? null} links={links} total={user._count.projects} /> : null}
+      {tab === "templates" ? <TemplatesTab userId={id} address={address} links={links} total={user._count.projects} /> : null}
       {tab === "orders" ? <OrdersTab userId={id} total={user._count.clientOrders} /> : null}
       {tab === "customers" ? <CustomersTab userId={id} /> : null}
-      {tab === "links" ? <LinksTab userId={id} links={links} /> : null}
+      {tab === "links" ? <LinksTab userId={id} address={address} links={links} /> : null}
     </div>
   );
 }
 
 type LinkRow = { scope: string; targetId: string | null; projectId: string | null; hash: string; active: boolean };
 
-async function TemplatesTab({ userId, allHash, links, total }: { userId: string; allHash: string | null; links: LinkRow[]; total: number }) {
+async function TemplatesTab({ userId, address, links, total }: { userId: string; address: string | null; links: LinkRow[]; total: number }) {
   const rows = await db.project.findMany({
     where: { userId },
     orderBy: { updatedAt: "desc" },
@@ -142,7 +145,7 @@ async function TemplatesTab({ userId, allHash, links, total }: { userId: string;
           </thead>
           <tbody>
             {rows.map((p) => {
-              const shared = allHash && allOn && !off.has(p.id);
+              const shared = address && allOn && !off.has(p.id);
               return (
                 <tr key={p.id} className="border-b align-top transition-colors last:border-0 hover:bg-muted/40">
                   <td className="px-4 py-3 font-medium">{p.name}</td>
@@ -156,8 +159,8 @@ async function TemplatesTab({ userId, allHash, links, total }: { userId: string;
                   </td>
                   <td className="px-4 py-3 tabular-nums">{p._count.assets}</td>
                   <td className="px-4 py-3">
-                    {shared && allHash ? (
-                      <Link href={portalTemplate(allHash, null, templateHash(p.id))} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline">
+                    {shared && address ? (
+                      <Link href={portalTemplate(address, null, templateHash(p.id))} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs underline-offset-4 hover:underline">
                         On <ExternalLink className="size-3" aria-hidden />
                       </Link>
                     ) : <Off />}
@@ -224,17 +227,17 @@ async function CustomersTab({ userId }: { userId: string }) {
   );
 }
 
-async function LinksTab({ userId, links }: { userId: string; links: LinkRow[] }) {
+async function LinksTab({ userId, address, links }: { userId: string; address: string | null; links: LinkRow[] }) {
   const [cats, tags] = await Promise.all([db.userCategory.findMany({ where: { userId }, select: { id: true, name: true } }), db.userTag.findMany({ where: { userId }, select: { id: true, name: true } })]);
   const all = links.find((l) => l.scope === "all");
   const nameOf = new Map([...cats, ...tags].map((x) => [x.id, x.name]));
   const rows = links.filter((l) => l.scope === "category" || l.scope === "tag");
-  if (!all) return <p className="rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">This client has not opened their dashboard yet, so no portal links exist.</p>;
+  if (!all || !address) return <p className="rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">This client has not opened their dashboard yet, so no portal links exist.</p>;
   const item = (label: string, kind: string, hash: string, active: boolean, scopeHash: string | null) => (
     <tr key={hash} className="border-b last:border-0 hover:bg-muted/40">
       <td className="px-4 py-3 font-medium">{label}</td>
       <td className="px-4 py-3 text-xs text-muted-foreground">{kind}</td>
-      <td className="px-4 py-3"><Link href={portalHome(all.hash, scopeHash)} target="_blank" rel="noopener" className="font-mono text-xs underline-offset-4 hover:underline">{portalHome(all.hash, scopeHash)}</Link></td>
+      <td className="px-4 py-3"><Link href={portalHome(address, scopeHash)} target="_blank" rel="noopener" className="font-mono text-xs underline-offset-4 hover:underline">{portalHome(address, scopeHash)}</Link></td>
       <td className="px-4 py-3">{active ? <On /> : <Off />}</td>
     </tr>
   );

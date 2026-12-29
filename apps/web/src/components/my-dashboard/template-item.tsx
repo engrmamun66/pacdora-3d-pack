@@ -1,14 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Folder, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { MyLabel, MyTemplateRow } from "@/server/my-templates";
+import { ProductImages } from "@/components/templates/product-images";
 import { ShareCopy } from "./share-copy";
 
 export interface ItemProps {
   t: MyTemplateRow;
   view: "grid" | "list";
+  /** The colour behind the pictures an admin saved. */
+  imageBackground: string;
   categories: MyLabel[];
   tags: MyLabel[];
   /** A change for this template is being saved. */
@@ -19,8 +22,9 @@ export interface ItemProps {
 }
 
 /** One of the customer's templates, as a card or a row: open it, organise it (category, tags) or delete it. */
-export function TemplateItem({ t, view, categories, tags, busy, onCategory, onTags, onDelete }: ItemProps) {
+export function TemplateItem({ t, view, imageBackground, categories, tags, busy, onCategory, onTags, onDelete }: ItemProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [over, setOver] = useState(false); // the mouse is on the card: its pictures change by themselves
   const category = categories.find((c) => c.id === t.categoryId) ?? null;
   const mine = tags.filter((x) => t.tagIds.includes(x.id));
   const shownTags = mine.slice(0, 3);
@@ -105,9 +109,18 @@ export function TemplateItem({ t, view, categories, tags, busy, onCategory, onTa
     );
   }
   return (
-    <li className={`sheet marks-hover flap flex flex-col transition-transform duration-200 hover:-translate-y-0.5 ${busy ? "opacity-70" : ""}`}>
+    <li onPointerEnter={(e) => setOver(e.pointerType !== "touch")} onPointerLeave={() => setOver(false)} className={`sheet marks-hover flap flex flex-col transition-transform duration-200 hover:-translate-y-0.5 ${busy ? "opacity-70" : ""}`}>
       <span className="flap-corner" aria-hidden />
-      <Link href={href} aria-label={`Open ${t.name}`} className="paper-grid-soft m-2 flex aspect-[4/3] items-center justify-center rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">{thumb}</Link>
+      {t.productImages.length > 0 ? (
+        <div className="@container m-2 flex aspect-[4/3] overflow-hidden rounded-lg border">
+          <ProductImages images={t.productImages} name={t.name} background={imageBackground} playing={over} href={href} sameTab className="flex-1" />
+        </div>
+      ) : (
+        <Link href={href} aria-label={`Open ${t.name}`} className="paper-grid-soft relative m-2 aspect-[4/3] rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {/* Out of the flow, so that a tall picture cannot make this card higher than the ones beside it. */}
+          <span className="absolute inset-3 flex items-center justify-center">{thumb}</span>
+        </Link>
+      )}
       <div className="flex flex-1 flex-col gap-2.5 p-3">
         <div className="min-w-0">
           <Link href={href} className="font-display block truncate text-base font-semibold tracking-tight hover:underline" title={t.name}>{t.name}</Link>

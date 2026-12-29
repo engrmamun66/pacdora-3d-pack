@@ -280,13 +280,18 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   // Dimension arrows (see setDimensions).
   const dimCfg = useRef<DimensionConfig | null>(null);
   const dimPanelGroup = useRef<THREE.Group | null>(null);
-  const dimPanelTags = useRef<{ id: string; el: HTMLDivElement; at: THREE.Vector3 }[]>([]);
+  const dimPanelTags = useRef<{ id: string; el: HTMLDivElement; at: THREE.Vector3; w: number; h: number }[]>([]);
   const dimPanelLines = useRef(new Map<string, THREE.LineSegments>());
   const dimFrame = useRef(0);
   const dimBox = useRef<HTMLDivElement | null>(null);
   const dimGroup = useRef<THREE.Group | null>(null);
+  /** The space each piece of the box fills, measured as the box stands on its own (see `dimPose`). */
   const dimPieces = useRef<{ box: THREE.Box3; main: boolean }[]>([]);
-  const dimTags = useRef<{ el: HTMLDivElement; at: THREE.Vector3 }[]>([]);
+  const dimTags = useRef<{ el: HTMLDivElement; at: THREE.Vector3; w: number; h: number }[]>([]);
+  /** The box of a layout that the sizes are written on: the one in front. Null = the only box. */
+  const dimObject = useRef<THREE.Object3D | null>(null);
+  /** From the box as it stands on its own to where it is in the picture (`space`, and back), and from the main box to the one that is measured (`copy`, and back). */
+  const dimPose = useRef({ space: new THREE.Matrix4(), back: new THREE.Matrix4(), copy: new THREE.Matrix4(), copyBack: new THREE.Matrix4() });
   const dimSide = useRef("");
   const dimTick = useRef<() => void>(() => {});
   /** How far the box stands up from the floor: 0 = a flat sheet, 1 = a box. */
@@ -603,6 +608,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const t = three.current;
     if (!t?.model) return;
     clearLayout();
+    dimObject.current = null;
     const m = t.model;
     const spec = layoutRef.current;
     appliedLayout.current = spec;
@@ -652,6 +658,16 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         extras.current.push(obj);
       }
     });
+    // The sizes go on the box in front, seen from the layout's own camera (of boxes on top of each other: the lowest), so that no other box stands before them.
+    const [ax, az] = [Math.sin(rad(spec.azimuthDeg)), Math.cos(rad(spec.azimuthDeg))];
+    let nearest = -Infinity;
+    for (const obj of placed) {
+      const c = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+      const near = c.x * ax + c.z * az;
+      if (near < nearest + 1) continue;
+      nearest = near;
+      dimObject.current = obj;
+    }
     if (spec.mirror.on) {
       // A glossy floor: everything flipped about the floor, strongest where it touches and fading out further down.
       const flip = new THREE.Matrix4().makeTranslation(0, FLOOR, 0).multiply(new THREE.Matrix4().makeScale(1, -1, 1)).multiply(new THREE.Matrix4().makeTranslation(0, -FLOOR, 0));
@@ -755,7 +771,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     return faces.length > 0 ? { group, faces } : null;
   };
 
-  const panelInfo = (id: string): { visible: boolean; x: number; y: number; w: number; h: number; front: boolean } | null => {
+  const panelInfo = (id: string, from?: THREE.Vector3): { visible: boolean; x: number; y: number; w: number; h: number; front: boolean } | null => {
     const t = three.current;
     const found = panelFaces(id);
     if (!t || !found) return null;
@@ -770,7 +786,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const board = thickness > 0 ? thickness : 0;
     const at = (ox: number, oy: number) => group.localToWorld(new THREE.Vector3((bb.min.x + bb.max.x) / 2 + ox * bw, (bb.min.y + bb.max.y) / 2 + oy * bh, -board / 2));
     const centre = at(0, 0);
-    const cam = t.camera.position;
+    const cam = from ?? t.camera.position;
     // Seen = the camera looks at a big face (not just the edge) and a ray to the panel reaches one of its faces first.
     const normal = new THREE.Vector3(0, 0, 1).transformDirection(group.matrixWorld).normalize();
     const toCam = cam.clone().sub(centre).normalize();
@@ -1010,12 +1026,20 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       if (getComputedStyle(el).position === "static") el.style.position = "relative";
       const box = document.createElement("div");
       box.setAttribute("aria-hidden", "true");
-      box.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:15";
+      box.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:5"; // under the buttons of the tools
       el.appendChild(box);
       dimBox.current = box;
     }
     return dimBox.current;
   };
+  /** Note how big the numbers are (read once, all together), to keep them off each other. */
+  const measureTags = (tags: { el: HTMLDivElement; w: number; h: number }[]) => {
+    for (const tag of tags) tag.el.style.display = "block";
+    for (const tag of tags) [tag.w, tag.h] = [tag.el.offsetWidth, tag.el.offsetHeight];
+    for (const tag of tags) tag.el.style.display = "none"; // shown when they are put in place, in the next frame
+  };
+  /** A small picture (a phone): the numbers are written smaller, or they would hide the box. */
+  const smallView = () => (host.current?.clientWidth ?? 0) < 480;
   /**
    * The size of every panel: two arrows on it (its width and its height, at a little distance in from the edges) with the value
    * in the middle of each, in a violet that tells them from the box sizes. Hidden for a panel the camera cannot see.
@@ -1029,6 +1053,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const board = thickness > 0 ? thickness : 0;
     const group = new THREE.Group();
     group.name = "panel-dimensions";
+    const small = smallView();
     for (const p of geo.foldTree.panels) {
       const o = t.model.object.getObjectByName(p.id);
       if (!o || p.polygon.length < 3) continue;
@@ -1038,7 +1063,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       const w = x1 - x0;
       const h = y1 - y0;
       if (w < 0.5 || h < 0.5) continue;
-      const P = (x: number, y: number) => o.localToWorld(new THREE.Vector3(x, y, -board / 2));
+      const P = (x: number, y: number) => o.localToWorld(new THREE.Vector3(x, y, -board / 2)).applyMatrix4(dimPose.current.copy);
       const head = Math.min(w, h) * 0.07;
       const pts: THREE.Vector3[] = [];
       const arrow = (a: THREE.Vector3, b: THREE.Vector3, across: THREE.Vector3, value: number) => {
@@ -1046,10 +1071,10 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         const dir = b.clone().sub(a).normalize();
         for (const [tip, sign] of [[a, 1], [b, -1]] as const) for (const k of [1, -1]) pts.push(tip, tip.clone().addScaledVector(dir, sign * head).addScaledVector(across, k * head * 0.35));
         const tag = document.createElement("div");
-        tag.style.cssText = "position:absolute;left:0;top:0;display:none;white-space:nowrap;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.95);color:#6d28d9;border:1px solid rgba(109,40,217,.35);font:600 10px/14px system-ui,sans-serif;box-shadow:0 1px 2px rgba(0,0,0,.18)";
+        tag.style.cssText = `position:absolute;left:0;top:0;display:none;white-space:nowrap;padding:0 ${small ? 3 : 6}px;border-radius:5px;background:rgba(255,255,255,.95);color:#6d28d9;border:1px solid rgba(109,40,217,.35);font:600 ${small ? "8px/11px" : "10px/14px"} system-ui,sans-serif;box-shadow:0 1px 2px rgba(0,0,0,.18)`;
         tag.textContent = fmtDim(value, cfg.unit);
         layer.appendChild(tag);
-        dimPanelTags.current.push({ id: p.id, el: tag, at: a.clone().add(b).multiplyScalar(0.5) });
+        dimPanelTags.current.push({ id: p.id, el: tag, at: a.clone().add(b).multiplyScalar(0.5), w: 0, h: 0 });
       };
       const yw = y0 + h * 0.2; // the width arrow runs along x, near the bottom edge
       const xh = x0 + w * 0.2; // the height arrow runs along y, near the left edge
@@ -1064,6 +1089,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       group.add(lines);
       dimPanelLines.current.set(p.id, lines);
     }
+    measureTags(dimPanelTags.current);
+    dimFrame.current = 1; // the next frame works out which panels are seen
     dimPanelGroup.current = group;
     t.scene.add(group);
   };
@@ -1091,6 +1118,18 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
    * across (along the floor), Width the shorter. Returns the names of the x, y and z sides. A tie goes to x being the Length.
    */
   const sideNames = (size: THREE.Vector3): [string, string, string] => (size.x >= size.z ? ["Length", "Height", "Width"] : ["Width", "Height", "Length"]);
+  /**
+   * Which way is up for the box as it lies in the picture (0, 1, 2 = its own x, y, z), and on which side of a piece the arrows
+   * go: at the bottom of the way up, and towards the camera on the two others. A box on its back keeps its own Height.
+   */
+  const dimSides = (box: THREE.Box3, cam: THREE.Vector3): { up: number; side: [number, number, number] } => {
+    const e = dimPose.current.space.elements;
+    const rise = [0, 1, 2].map((i) => e[i * 4 + 1]! / Math.hypot(e[i * 4]!, e[i * 4 + 1]!, e[i * 4 + 2]!)); // how much each side of the box goes up
+    const up = rise.reduce((best, v, i) => (Math.abs(v) > Math.abs(rise[best]!) + 1e-6 ? i : best), 1);
+    const c = box.getCenter(new THREE.Vector3());
+    const side = [0, 1, 2].map((i) => (i === up ? (rise[i]! >= 0 ? -1 : 1) : cam.getComponent(i) >= c.getComponent(i) ? 1 : -1)) as [number, number, number];
+    return { up, side };
+  };
   /** Draw the arrows for the camera's side of every piece (the lines are made again when the camera crosses to another side). */
   const drawDims = () => {
     const t = three.current;
@@ -1127,24 +1166,29 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const group = new THREE.Group();
     group.name = "dimensions";
     dimLayer();
-    const cam = t.camera.position;
+    // Everything is worked out on the box as it stands on its own; the group then puts it where the box is in the picture.
+    const { space, back } = dimPose.current;
+    group.matrixAutoUpdate = false;
+    group.matrix.copy(space);
+    const cam = t.camera.position.clone().applyMatrix4(back);
     const board = thickness > 0 ? thickness : 0;
+    const small = smallView();
     let sig = "";
     for (const { box, main } of dimPieces.current) {
-      const c = box.getCenter(new THREE.Vector3());
       const size = box.getSize(new THREE.Vector3());
       const names = main ? sideNames(size) : null; // only the main body is named: [x, y, z]
-      const sx = cam.x >= c.x ? 1 : -1;
-      const sz = cam.z >= c.z ? 1 : -1;
-      sig += `${sx}${sz}`;
+      const { up, side } = dimSides(box, cam);
+      const [p, q] = [0, 1, 2].filter((i) => i !== up) as [number, number]; // the two sides along the floor
+      sig += `${up}${side.join("")}`;
       const big = Math.max(size.x, size.y, size.z, 1);
       const off = big * 0.1;
       const head = big * 0.035;
-      const ex = sx > 0 ? box.max.x : box.min.x;
-      const ez = sz > 0 ? box.max.z : box.min.z;
-      const ox = ex + sx * off;
-      const oz = ez + sz * off;
-      const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+      const min = box.min.toArray();
+      const max = box.max.toArray();
+      const edge = side.map((d, i) => (d > 0 ? max[i]! : min[i]!)); // the edges the arrows belong to
+      const out = side.map((d, i) => edge[i]! + d * off); // and a little further out
+      /** The point with these values along `p`, `q` and up. */
+      const V = (vp: number, vq: number, vu: number) => new THREE.Vector3().setComponent(p, vp).setComponent(q, vq).setComponent(up, vu);
       const pts: THREE.Vector3[] = [];
       const seg = (a: THREE.Vector3, b: THREE.Vector3) => pts.push(a, b);
       // An arrow from a to b with a head at each end; `across` is the direction the heads open in.
@@ -1155,28 +1199,27 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
           for (const k of [1, -1]) seg(tip, tip.clone().addScaledVector(dir, sign * head).addScaledVector(across, k * head * 0.35));
         }
       };
-      const items: { a: THREE.Vector3; b: THREE.Vector3; value: number; across: THREE.Vector3; feet: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] }[] = [
-        // width: along x, in front of the box's bottom edge
-        { a: V(box.min.x, box.min.y, oz), b: V(box.max.x, box.min.y, oz), value: size.x, across: V(0, 1, 0), feet: [V(box.min.x, box.min.y, ez), V(box.min.x, box.min.y, oz), V(box.max.x, box.min.y, ez), V(box.max.x, box.min.y, oz)] },
-        // depth: along z, beside the bottom edge
-        { a: V(ox, box.min.y, box.min.z), b: V(ox, box.min.y, box.max.z), value: size.z, across: V(0, 1, 0), feet: [V(ex, box.min.y, box.min.z), V(ox, box.min.y, box.min.z), V(ex, box.min.y, box.max.z), V(ox, box.min.y, box.max.z)] },
-        // height: up the corner nearest the camera
-        { a: V(ox, box.min.y, oz), b: V(ox, box.max.y, oz), value: size.y, across: V(-sx, 0, 0), feet: [V(ex, box.min.y, ez), V(ox, box.min.y, oz), V(ex, box.max.y, ez), V(ox, box.max.y, oz)] },
+      const items: { a: THREE.Vector3; b: THREE.Vector3; axis: number; across: THREE.Vector3; feet: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] }[] = [
+        // along the floor, in front of the box's bottom edge
+        { a: V(min[p]!, out[q]!, edge[up]!), b: V(max[p]!, out[q]!, edge[up]!), axis: p, across: V(0, 0, 1), feet: [V(min[p]!, edge[q]!, edge[up]!), V(min[p]!, out[q]!, edge[up]!), V(max[p]!, edge[q]!, edge[up]!), V(max[p]!, out[q]!, edge[up]!)] },
+        // the other way along the floor, beside the bottom edge
+        { a: V(out[p]!, min[q]!, edge[up]!), b: V(out[p]!, max[q]!, edge[up]!), axis: q, across: V(0, 0, 1), feet: [V(edge[p]!, min[q]!, edge[up]!), V(out[p]!, min[q]!, edge[up]!), V(edge[p]!, max[q]!, edge[up]!), V(out[p]!, max[q]!, edge[up]!)] },
+        // up the corner nearest the camera
+        { a: V(out[p]!, out[q]!, min[up]!), b: V(out[p]!, out[q]!, max[up]!), axis: up, across: V(-side[p]!, 0, 0), feet: [V(edge[p]!, edge[q]!, min[up]!), V(out[p]!, out[q]!, min[up]!), V(edge[p]!, edge[q]!, max[up]!), V(out[p]!, out[q]!, max[up]!)] },
       ];
       const tagAt = (text: string, at: THREE.Vector3, tone: "out" | "in", name: string | null) => {
         const tag = document.createElement("div");
         const color = tone === "out" ? "#1d4ed8" : "#0f766e";
-        tag.style.cssText = `position:absolute;left:0;top:0;display:none;white-space:nowrap;padding:1px 7px;border-radius:6px;background:rgba(255,255,255,.95);color:${color};border:1px solid ${tone === "out" ? "rgba(29,78,216,.35)" : "rgba(15,118,110,.4)"};font:600 11px/15px system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.18);text-align:center`;
+        tag.style.cssText = `position:absolute;left:0;top:0;display:none;white-space:nowrap;padding:${small ? "0 4px" : "1px 7px"};border-radius:${small ? 4 : 6}px;background:rgba(255,255,255,.95);color:${color};border:1px solid ${tone === "out" ? "rgba(29,78,216,.35)" : "rgba(15,118,110,.4)"};font:600 ${small ? "9px/12px" : "11px/15px"} system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.18);text-align:center`;
         tag.textContent = tone === "out" ? (name ? `${name} ${text}` : text) : name ? `Inside ${name.toLowerCase()} ${text}` : `inside ${text}`;
         dimBox.current!.appendChild(tag);
-        dimTags.current.push({ el: tag, at });
+        dimTags.current.push({ el: tag, at: at.applyMatrix4(space), w: 0, h: 0 });
       };
-      const axisOf = [0, 2, 1]; // the arrows are in the order x, z, y; the names are in the order x, y, z
-      items.forEach((it, i) => {
+      items.forEach((it) => {
         arrow(it.a, it.b, it.across);
         seg(it.feet[0], it.feet[1]); // the thin lines that reach from the box out to the arrow
         seg(it.feet[2], it.feet[3]);
-        tagAt(fmtDim(it.value, cfg.unit), it.a.clone().add(it.b).multiplyScalar(0.5), "out", names ? names[axisOf[i]!]! : null);
+        tagAt(fmtDim(size.getComponent(it.axis), cfg.unit), it.a.clone().add(it.b).multiplyScalar(0.5), "out", names ? names[it.axis]! : null);
       });
       const geom = new THREE.BufferGeometry().setFromPoints(pts);
       const lines = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false, transparent: true }));
@@ -1185,12 +1228,12 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
 
       // The inside sizes (the board takes its thickness off every side) are drawn INSIDE the box, along the three inner edges
       // that meet at the corner farthest from the camera, so they never sit on top of the outside arrows.
-      const inner = { x: size.x - 2 * board, y: size.y - 2 * board, z: size.z - 2 * board };
-      if (board > 0 && inner.x > 0.001 && inner.y > 0.001 && inner.z > 0.001) {
-        const iMin = V(box.min.x + board, box.min.y + board, box.min.z + board);
-        const iMax = V(box.max.x - board, box.max.y - board, box.max.z - board);
-        const fx = sx > 0 ? iMin.x : iMax.x; // the inner wall on the far side
-        const fz = sz > 0 ? iMin.z : iMax.z;
+      const inner = size.clone().subScalar(2 * board);
+      if (board > 0 && Math.min(inner.x, inner.y, inner.z) > 0.001) {
+        const iMin = min.map((v) => v + board);
+        const iMax = max.map((v) => v - board);
+        const far = side.map((d, i) => (d > 0 ? iMin[i]! : iMax[i]!)); // the inner walls on the far side
+        const low = side[up]! > 0 ? iMax[up]! : iMin[up]!; // the inner floor
         const inPts: THREE.Vector3[] = [];
         const inSeg = (a: THREE.Vector3, b: THREE.Vector3) => inPts.push(a, b);
         const inArrow = (a: THREE.Vector3, b: THREE.Vector3, across: THREE.Vector3, value: number, axis: number) => {
@@ -1200,14 +1243,15 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
           for (const [tip, sign] of [[a, 1], [b, -1]] as const) for (const k of [1, -1]) inSeg(tip, tip.clone().addScaledVector(dir, sign * h).addScaledVector(across, k * h * 0.35));
           tagAt(fmtDim(value, cfg.unit), a.clone().add(b).multiplyScalar(0.5), "in", names ? names[axis]! : null);
         };
-        inArrow(V(iMin.x, iMin.y, fz), V(iMax.x, iMin.y, fz), V(0, 1, 0), inner.x, 0);
-        inArrow(V(fx, iMin.y, iMin.z), V(fx, iMin.y, iMax.z), V(0, 1, 0), inner.z, 2);
-        inArrow(V(fx, iMin.y, fz), V(fx, iMax.y, fz), V(-sx, 0, 0), inner.y, 1);
+        inArrow(V(iMin[p]!, far[q]!, low), V(iMax[p]!, far[q]!, low), V(0, 0, 1), inner.getComponent(p), p);
+        inArrow(V(far[p]!, iMin[q]!, low), V(far[p]!, iMax[q]!, low), V(0, 0, 1), inner.getComponent(q), q);
+        inArrow(V(far[p]!, far[q]!, iMin[up]!), V(far[p]!, far[q]!, iMax[up]!), V(-side[p]!, 0, 0), inner.getComponent(up), up);
         const inLines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(inPts), new THREE.LineBasicMaterial({ color: 0x0f766e, depthTest: false, transparent: true }));
         inLines.renderOrder = 999;
         group.add(inLines);
       }
     }
+    measureTags(dimTags.current);
     dimSide.current = sig;
     dimGroup.current = group;
     t.scene.add(group);
@@ -1220,7 +1264,14 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       return;
     }
     if (!t?.model) return;
-    t.model.object.updateMatrixWorld(true);
+    const obj = t.model.object;
+    // Measured as the box stands on its own: a layout turns, leans and resizes its boxes, which must not change the sizes.
+    const stand = (obj.userData.stand as THREE.Quaternion | undefined) ?? new THREE.Quaternion();
+    const own = { position: obj.position.clone(), quaternion: obj.quaternion.clone(), scale: obj.scale.clone() };
+    obj.position.set(0, 0, 0);
+    obj.quaternion.copy(stand);
+    obj.scale.setScalar(1);
+    obj.updateMatrixWorld(true);
     dimPieces.current = piecesOfGeo()
       .map((ids) => {
         const box = new THREE.Box3();
@@ -1231,6 +1282,17 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         return { box, main: ids.includes(geo.foldTree.rootId) };
       })
       .filter((p) => !p.box.isEmpty());
+    obj.position.copy(own.position);
+    obj.quaternion.copy(own.quaternion);
+    obj.scale.copy(own.scale);
+    obj.updateMatrixWorld(true);
+    const shown = dimObject.current ?? obj;
+    shown.updateMatrixWorld(true);
+    const pose = dimPose.current;
+    pose.space.copy(shown.matrixWorld).multiply(new THREE.Matrix4().makeRotationFromQuaternion(stand.clone().invert()));
+    pose.back.copy(pose.space).invert();
+    pose.copy.copy(shown.matrixWorld).multiply(obj.matrixWorld.clone().invert());
+    pose.copyBack.copy(pose.copy).invert();
     drawDims();
     drawPanelDims();
   };
@@ -1239,43 +1301,63 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     if (!dimCfg.current || !t) return;
     const w = t.renderer.domElement.clientWidth;
     const h = t.renderer.domElement.clientHeight;
-    const place = (el: HTMLDivElement, at: THREE.Vector3) => {
+    // Where a number cannot go: on the tools in the bottom corners (the sizes tool at the right, light and camera at the left).
+    const taken = [
+      { x: w - 110, y: h - 22, w: 220, h: 40 },
+      { x: 22, y: h - 42, w: 40, h: 80 },
+    ];
+    /**
+     * Put a number on its arrow, or up to `reach` pixels above or below it to stay clear of the tools and of the numbers placed before
+     * it. Without such a place it is left out with `drop` (zooming in makes room), else it goes on its arrow all the same.
+     */
+    const place = ({ el, at, ...size }: { el: HTMLDivElement; at: THREE.Vector3; w: number; h: number }, reach: number, drop: boolean) => {
       const p = at.clone().project(t.camera);
-      if (p.z > 1) {
+      const x = Math.round((p.x * 0.5 + 0.5) * w);
+      const y = Math.round((-p.y * 0.5 + 0.5) * h);
+      const onPicture = y > 0 && y < h;
+      const free = (v: number) =>
+        (!onPicture || (v > 0 && v < h)) && taken.every((o) => Math.abs(o.x - x) >= (o.w + size.w) / 2 + 2 || Math.abs(o.y - v) >= (o.h + size.h) / 2 + 2);
+      let spot: number | null = null;
+      for (let d = 0; d <= reach && spot === null; d += 2) spot = free(y + d) ? y + d : free(y - d) ? y - d : null;
+      if (p.z > 1 || (spot === null && drop)) {
         el.style.display = "none";
         return;
       }
+      spot ??= y;
+      taken.push({ x, y: spot, w: size.w, h: size.h });
       el.style.display = "block";
-      el.style.transform = `translate(${Math.round((p.x * 0.5 + 0.5) * w)}px, ${Math.round((-p.y * 0.5 + 0.5) * h)}px) translate(-50%, -50%)`;
+      el.style.transform = `translate(${x}px, ${spot}px) translate(-50%, -50%)`;
     };
     if (dimGroup.current) {
       // The arrows sit on the side of the box facing the camera: made again when the camera moves to another side.
       let sig = "";
+      const cam = t.camera.position.clone().applyMatrix4(dimPose.current.back);
       for (const { box } of dimPieces.current) {
-        const c = box.getCenter(new THREE.Vector3());
-        sig += `${t.camera.position.x >= c.x ? 1 : -1}${t.camera.position.z >= c.z ? 1 : -1}`;
+        const { up, side } = dimSides(box, cam);
+        sig += `${up}${side.join("")}`;
       }
       if (sig !== dimSide.current) drawDims();
-      for (const tag of dimTags.current) place(tag.el, tag.at);
+      for (const tag of dimTags.current) place(tag, 120, false);
     }
     if (dimPanelTags.current.length > 0) {
       // Which panels the camera sees takes ray casts, so it is worked out on every other frame.
       dimFrame.current = (dimFrame.current + 1) % 2;
       if (dimFrame.current === 0) {
         const seen = new Map<string, boolean>();
+        const cam = t.camera.position.clone().applyMatrix4(dimPose.current.copyBack); // the camera as the main box would see it from the measured one's place
         for (const tag of dimPanelTags.current) {
           if (!seen.has(tag.id)) {
-            const info = panelInfo(tag.id);
+            const info = panelInfo(tag.id, cam);
             seen.set(tag.id, Boolean(info && info.visible && info.front));
           }
         }
         for (const [id, line] of dimPanelLines.current) line.visible = seen.get(id) === true;
         for (const tag of dimPanelTags.current) {
-          if (seen.get(tag.id) === true) place(tag.el, tag.at);
+          if (seen.get(tag.id) === true) place(tag, 40, true);
           else tag.el.style.display = "none";
         }
       } else {
-        for (const tag of dimPanelTags.current) if (tag.el.style.display !== "none") place(tag.el, tag.at);
+        for (const tag of dimPanelTags.current) if (tag.el.style.display !== "none") place(tag, 40, true);
       }
     }
   };

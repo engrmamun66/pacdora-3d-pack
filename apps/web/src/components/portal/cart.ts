@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { createContext, createElement, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
 /** What a customer put in the cart on one Client's portal. Kept in this browser (per Client) until the order is placed. */
 export interface CartLine {
@@ -11,20 +11,24 @@ export interface CartLine {
   details: string;
 }
 
-const key = (userHash: string) => `portal-cart:${userHash}`;
+const CartId = createContext("");
+/** Around the pages of a Client's portal. `id` never changes, so the cart stays when the Client changes the name in their address. */
+export const CartProvider = ({ id, children }: { id: string; children: ReactNode }) => createElement(CartId.Provider, { value: id }, children);
+
+const key = (cartId: string) => `portal-cart:${cartId}`;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-const read = (userHash: string): string => {
+const read = (cartId: string): string => {
   try {
-    return localStorage.getItem(key(userHash)) ?? "[]";
+    return localStorage.getItem(key(cartId)) ?? "[]";
   } catch {
     return "[]";
   }
 };
-const write = (userHash: string, lines: CartLine[]) => {
+const write = (cartId: string, lines: CartLine[]) => {
   try {
-    localStorage.setItem(key(userHash), JSON.stringify(lines));
+    localStorage.setItem(key(cartId), JSON.stringify(lines));
   } catch {
     // storage full or blocked: the cart then lasts only until the page is closed
   }
@@ -40,7 +44,8 @@ const parse = (raw: string): CartLine[] => {
   }
 };
 
-export function useCart(userHash: string) {
+export function useCart() {
+  const cartId = useContext(CartId);
   const raw = useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
@@ -50,28 +55,28 @@ export function useCart(userHash: string) {
         window.removeEventListener("storage", cb);
       };
     },
-    () => read(userHash),
+    () => read(cartId),
     () => "[]",
   );
   const lines = useMemo(() => parse(raw), [raw]);
   const add = useCallback(
     (line: Omit<CartLine, "quantity" | "details"> & { quantity?: number; details?: string }) => {
-      const now = parse(read(userHash));
+      const now = parse(read(cartId));
       const at = now.findIndex((l) => l.hash === line.hash);
       const q = Math.max(1, Math.floor(line.quantity ?? 1));
       if (at >= 0) now[at] = { ...now[at]!, quantity: Math.min(1_000_000, now[at]!.quantity + q), details: line.details ?? now[at]!.details };
       else now.push({ hash: line.hash, name: line.name, thumbnail: line.thumbnail, quantity: q, details: line.details ?? "" });
-      write(userHash, now);
+      write(cartId, now);
     },
-    [userHash],
+    [cartId],
   );
   const patch = useCallback(
     (hash: string, p: Partial<Pick<CartLine, "quantity" | "details">>) => {
-      write(userHash, parse(read(userHash)).map((l) => (l.hash === hash ? { ...l, ...p, quantity: Math.max(1, Math.min(1_000_000, Math.floor(p.quantity ?? l.quantity))) } : l)));
+      write(cartId, parse(read(cartId)).map((l) => (l.hash === hash ? { ...l, ...p, quantity: Math.max(1, Math.min(1_000_000, Math.floor(p.quantity ?? l.quantity))) } : l)));
     },
-    [userHash],
+    [cartId],
   );
-  const remove = useCallback((hash: string) => write(userHash, parse(read(userHash)).filter((l) => l.hash !== hash)), [userHash]);
-  const clear = useCallback(() => write(userHash, []), [userHash]);
+  const remove = useCallback((hash: string) => write(cartId, parse(read(cartId)).filter((l) => l.hash !== hash)), [cartId]);
+  const clear = useCallback(() => write(cartId, []), [cartId]);
   return { lines, count: lines.reduce((a, l) => a + l.quantity, 0), add, patch, remove, clear };
 }

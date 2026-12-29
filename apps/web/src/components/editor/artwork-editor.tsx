@@ -37,7 +37,7 @@ import { applyWindows, createImportedGenerator, generateDieline, type FlatDielin
 import type { FlatDielineData } from "@packaging/svg-import";
 import type { ViewSettings } from "@/lib/view-settings";
 import { type Artwork, type ArtworkObject, type BoxBackground, MAX_BACKGROUNDS, backgroundsOf, facesOf } from "@packaging/schema";
-import { saveArtwork, saveThreeD, setLayoutsShown } from "@/app/editor/[id]/actions";
+import { saveArtwork, saveThreeD, setFirstLayout, setLayoutsShown } from "@/app/editor/[id]/actions";
 import type { LayoutItem } from "@/lib/scene-layout";
 import { PreviewLinkButton, PreviewModalButton, PreviewOpenButton } from "./preview-link-button";
 import { confirmAction } from "@/lib/confirm";
@@ -275,6 +275,7 @@ export function ArtworkEditor({
   watermark = null,
   layouts = [],
   hiddenLayouts: initialHiddenLayouts = [],
+  firstLayout: initialFirstLayout = null,
   previewLink = null,
   viewer = null,
   embedded = false,
@@ -308,6 +309,8 @@ export function ArtworkEditor({
   layouts?: LayoutItem[];
   /** Ids of the layouts customers do not see on the shared page of this template. */
   hiddenLayouts?: string[];
+  /** The layout that is selected first on that page, as saved; null = no choice yet (the first one shown). */
+  firstLayout?: string | null;
   /** This template on the Client's shared pages (path, and whether the link is on), for the Link button; null = no button. */
   previewLink?: { path: string; active: boolean } | null;
 }) {
@@ -428,24 +431,40 @@ export function ArtworkEditor({
   const [layoutId, setLayoutId] = useState<string | null>(null);
   /** Layouts taken off the shared page (the checkboxes on the layout cards). Saved at once; `layoutSave` is the save on its way. */
   const [hiddenLayouts, setHiddenLayouts] = useState<readonly string[]>(initialHiddenLayouts);
+  const [firstLayout, setFirst] = useState(initialFirstLayout); // the star on the cards: selected first on the shared page
   const layoutSave = useRef<Promise<void>>(Promise.resolve());
+  /** One after the other: each save reads the project and writes it back. `undo` when it could not be saved. */
+  const saveLayouts = (save: () => Promise<{ ok: true } | { ok: false; message: string }>, undo: () => void) => {
+    const failed = (message: string) => {
+      undo();
+      notify.error(message, { id: "editor-layouts" });
+    };
+    layoutSave.current = layoutSave.current.then(async () => {
+      try {
+        const r = await save();
+        if (!r.ok) failed(r.message);
+      } catch {
+        failed("Could not save. Check your connection and try again.");
+      }
+    });
+  };
   const showLayouts = (all: string[], shown: boolean) => {
     const ids = all.filter((id) => hiddenLayouts.includes(id) === shown); // only the ones that change, so a failed save puts back just those
     if (ids.length === 0) return;
     const put = (on: boolean) => setHiddenLayouts((h) => [...h.filter((x) => !ids.includes(x)), ...(on ? [] : ids)]);
     put(shown);
-    const failed = (message: string) => {
-      put(!shown);
-      notify.error(message, { id: "editor-layouts" });
-    };
-    // One after the other: each save reads the project and writes it back.
-    layoutSave.current = layoutSave.current.then(async () => {
-      try {
-        const r = await setLayoutsShown(projectId, ids, shown);
-        if (!r.ok) failed(r.message);
-      } catch {
-        failed("Could not save. Check your connection and try again.");
-      }
+    saveLayouts(() => setLayoutsShown(projectId, ids, shown), () => put(!shown));
+  };
+  /** A hidden layout is shown again when it becomes the first one. */
+  const makeFirst = (id: string) => {
+    const before = firstLayout;
+    const wasHidden = hiddenLayouts.includes(id);
+    if (before === id && !wasHidden) return;
+    setFirst(id);
+    if (wasHidden) setHiddenLayouts((h) => h.filter((x) => x !== id));
+    saveLayouts(() => setFirstLayout(projectId, id), () => {
+      setFirst((now) => (now === id ? before : now));
+      if (wasHidden) setHiddenLayouts((h) => [...h.filter((x) => x !== id), id]);
     });
   };
   // 3D on/off is animated: the 3D column grows or shrinks (drawer-like), the dieline follows and is re-fitted on every frame.
@@ -1183,7 +1202,7 @@ export function ArtworkEditor({
               onDeleteAsset: (id, name) => void deleteAsset(id, name),
             }}
           />
-          {threeVisible && layouts.length > 0 ? <LayoutPicker layouts={layouts} layoutId={layoutId} onPick={setLayoutId} hidden={hiddenLayouts} onShown={embedded ? undefined : showLayouts} /> : null}
+          {threeVisible && layouts.length > 0 ? <LayoutPicker layouts={layouts} layoutId={layoutId} onPick={setLayoutId} hidden={hiddenLayouts} first={firstLayout} onShown={embedded ? undefined : showLayouts} onFirst={makeFirst} /> : null}
         </aside>
       </div>
       {showExport ? (

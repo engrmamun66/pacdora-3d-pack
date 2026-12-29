@@ -55,6 +55,8 @@ describe("ProjectDoc", () => {
     const d = make();
     expect(d.hiddenLayouts).toBeUndefined();
     expect(parseProjectDoc({ ...d, hiddenLayouts: ["a", "b"] }).hiddenLayouts).toEqual(["a", "b"]);
+    expect(d.firstLayout).toBeUndefined();
+    expect(parseProjectDoc({ ...d, firstLayout: "b" }).firstLayout).toBe("b");
   });
 
   it("keeps the board that was picked", () => {

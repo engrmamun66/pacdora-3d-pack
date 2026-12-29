@@ -26,7 +26,8 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
   const [rows, total, exportable, cats] = await Promise.all([
     db.template.findMany({
       where,
-      orderBy: [{ updatedAt: "desc" }],
+      // Newest first. The id is a slug, so sorting by it alone would be alphabetical; it only settles equal times.
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       select: {

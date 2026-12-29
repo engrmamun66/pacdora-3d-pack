@@ -7,6 +7,7 @@ import { BusinessLogoField } from "@/components/app/business-logo-field";
 import { BrandProvider } from "@/components/my-dashboard/brand-context";
 import { getBrand } from "@/server/portal";
 import { loadMyDashboard, loadMyLabels } from "@/server/my-templates";
+import { getSiteContent } from "@/server/site-content";
 import { LabelSettings } from "@/components/my-dashboard/label-settings";
 import { DisplaySettings } from "@/components/my-dashboard/display-settings";
 import { DashboardClient } from "@/components/my-dashboard/dashboard-client";
@@ -127,6 +128,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/my-dashbo
   // "projects" was the old name of the categories section (kept so old links work).
   const section: Section = str("section") === "tags" ? "tags" : str("section") === "display" ? "display" : str("section") === "categories" || str("section") === "projects" ? "categories" : "profile";
   const data = tab === "templates" ? await loadMyDashboard(user.id) : null;
+  const { cards } = (await getSiteContent()).templatesPage;
   const counts = await orderCounts(user.id);
   const brand = await getBrand(user.id);
   const sort = str("sort") === "name" || str("sort") === "oldest" ? (str("sort") as "name" | "oldest") : "updated";
@@ -165,6 +167,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/my-dashbo
           tags={data.tags}
           total={data.total}
           share={data.share}
+          imageBackground={cards.imageBackground}
           initial={{ q: str("q").trim().slice(0, 100), cat: str("cat").slice(0, 60), tag: str("tag").slice(0, 60), sort, view: str("view") === "list" ? "list" : "grid" }}
         />
       ) : null}

@@ -8,6 +8,7 @@ import { ClientProjectActions, type ProjectLink } from "@/components/admin/clien
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
 import { isHash, templateHash } from "@/server/share-hash";
+import { storeSlugs } from "@/server/store-address";
 import { parseDay } from "@/lib/day";
 import { portalTemplate } from "@/lib/portal-paths";
 
@@ -102,9 +103,10 @@ export default async function AdminCustomerTemplates({ searchParams }: PageProps
   // The address of each project on its client's shared pages (when the client has the "all" link).
   const ids = rows.map((r) => r.id);
   const owners = [...new Set(rows.map((r) => r.userId))];
-  const [allLinks, offLinks] = await Promise.all([
+  const [allLinks, offLinks, names] = await Promise.all([
     db.shareLink.findMany({ where: { userId: { in: owners }, scope: "all" }, select: { userId: true, hash: true, active: true } }),
     db.shareLink.findMany({ where: { scope: "template", projectId: { in: ids }, active: false }, select: { projectId: true } }),
+    storeSlugs(owners),
   ]);
   const allOf = new Map(allLinks.map((l) => [l.userId, l]));
   const off = new Set(offLinks.map((l) => l.projectId));
@@ -114,7 +116,7 @@ export default async function AdminCustomerTemplates({ searchParams }: PageProps
       { label: "Dieline", path: `/projects/${p.id}`, note: "The client's dieline page. Opens for the client only." },
     ];
     const shared = allOf.get(p.userId);
-    if (shared) list.push({ label: "Preview", path: portalTemplate(shared.hash, null, templateHash(p.id)), note: shared.active && !off.has(p.id) ? "The 3D preview customers see. Opens for anyone." : "The 3D preview customers see (switched off by the client now)." });
+    if (shared) list.push({ label: "Preview", path: portalTemplate(names.get(p.userId) ?? shared.hash, null, templateHash(p.id)), note: shared.active && !off.has(p.id) ? "The 3D preview customers see. Opens for anyone." : "The 3D preview customers see (switched off by the client now)." });
     return list;
   };
 

@@ -28,6 +28,9 @@ export const LIMITS = {
   favorite: { max: 120, windowSec: 60 },
   saveThreeD: { max: 60, windowSec: 60 },
   saveLayouts: { max: 120, windowSec: 60 },
+  checkStoreSlug: { max: 60, windowSec: 60 },
+  // Every name stays with the Client who had it, so one Client cannot collect many.
+  saveStoreSlug: { max: 10, windowSec: 24 * 3600 },
 } as const;
 
 /** Exports run CPU-heavy work (glyph outlines, image embedding): cap concurrency per server process. */

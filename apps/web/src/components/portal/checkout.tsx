@@ -24,7 +24,7 @@ const field = "h-10 rounded-lg border bg-background px-3 text-sm outline-none fo
 /** The cart and the order form: templates with quantity and details, then the customer's contact details and notes. No prices anywhere. */
 export function Checkout({ userHash, homeScope, customer }: { userHash: string; homeScope: string | null; customer: CheckoutCustomer | null }) {
   const router = useRouter();
-  const { lines, patch, remove, clear } = useCart(userHash);
+  const { lines, patch, remove, clear } = useCart();
   const [fullName, setFullName] = useState(customer?.fullName ?? "");
   const [country, setCountry] = useState((COUNTRIES as readonly string[]).includes(customer?.country ?? "") ? customer!.country : DEFAULT_COUNTRY);
   const [district, setDistrict] = useState(customer?.district ?? "");

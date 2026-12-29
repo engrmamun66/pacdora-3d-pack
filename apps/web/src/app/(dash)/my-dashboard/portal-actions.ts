@@ -7,6 +7,8 @@ import { ensureLinks } from "@/server/portal";
 import { setOrderStatus } from "@/server/orders";
 import { templateHash } from "@/server/share-hash";
 import { isOrderStatus } from "@/lib/order-status";
+import { LIMITS, takeToken } from "@/server/limits";
+import { checkStoreSlug, saveStoreSlug, type StoreSlugCheck } from "@/server/store-address";
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
@@ -48,4 +50,26 @@ export async function setTemplateShared(projectId: string, shared: boolean): Pro
 export async function ensureMyLinks(): Promise<void> {
   const user = await requireUser();
   await ensureLinks(user.id);
+}
+
+const BAD_NAME: StoreSlugCheck = { state: "invalid", message: "Invalid name." };
+
+/** Is this name free for the signed-in Client's shop address? Asked while they type. */
+export async function checkMyStoreSlug(slug: string): Promise<StoreSlugCheck> {
+  const user = await requireUser();
+  if (typeof slug !== "string" || slug.length > 100) return BAD_NAME;
+  if (!(await takeToken(user.id, "checkStoreSlug", LIMITS.checkStoreSlug.max, LIMITS.checkStoreSlug.windowSec))) return { state: "invalid", message: "Too many checks. Please wait a moment." };
+  return checkStoreSlug(user.id, slug);
+}
+
+/** Change the name in the signed-in Client's shop address. Saved only when the answer is `current`. */
+export async function saveMyStoreSlug(slug: string): Promise<StoreSlugCheck> {
+  const user = await requireUser();
+  if (typeof slug !== "string" || slug.length > 100) return BAD_NAME;
+  const check = await checkStoreSlug(user.id, slug);
+  if (check.state !== "free") return check; // only a real change counts for the limit
+  if (!(await takeToken(user.id, "saveStoreSlug", LIMITS.saveStoreSlug.max, LIMITS.saveStoreSlug.windowSec))) return { state: "invalid", message: "You changed the address many times today. Please try again tomorrow." };
+  const saved = await saveStoreSlug(user.id, slug);
+  if (saved.state === "current") revalidatePath("/my-dashboard", "layout");
+  return saved;
 }

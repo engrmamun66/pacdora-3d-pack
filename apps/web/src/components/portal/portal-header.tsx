@@ -12,7 +12,7 @@ import { useCart } from "./cart";
 export function PortalHeader({ userHash, title, logoUrl, phone, homeScope }: { userHash: string; title: string; logoUrl: string | null; phone: string | null; homeScope: string | null }) {
   const path = usePathname();
   const router = useRouter();
-  const { count } = useCart(userHash);
+  const { count } = useCart();
   const link = (href: string, label: string, on: boolean) => (
     <Link href={href} aria-current={on ? "page" : undefined} className={`relative rounded-md px-3 py-1.5 text-sm transition-colors ${on ? "font-medium text-foreground after:absolute after:inset-x-3 after:-bottom-[13px] after:h-0.5 after:rounded-full after:bg-[var(--cut)]" : "text-muted-foreground hover:text-foreground"}`}>
       {label}

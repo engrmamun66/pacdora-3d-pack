@@ -5,6 +5,7 @@ import { Play, RotateCcw } from "lucide-react";
 import { applyWindows, createImportedGenerator, generateDieline } from "@packaging/dieline-engine";
 import { ShadowTool } from "@/components/viewer3d/shadow-menu";
 import { CameraViewTool } from "@/components/viewer3d/camera-view-menu";
+import { DimensionTool } from "@/components/viewer3d/dimension-tool";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { STUDIO_BACKDROP_CSS } from "@/components/viewer3d/studio";
 import { boardColors, boardOf } from "@/lib/board-look";
@@ -98,6 +99,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
         <CartonView ref={view} className="size-full" transparent geo={geo} layout={layout} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={board.thickness} boardGrain={board.look.grain} boardEdge={{ color: board.look.edge, flute: board.look.flute }} surface={board.look.surface} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />
+        <DimensionTool viewRef={view} />
       </div>
       <div className="flex flex-wrap items-center gap-3 border-t bg-background/80 px-3 py-2 text-xs">
         {foldable ? (

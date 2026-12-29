@@ -15,7 +15,7 @@ const arrow = "absolute top-1/2 grid size-7 -translate-y-1/2 place-items-center 
  * on touch screens) arrows. A new one slides in and pushes the old one out. While `playing` they change by themselves, except with the mouse on the picture, so one can be picked in peace;
  * when it ends the main one is back. Only the main one is loaded until someone reaches for the others. Nothing at all without a picture.
  */
-export function ProductImages({ images, name, background, className = "", playing = false, href }: { images: readonly string[]; name: string; /** The colour behind the pictures, which are transparent. */ background: string; className?: string; playing?: boolean; /** Where a click on the picture leads (opens in a new tab), for a card whose own link lies under it. */ href?: string }) {
+export function ProductImages({ images, name, background, className = "", playing = false, href, sameTab = false }: { images: readonly string[]; name: string; /** The colour behind the pictures, which are transparent. */ background: string; className?: string; playing?: boolean; /** Where a click on the picture leads (opens in a new tab), for a card whose own link lies under it. */ href?: string; /** The link opens in this tab. */ sameTab?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   /** The picture shown, the one it slides away (null = nothing moved yet) and the side it comes from: 1 = the right, so all move left. */
   const [pos, setPos] = useState<{ at: number; from: number | null; dir: 1 | -1 }>({ at: 0, from: null, dir: 1 });
@@ -67,7 +67,7 @@ export function ProductImages({ images, name, background, className = "", playin
           <img key={src} src={src} alt={many ? `${name}, folded, picture ${i + 1} of ${count}` : `${name}, folded`} aria-hidden={i !== at} loading={i === 0 ? "lazy" : "eager"} className={`absolute inset-0 size-full object-contain ${i === at ? (pos.from === null ? "" : "slide-in") : i === pos.from ? "slide-out" : "invisible"}`} />
         ) : null,
       )}
-      {href ? <Link href={href} target="_blank" rel="noopener" tabIndex={-1} aria-hidden className="absolute inset-0" /> : null}
+      {href ? <Link href={href} {...(sameTab ? {} : { target: "_blank", rel: "noopener" })} tabIndex={-1} aria-hidden className="absolute inset-0" /> : null}
       {many ? (
         <>
           <button type="button" aria-label="Previous picture" onClick={() => show(at - 1, -1)} className={`${arrow} left-1.5`}><ChevronLeft className="size-4" aria-hidden /></button>

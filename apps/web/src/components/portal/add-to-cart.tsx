@@ -9,7 +9,7 @@ import { useCart } from "./cart";
 
 /** Quantity, a note, and the Add to cart button of one template's page. */
 export function AddToCart({ userHash, hash, name, thumbnail }: { userHash: string; hash: string; name: string; thumbnail: string | null }) {
-  const { add, lines } = useCart(userHash);
+  const { add, lines } = useCart();
   const [qty, setQty] = useState(1);
   const [details, setDetails] = useState("");
   const inCart = lines.find((l) => l.hash === hash);

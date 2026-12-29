@@ -96,6 +96,8 @@ export const projectDocV1 = z.object({
    * so a layout the admin adds later shows without a visit to every project. Absent = all are shown.
    */
   hiddenLayouts: z.array(z.string().min(1).max(40)).max(100).optional(),
+  /** The layout (id) that is selected when a customer opens the shared page. Absent, hidden or gone = the first one that is shown. */
+  firstLayout: z.string().min(1).max(40).optional(),
   export: z.object({
     includeBleed: z.boolean(),
     includeDimensions: z.boolean(),

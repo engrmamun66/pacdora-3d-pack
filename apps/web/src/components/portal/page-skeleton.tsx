@@ -31,7 +31,7 @@ export function DetailSkeleton() {
       <div className="grid gap-6 md:grid-cols-[1fr_24rem]">
         <div className="flex min-w-0 flex-col gap-3">
           <div className="paper-grid sheet aspect-[4/3] animate-pulse" />
-          <div className="flex items-start gap-2 px-1 pt-1 pb-1.5">
+          <div className="flex flex-wrap items-start gap-x-2 gap-y-3 px-1 pt-1 pb-1.5">
             {Array.from({ length: 7 }, (_, i) => (
               <div key={i} className="flex w-[4.5rem] shrink-0 flex-col items-center gap-1.5 p-0.5">
                 <div className="sheet aspect-square w-full animate-pulse" />

@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import { MAX_ARTWORK_JSON_BYTES, artworkSchema, backgroundsOf, parseProjectDoc, projectDocV1 } from "@packaging/schema";
+import { MAX_ARTWORK_JSON_BYTES, artworkSchema, backgroundsOf, parseProjectDoc, projectDocV1, type ProjectDoc } from "@packaging/schema";
 import { db } from "@/server/db";
 import { LIMITS, takeToken } from "@/server/limits";
 import { getActionUser } from "@/server/session";
@@ -76,24 +76,37 @@ export async function saveThreeD(projectId: string, settings: unknown): Promise<
 
 const layoutIdsSchema = z.array(z.string().min(1).max(40)).min(1).max(100);
 
-/** Show or hide template layouts (the Sample tabs) on the shared page of a project the user owns. */
-export async function setLayoutsShown(projectId: string, layoutIds: string[], shown: boolean): Promise<SaveResult> {
+/** Change the layout choices of a project the user owns. `known`: the ids of every layout there is. */
+async function changeLayouts(projectId: string, ids: string[], change: (doc: ProjectDoc, known: string[]) => Partial<ProjectDoc>): Promise<SaveResult> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: SESSION_ENDED_MESSAGE };
-  const ids = layoutIdsSchema.safeParse(layoutIds);
-  if (typeof projectId !== "string" || projectId.length > 40 || !ids.success || typeof shown !== "boolean") return { ok: false, message: "Invalid layout." };
+  if (typeof projectId !== "string" || projectId.length > 40) return { ok: false, message: "Invalid project." };
   if (!(await takeToken(user.id, "saveLayouts", LIMITS.saveLayouts.max, LIMITS.saveLayouts.windowSec))) return { ok: false, message: "Saving too fast. Please wait a moment." };
   const [row, layouts] = await Promise.all([db.project.findFirst({ where: { id: projectId, userId: user.id } }), db.templateLayout.findMany({ select: { id: true } })]);
   if (!row) return { ok: false, message: "Project not found." };
   const known = layouts.map((l) => l.id);
-  if (!ids.data.some((id) => known.includes(id))) return { ok: false, message: "This layout is no longer available." };
+  if (!ids.some((id) => known.includes(id))) return { ok: false, message: "This layout is no longer available." };
   let data;
   try {
     const doc = parseProjectDoc(row.projectData);
-    data = parseProjectDoc({ ...doc, hiddenLayouts: toggleHiddenLayouts(doc.hiddenLayouts ?? [], ids.data, shown, known) });
+    data = parseProjectDoc({ ...doc, ...change(doc, known) });
   } catch {
     return { ok: false, message: "This project file could not be read." };
   }
   const saved = await db.project.update({ where: { id: row.id }, data: { projectData: data }, select: { updatedAt: true } });
   return { ok: true, savedAt: saved.updatedAt.toISOString() };
+}
+
+/** Show or hide template layouts (the Sample tabs) on the shared page of a project the user owns. */
+export async function setLayoutsShown(projectId: string, layoutIds: string[], shown: boolean): Promise<SaveResult> {
+  const ids = layoutIdsSchema.safeParse(layoutIds);
+  if (!ids.success || typeof shown !== "boolean") return { ok: false, message: "Invalid layout." };
+  return changeLayouts(projectId, ids.data, (doc, known) => ({ hiddenLayouts: toggleHiddenLayouts(doc.hiddenLayouts ?? [], ids.data, shown, known) }));
+}
+
+/** Choose the layout that is selected when a customer opens the shared page. A hidden one is shown again with it. */
+export async function setFirstLayout(projectId: string, layoutId: string): Promise<SaveResult> {
+  const ids = layoutIdsSchema.safeParse([layoutId]);
+  if (!ids.success) return { ok: false, message: "Invalid layout." };
+  return changeLayouts(projectId, ids.data, (doc, known) => ({ firstLayout: layoutId, hiddenLayouts: toggleHiddenLayouts(doc.hiddenLayouts ?? [], ids.data, true, known) }));
 }

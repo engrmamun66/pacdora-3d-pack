@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARRANGEMENTS, DEFAULT_ZOOM, MAX_BOXES, PRESETS, presetSpec, STARTER_LAYOUTS, defaultLayoutSpec, layoutInstances, layoutSpecSchema, newBoxItem, readLayoutSpec, toggleHiddenLayouts, type LayoutSpec } from "./scene-layout";
+import { ARRANGEMENTS, DEFAULT_ZOOM, MAX_BOXES, PRESETS, presetSpec, STARTER_LAYOUTS, defaultLayoutSpec, layoutInstances, layoutSpecSchema, newBoxItem, readLayoutSpec, startLayoutId, toggleHiddenLayouts, type LayoutSpec } from "./scene-layout";
 
 const one = (over: Parameters<typeof newBoxItem>[0]): LayoutSpec => ({ ...defaultLayoutSpec("single"), items: [newBoxItem(over)] });
 
@@ -23,6 +23,15 @@ describe("layoutInstances", () => {
   it("keeps lean and size the same for every copy", () => {
     const list = layoutInstances(one({ pitchDeg: 90, rollDeg: 4, scale: 0.8, repeat: { count: 2, dy: 1 } }));
     expect(list.every((i) => i.pitchDeg === 90 && i.rollDeg === 4 && i.scale === 0.8)).toBe(true);
+  });
+});
+
+describe("startLayoutId", () => {
+  it("is the chosen layout, or the first one shown without a choice or when the chosen one is hidden or gone", () => {
+    expect(startLayoutId(["a", "b", "c"], "b")).toBe("b");
+    expect(startLayoutId(["a", "b", "c"], undefined)).toBe("a");
+    expect(startLayoutId(["b", "c"], "a")).toBe("b");
+    expect(startLayoutId([], "a")).toBeNull();
   });
 });
 

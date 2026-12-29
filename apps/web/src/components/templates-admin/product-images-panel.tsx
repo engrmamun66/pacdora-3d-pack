@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ImagePlus, Images, Palette, RefreshCw, Star, Trash2, X } from "lucide-react";
+import { ChevronDown, ImagePlus, Images, Palette, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { saveProductArtwork, type ArtworkChoice } from "@/app/doraadmin/template-view-actions";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/lib/confirm";
@@ -76,36 +76,38 @@ export function ProductImagesPanel({ slug, initial, background, artwork, artwork
 
   const tool = "grid size-6 place-items-center rounded text-white outline-none hover:bg-white/25 focus-visible:ring-2 focus-visible:ring-white disabled:opacity-50";
   return (
-    <section aria-label="Product images" className="flex flex-col gap-3 rounded-xl border p-4">
+    <section aria-label="Product images" className="flex flex-col gap-3 border-t pt-5">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         <Images className="size-4" aria-hidden /> Product images
         <InfoTip label="Product images">Pictures of the box exactly as it is on screen, shown next to the dieline in the template list. The main one comes first; the star makes another one the main one. The artwork is only for these pictures: clients still start with a plain box. The colour behind the box is set under Settings, Templates page.</InfoTip>
         <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{images.length} of {MAX_PRODUCT_IMAGES}</span>
       </h3>
 
-      <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-2.5">
-        {artwork ? (
-          // eslint-disable-next-line @next/next/no-img-element -- signed-in route, cached by address
-          <img src={`/api/artworks/${encodeURIComponent(artwork.id)}/image`} alt="" className="size-11 shrink-0 rounded-lg border bg-background object-cover" />
-        ) : (
-          <span className="grid size-11 shrink-0 place-items-center rounded-lg border border-dashed text-muted-foreground"><Palette className="size-4" aria-hidden /></span>
-        )}
-        <span className="min-w-0 flex-1 text-sm">
-          <span className="block text-xs text-muted-foreground">Artwork</span>
-          <span className="block truncate font-medium" aria-live="polite">{artwork ? (artworkState === "loading" ? "Loading…" : artwork.name) : "None"}</span>
-        </span>
-        {artwork ? <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove the artwork" title="Remove the artwork" onClick={() => void wear(null)}><X aria-hidden /></Button> : null}
-        <Button type="button" variant="outline" size="sm" onClick={() => setPicking(true)}>{artwork ? "Change" : "Choose"}</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex h-10 min-w-0 flex-1 basis-56 items-center rounded-lg border bg-background">
+          <button type="button" onClick={() => setPicking(true)} title={artwork ? "Choose another artwork" : "Choose an artwork"} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pr-2 pl-1 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
+            {artwork ? (
+              // eslint-disable-next-line @next/next/no-img-element -- signed-in route, cached by address
+              <img src={`/api/artworks/${encodeURIComponent(artwork.id)}/image`} alt="" className="size-7.5 shrink-0 rounded-md border bg-background object-cover" />
+            ) : (
+              <span className="grid size-7.5 shrink-0 place-items-center rounded-md border border-dashed text-muted-foreground"><Palette className="size-4" aria-hidden /></span>
+            )}
+            <span className="shrink-0 text-muted-foreground">Artwork</span>
+            <span className="min-w-0 flex-1 truncate font-medium" aria-live="polite">{artwork ? (artworkState === "loading" ? "Loading…" : artwork.name) : "None"}</span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+          {artwork ? <Button type="button" variant="ghost" size="icon-sm" className="mr-1" aria-label="Remove the artwork" title="Remove the artwork" onClick={() => void wear(null)}><X aria-hidden /></Button> : null}
+        </div>
+        <Button type="button" className="h-10 px-3" disabled={waiting || full} onClick={() => void take()}><ImagePlus className="size-4" aria-hidden /> Add as product image</Button>
       </div>
       {artworkState === "failed" ? <p role="alert" className="text-xs text-destructive">This artwork could not be loaded. Choose another one or remove it.</p> : null}
 
-      <Button type="button" size="lg" className="w-full" disabled={waiting || full} onClick={() => void take()}><ImagePlus className="size-4" aria-hidden /> Add as product image</Button>
       {full ? <p className="text-xs text-muted-foreground">Delete a picture to add another one.</p> : null}
 
       {images.length === 0 ? (
         <p className="text-xs text-muted-foreground">No pictures yet. The template list shows only the dieline.</p>
       ) : (
-        <ul className="grid grid-cols-3 gap-2" aria-label="Saved product images">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2 @4xl:grid-cols-[repeat(auto-fill,minmax(7rem,1fr))]" aria-label="Saved product images">
           {images.map((p, i) => (
             <li key={p.id} style={{ backgroundColor: background }} className="group/shot relative aspect-[3/4] overflow-hidden rounded-lg border">
               {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of a stored PNG */}

@@ -40,6 +40,13 @@ export function recodeEndNumber(name) {
   return m[1] + [...m[2]].map((d) => Number(d) + 2).join("");
 }
 
+/** True when title and URL both end in a number and the numbers differ: the page shows the title of another page. */
+export function isOtherPagesTitle(title, url) {
+  const end = (s) => /(?:^|\D)(\d+)$/.exec(String(s || "").trim())?.[1];
+  const [a, b] = [end(title), end(titleFromUrl(url))];
+  return !!a && !!b && a !== b;
+}
+
 /** "Gable Box | Site 12" -> "Gable Box - Site 34.svg". Falls back to the URL, then to a number. */
 export function fileNameFromTitle(title, url, index) {
   const clean = (s) =>
@@ -137,9 +144,15 @@ export function normalizeUrls(list) {
   return out;
 }
 
-/** CSV of the saved list, Sr as shown in the popup (oldest = 1): sr,url,downloaded. Quotes only where a value needs them. */
-export function urlsToCsv(list) {
+/**
+ * CSV of the saved list, Sr as shown in the popup (oldest = 1): sr,url,downloaded. Quotes only where a value needs them.
+ * With `onlyPending` just the rows that are not downloaded; they keep their Sr.
+ */
+export function urlsToCsv(list, onlyPending = false) {
   const cell = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const rows = normalizeUrls(list).map((x, i) => [String(i + 1), x.url, x.done ? "yes" : "no"].map(cell).join(","));
+  const rows = normalizeUrls(list)
+    .map((x, i) => ({ ...x, sr: i + 1 }))
+    .filter((x) => !onlyPending || !x.done)
+    .map((x) => [String(x.sr), x.url, x.done ? "yes" : "no"].map(cell).join(","));
   return ["sr,url,downloaded", ...rows].join("\r\n") + "\r\n";
 }

@@ -4,12 +4,14 @@ import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { ensureLinks } from "@/server/portal";
 import { templateHash } from "@/server/share-hash";
+import { storeSlugs } from "@/server/store-address";
 import { getClientOrder, listClientOrders, orderCounts, type OrderRow } from "@/server/orders";
 import { ORDER_STATUSES, STATUS_LABEL, STATUS_TONE, isOrderStatus, orderNumber, type OrderStatus } from "@/lib/order-status";
 import { fmtDate, fmtDateTime } from "@/lib/format-date";
 import { formatPhone } from "@/lib/phone";
 import { portalHome, portalTemplate } from "@/lib/portal-paths";
 import { QrButton } from "./qr-dialog";
+import { StoreAddress } from "./store-address";
 import { CopyButton, LinkSwitch, OpenLink, PrintButton, StatusControl, TemplateSwitch } from "./portal-controls";
 
 const origin = () => new URL(env.BETTER_AUTH_URL).origin;
@@ -63,13 +65,15 @@ function Empty({ icon: Icon, title, hint, action }: { icon: typeof Inbox; title:
 
 export async function OverviewTab({ userId }: { userId: string }) {
   await ensureLinks(userId);
-  const [counts, recent, templates, all] = await Promise.all([
+  const [counts, recent, templates, all, names] = await Promise.all([
     orderCounts(userId),
     listClientOrders(userId, { take: 5 }),
     db.project.count({ where: { userId } }),
     db.shareLink.findFirst({ where: { userId, scope: "all" }, select: { id: true, hash: true, active: true } }),
+    storeSlugs([userId]),
   ]);
-  const shop = all ? `${origin()}${portalHome(all.hash)}` : null;
+  const address = names.get(userId) ?? all?.hash ?? null;
+  const shop = address ? `${origin()}${portalHome(address)}` : null;
   const stat = (label: string, value: number, href: string, Icon: LucideIcon, color: string, hot = false) => (
     <Link href={href} className={`${card} marks-hover group relative flex flex-col gap-3 overflow-hidden p-4 transition-transform duration-200 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring`}>
       <span aria-hidden className="absolute inset-x-0 top-0 h-1" style={{ background: color }} />
@@ -93,7 +97,7 @@ export async function OverviewTab({ userId }: { userId: string }) {
         <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--ink)] text-white"><Store className="size-5" aria-hidden /></div>
         <div className="min-w-0 flex-1">
           <p className="font-display text-lg font-semibold">Your shop page</p>
-          <p className="truncate text-sm text-muted-foreground">{shop ?? "Not ready"}</p>
+          {address ? <StoreAddress origin={origin()} name={address} /> : <p className="text-sm text-muted-foreground">Not ready</p>}
         </div>
         {shop && all ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -206,15 +210,17 @@ export async function OrderDetail({ userId, id }: { userId: string; id: string }
 
 export async function ShareTab({ userId }: { userId: string }) {
   await ensureLinks(userId);
-  const [links, cats, tags, projects, hidden] = await Promise.all([
+  const [links, cats, tags, projects, hidden, names] = await Promise.all([
     db.shareLink.findMany({ where: { userId, scope: { in: ["all", "category", "tag"] } }, select: { id: true, scope: true, targetId: true, hash: true, active: true } }),
     db.userCategory.findMany({ where: { userId }, orderBy: { name: "asc" }, select: { id: true, name: true, _count: { select: { projects: true } } } }),
     db.userTag.findMany({ where: { userId }, orderBy: { name: "asc" }, select: { id: true, name: true, _count: { select: { projects: true } } } }),
     db.project.findMany({ where: { userId }, orderBy: { updatedAt: "desc" }, take: 300, select: { id: true, name: true } }),
     db.shareLink.findMany({ where: { userId, scope: "template", active: false }, select: { projectId: true } }),
+    storeSlugs([userId]),
   ]);
   const all = links.find((l) => l.scope === "all");
   if (!all) return <Empty icon={Link2} title="Links are being prepared" hint="Please reload this page." />;
+  const address = names.get(userId) ?? all.hash;
   const base = origin();
   const byTarget = (scope: string, id: string) => links.find((l) => l.scope === scope && l.targetId === id);
   const off = new Set(hidden.flatMap((h) => (h.projectId ? [h.projectId] : [])));
@@ -242,7 +248,7 @@ export async function ShareTab({ userId }: { userId: string }) {
       {count ? <ul className={card}>{children}</ul> : <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">Nothing here yet. {title === "Categories" ? "Create a category on My templates." : title === "Tags" ? "Add tags on My templates." : ""}</p>}
     </section>
   );
-  const allUrl = `${base}${portalHome(all.hash)}`;
+  const allUrl = `${base}${portalHome(address)}`;
   return (
     <div className="flex flex-col gap-8">
       <section aria-label="Shop page" className={`${card} flex flex-col gap-3 p-4`}>
@@ -254,18 +260,19 @@ export async function ShareTab({ userId }: { userId: string }) {
           </div>
           <LinkSwitch linkId={all.id} on={all.active} label="All templates link on or off" />
         </div>
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2">
-          <span className="min-w-0 flex-1 truncate text-sm">{allUrl}</span>
+        {/* While the address is being changed, its form has the row for itself. */}
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 [&:has(>form)>*:not(form)]:hidden">
+          <StoreAddress origin={base} name={address} />
           <CopyButton text={allUrl} />
-          <QrButton path={portalHome(all.hash)} label="All templates" active={all.active} withText />
+          <QrButton path={portalHome(address)} label="All templates" active={all.active} withText />
           <OpenLink href={allUrl} />
         </div>
-        <p className="text-xs text-muted-foreground">Each link is permanent. Switching a link off hides the page; switching it on again brings back the same address.</p>
+        <p className="text-xs text-muted-foreground">Each link is permanent, also when you change the name in your address. Switching a link off hides the page; switching it on again brings back the same address.</p>
       </section>
 
-      {section("Categories", "One link per category.", cats.map((c) => { const l = byTarget("category", c.id); return l ? row(c.id, c.name, `${c._count.projects} template${c._count.projects === 1 ? "" : "s"}`, `${base}${portalHome(all.hash, l.hash)}`, l.active, <LinkSwitch linkId={l.id} on={l.active} label={`${c.name} link on or off`} />) : null; }), cats.length)}
-      {section("Tags", "One link per tag.", tags.map((t) => { const l = byTarget("tag", t.id); return l ? row(t.id, t.name, `${t._count.projects} template${t._count.projects === 1 ? "" : "s"}`, `${base}${portalHome(all.hash, l.hash)}`, l.active, <LinkSwitch linkId={l.id} on={l.active} label={`${t.name} link on or off`} />) : null; }), tags.length)}
-      {section("Single templates", "A link to one template. Switching one off hides it from every page, including the lists above.", projects.map((p) => row(p.id, p.name, "template", `${base}${portalTemplate(all.hash, null, templateHash(p.id))}`, !off.has(p.id), <TemplateSwitch projectId={p.id} on={!off.has(p.id)} label={`${p.name} on or off`} />)), projects.length)}
+      {section("Categories", "One link per category.", cats.map((c) => { const l = byTarget("category", c.id); return l ? row(c.id, c.name, `${c._count.projects} template${c._count.projects === 1 ? "" : "s"}`, `${base}${portalHome(address, l.hash)}`, l.active, <LinkSwitch linkId={l.id} on={l.active} label={`${c.name} link on or off`} />) : null; }), cats.length)}
+      {section("Tags", "One link per tag.", tags.map((t) => { const l = byTarget("tag", t.id); return l ? row(t.id, t.name, `${t._count.projects} template${t._count.projects === 1 ? "" : "s"}`, `${base}${portalHome(address, l.hash)}`, l.active, <LinkSwitch linkId={l.id} on={l.active} label={`${t.name} link on or off`} />) : null; }), tags.length)}
+      {section("Single templates", "A link to one template. Switching one off hides it from every page, including the lists above.", projects.map((p) => row(p.id, p.name, "template", `${base}${portalTemplate(address, null, templateHash(p.id))}`, !off.has(p.id), <TemplateSwitch projectId={p.id} on={!off.has(p.id)} label={`${p.name} on or off`} />)), projects.length)}
     </div>
   );
 }

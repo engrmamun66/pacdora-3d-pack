@@ -2,7 +2,7 @@ import { normalizeUrls, urlsToCsv } from "./lib.js";
 import { folderState, clearFolder } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { linkSelector: "a[href].list-item", svgSelector: "#knife-traditional svg" };
+const DEFAULTS = { linkSelector: "a[href].list-item", svgSelector: "#knife-traditional svg", piecesSelector: '[id^="knife-"] > svg' };
 
 // ---------- runs inside the page being parsed ----------
 function collectLinks(selector) {
@@ -49,6 +49,7 @@ function readSettings() {
     toSr: srValue("toSr"),
     linkSelector: $("linkSelector").value.trim(),
     svgSelector: $("svgSelector").value.trim(),
+    piecesSelector: $("piecesSelector").value.trim(),
   };
 }
 
@@ -196,30 +197,83 @@ async function parse() {
   say("parseMsg", `Added ${added} new${dup ? `, ${dup} already in the list` : ""}.`, "good");
 }
 
+function exportUrls(onlyPending) {
+  if (!urlList.length) return say("parseMsg", "Nothing to export: the list is empty.", "bad");
+  const pending = urlList.filter((x) => !x.done).length;
+  if (onlyPending && !pending) return say("parseMsg", "Nothing to export: every URL is downloaded.", "good");
+  const day = new Date().toISOString().slice(0, 10);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + urlsToCsv(urlList, onlyPending)], { type: "text/csv;charset=utf-8" })); // BOM so Excel reads UTF-8
+  a.download = `svg-urls-${onlyPending ? "not-downloaded-" : ""}${day}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  say("parseMsg", onlyPending
+    ? `Exported ${pending} URL${pending === 1 ? "" : "s"} not downloaded.`
+    : `Exported ${urlList.length} URLs (${urlList.length - pending} downloaded, ${pending} not).`);
+}
+
 // ---------- step 2 ----------
+/** Why the two SVG selectors cannot be used, or "". */
+function selectorProblem(s) {
+  if (!s.svgSelector) return "Enter the SVG selector.";
+  const err = badSelector(s.svgSelector) || (s.piecesSelector && badSelector(s.piecesSelector));
+  return err ? "Invalid selector: " + err : "";
+}
+
 async function start() {
   const s = readSettings();
-  if (!s.svgSelector) return say("startMsg", "Enter the SVG selector.", "bad");
+  const problem = selectorProblem(s);
+  if (problem) return say("startMsg", problem, "bad");
   if (s.fromSr && s.toSr && s.fromSr > s.toSr) return say("startMsg", "From Sr must not be bigger than To Sr.", "bad");
-  const err = badSelector(s.svgSelector);
-  if (err) return say("startMsg", "Invalid selector: " + err, "bad");
   await saveSettings();
   say("startMsg", "");
   const res = await chrome.runtime.sendMessage({ type: "start" });
   if (!res?.ok) say("startMsg", res?.error || "Could not start.", "bad");
 }
 
+// ---------- one page, without the list ----------
+function openDirect(open) {
+  $("directBox").hidden = !open;
+  $("direct").setAttribute("aria-expanded", String(open));
+}
+
+async function startDirect() {
+  let url;
+  try {
+    url = new URL($("directUrl").value.trim());
+  } catch {
+    /* reported below */
+  }
+  if (!url || !/^https?:$/.test(url.protocol)) return say("directMsg", "Enter the full URL of the page, starting with https://", "bad");
+  const problem = selectorProblem(readSettings());
+  if (problem) return say("directMsg", problem, "bad");
+  await saveSettings();
+  const res = await chrome.runtime.sendMessage({ type: "start", url: url.href });
+  if (!res?.ok) say("directMsg", res?.error || "Could not start.", "bad");
+}
+
+// The popup closes when the work tab opens, so the result is read from the saved job when it is opened again.
+function renderDirect(job) {
+  if (job.status === "running") return say("directMsg", "Opening the page and looking for the SVG…");
+  const [entry] = job.log;
+  if (!entry) return say("directMsg", job.note || "Stopped.", "bad");
+  if (entry.ok) say("directMsg", `Saved as ${entry.name}${entry.note ? ` (${entry.note})` : ""}`, "good");
+  else say("directMsg", `Not downloaded: ${entry.error}`, "bad");
+}
+
 function renderJob(job) {
   const running = job?.status === "running";
-  $("start").disabled = running;
+  $("start").disabled = $("directStart").disabled = running;
   $("stop").disabled = !running;
-  $("progress").hidden = !job;
+  $("progress").hidden = !job || !!job.direct;
   const now = running ? job.current || "" : "";
   if (now !== runningUrl) {
     runningUrl = now;
     renderUrls();
   }
   if (!job) return;
+  if (job.direct) return renderDirect(job);
+  say("directMsg", "");
   const pct = job.total ? Math.round((job.index / job.total) * 100) : 0;
   $("barFill").style.width = pct + "%";
   const label = { running: "Running", done: "Finished", stopped: "Stopped" }[job.status] || job.status;
@@ -252,14 +306,20 @@ async function init() {
   const s = { ...DEFAULTS, ...settings };
   $("linkSelector").value = s.linkSelector;
   $("svgSelector").value = s.svgSelector;
+  $("piecesSelector").value = s.piecesSelector;
   $("fromSr").value = s.fromSr || "";
   $("toSr").value = s.toSr || "";
   runningUrl = job?.status === "running" ? job.current || "" : "";
   setUrlList(urls);
   renderJob(job);
+  if (job?.direct) {
+    const { queue = [] } = await chrome.storage.local.get("queue");
+    $("directUrl").value = queue[0] || "";
+    openDirect(true);
+  }
   renderFolder();
 
-  for (const id of ["linkSelector", "svgSelector", "fromSr", "toSr"]) $(id).addEventListener("input", saveSettingsSoon);
+  for (const id of ["linkSelector", "svgSelector", "piecesSelector", "fromSr", "toSr"]) $(id).addEventListener("input", saveSettingsSoon);
   $("gear").addEventListener("click", () => {
     const open = $("settings").hidden;
     $("settings").hidden = !open;
@@ -272,17 +332,8 @@ async function init() {
     saveSettingsSoon();
   });
   $("parse").addEventListener("click", parse);
-  $("export").addEventListener("click", () => {
-    if (!urlList.length) return say("parseMsg", "Nothing to export: the list is empty.", "bad");
-    const day = new Date().toISOString().slice(0, 10);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob(["\ufeff" + urlsToCsv(urlList)], { type: "text/csv;charset=utf-8" })); // BOM so Excel reads UTF-8
-    a.download = `svg-urls-${day}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-    const done = urlList.filter((x) => x.done).length;
-    say("parseMsg", `Exported ${urlList.length} URLs (${done} downloaded, ${urlList.length - done} not).`);
-  });
+  $("export").addEventListener("click", () => exportUrls(false));
+  $("exportPending").addEventListener("click", () => exportUrls(true));
   $("clear").addEventListener("click", async () => {
     const n = $("rows").children.length;
     if (!n || !confirm(`Clear the whole list (${n} URL${n === 1 ? "" : "s"})?`)) return;
@@ -312,6 +363,14 @@ async function init() {
     renderFolder();
   });
   $("start").addEventListener("click", start);
+  $("direct").addEventListener("click", () => {
+    openDirect($("directBox").hidden);
+    if (!$("directBox").hidden) $("directUrl").focus();
+  });
+  $("directBox").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    startDirect();
+  });
   $("stop").addEventListener("click", () => chrome.runtime.sendMessage({ type: "stop" }));
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;

@@ -11,11 +11,14 @@ import { readViewSettings, type ViewSettings } from "@/lib/view-settings";
 import { getWatermark } from "./site-settings";
 import { businessLogoUrl } from "./business-logo";
 import { captureUrl } from "./captures";
+import { ensureStoreSlug, storeSlugs } from "./store-address";
+import { isStoreSlug } from "@/lib/store-slug";
 
 /**
  * The public side of a Client (a signed-in user): their shared template pages.
  *
- * Addresses (the user hash is the hash of the Client's "all" link and starts every one):
+ * Addresses. {user} starts every one: the name of the Client (server/store-address.ts), or the hash of their "all" link while they have none.
+ * An older name and that hash lead to the same page at the name in use.
  *   /{user}/templates                               all templates
  *   /{user}/{category or tag link}/templates        one category or one tag
  *   /{user}/templates/{template}                    one template (also under a category or tag link)
@@ -27,7 +30,10 @@ export interface PortalOwner {
   userId: string;
   /** What the page calls the Client: the business name, else the name. */
   title: string;
+  /** The first part of their addresses: the name in use, or the hash of the "all" link while there is no name. */
   userHash: string;
+  /** Never changes (the hash of the "all" link): the cart in the customer's browser is kept under it, so a new name does not empty it. */
+  cartId: string;
   allActive: boolean;
   /** Address of the Client's logo for the header, or null when they have none. */
   logoUrl: string | null;
@@ -54,7 +60,7 @@ export interface PortalTemplate {
   tags: string[];
 }
 
-/** Make sure the Client has the "all" link, and one for every category and tag. Safe to call often. */
+/** Make sure the Client has a name in the address, the "all" link, and one for every category and tag. Safe to call often. */
 export async function ensureLinks(userId: string): Promise<void> {
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`links:${userId}`}, 0))`;
@@ -69,15 +75,24 @@ export async function ensureLinks(userId: string): Promise<void> {
       if (has.has(`${w.scope}:${w.targetId ?? ""}`)) continue;
       await tx.shareLink.create({ data: { userId, scope: w.scope, targetId: w.targetId, hash: newShareHash() } });
     }
+    await ensureStoreSlug(tx, userId);
   });
 }
 
-/** The Client behind a user hash (the hash of their "all" link). Null when no such Client, or the account is suspended. */
-export async function findOwner(userHash: string): Promise<PortalOwner | null> {
-  if (!isHash(userHash)) return null;
-  const link = await db.shareLink.findUnique({ where: { hash: userHash }, select: { scope: true, active: true, user: { select: { id: true, name: true, businessName: true, businessLogoKey: true, banned: true, cardColumns: true, cardImage: true } } } });
-  if (!link || link.scope !== "all" || link.user.banned) return null;
-  return { userId: link.user.id, title: link.user.businessName?.trim() || link.user.name, userHash, allActive: link.active, logoUrl: businessLogoUrl(userHash, link.user.businessLogoKey), cardColumns: Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, link.user.cardColumns)), cardImage: link.user.cardImage === "3d" ? "3d" : "dieline" };
+/** The Client at an address: a name they use or used, or the hash of their "all" link. Null when no such Client, or the account is suspended. */
+export async function findOwner(address: string): Promise<PortalOwner | null> {
+  const name = address.toLowerCase();
+  const byName = isStoreSlug(name) ? await db.storeAddress.findUnique({ where: { slug: name }, select: { userId: true } }) : null;
+  const userId = byName?.userId ?? (isHash(name) ? (await db.shareLink.findFirst({ where: { hash: name, scope: "all" }, select: { userId: true } }))?.userId : undefined);
+  if (!userId) return null;
+  const [u, link, names] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, businessName: true, businessLogoKey: true, banned: true, cardColumns: true, cardImage: true } }),
+    db.shareLink.findFirst({ where: { userId, scope: "all" }, select: { hash: true, active: true } }),
+    storeSlugs([userId]),
+  ]);
+  if (!u || !link || u.banned) return null;
+  const userHash = names.get(userId) ?? link.hash;
+  return { userId, title: u.businessName?.trim() || u.name, userHash, cartId: link.hash, allActive: link.active, logoUrl: businessLogoUrl(userHash, u.businessLogoKey), cardColumns: Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, u.cardColumns)), cardImage: u.cardImage === "3d" ? "3d" : "dieline" };
 }
 
 /** `findOwner`, once per request (the layout and the page both ask). */
@@ -176,15 +191,16 @@ export interface SharedPage {
 export async function listSharedPages(limit: number): Promise<SharedPage[]> {
   const alls = await db.shareLink.findMany({ where: { scope: "all", active: true, user: { banned: false } }, select: { userId: true, hash: true } });
   if (alls.length === 0) return [];
-  const userHash = new Map(alls.map((l) => [l.userId, l.hash]));
-  const userIds = [...userHash.keys()];
+  const userIds = alls.map((l) => l.userId);
+  const names = await storeSlugs(userIds);
+  const userHash = new Map(alls.map((l) => [l.userId, names.get(l.userId) ?? l.hash]));
   const [links, hidden, projects] = await Promise.all([
     db.shareLink.findMany({ where: { userId: { in: userIds }, scope: { in: ["category", "tag"] }, active: true }, select: { userId: true, hash: true } }),
     db.shareLink.findMany({ where: { userId: { in: userIds }, scope: "template", active: false, projectId: { not: null } }, select: { projectId: true } }),
     db.project.findMany({ where: { userId: { in: userIds } }, orderBy: { updatedAt: "desc" }, select: { id: true, userId: true, updatedAt: true }, take: limit }),
   ]);
   const off = new Set(hidden.flatMap((h) => (h.projectId ? [h.projectId] : [])));
-  const pages: SharedPage[] = alls.map((l) => ({ path: `/${l.hash}/templates`, updatedAt: null }));
+  const pages: SharedPage[] = alls.map((l) => ({ path: `/${userHash.get(l.userId)}/templates`, updatedAt: null }));
   for (const l of links) pages.push({ path: `/${userHash.get(l.userId)}/${l.hash}/templates`, updatedAt: null });
   const perUser = new Map<string, number>();
   for (const pr of projects) {
@@ -247,10 +263,10 @@ export interface PortalCapture {
 export type CaptureDesign = Pick<PortalScene, "params" | "windows" | "artwork" | "threeD" | "material">;
 
 /**
- * The 3D scene of a template the Client shares, and the layouts (ids) they took off its page. Null when the project file cannot
+ * The 3D scene of a template the Client shares, the layouts (ids) they took off its page and the one they chose to be selected first. Null when the project file cannot
  * be read.
  */
-export async function loadPortalScene(owner: PortalOwner, projectId: string): Promise<{ scene: PortalScene; hiddenLayouts: string[] } | null> {
+export async function loadPortalScene(owner: PortalOwner, projectId: string): Promise<{ scene: PortalScene; hiddenLayouts: string[]; firstLayout: string | null } | null> {
   const row = await db.project.findFirst({ where: { id: projectId, userId: owner.userId }, select: { projectData: true, template: { select: { viewSettings: true } } } });
   if (!row) return null;
   let doc: ProjectDoc;
@@ -279,7 +295,7 @@ export async function loadPortalScene(owner: PortalOwner, projectId: string): Pr
     watermark: await getWatermark(),
     captures,
   };
-  return { scene, hiddenLayouts: doc.hiddenLayouts ?? [] };
+  return { scene, hiddenLayouts: doc.hiddenLayouts ?? [], firstLayout: doc.firstLayout ?? null };
 }
 
 const captureDesignSchema = z.object({
@@ -316,9 +332,10 @@ export async function portalAssetAllowed(owner: PortalOwner, assetId: string): P
 /** How a Client's shared pages are branded: the name and the logo (an address, or null). Makes sure the links exist, so the logo address can be built. */
 export async function getBrand(userId: string): Promise<{ name: string; logoUrl: string | null }> {
   await ensureLinks(userId);
-  const [user, all] = await Promise.all([
+  const [user, all, names] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { name: true, businessName: true, businessLogoKey: true } }),
     db.shareLink.findFirst({ where: { userId, scope: "all" }, select: { hash: true } }),
+    storeSlugs([userId]),
   ]);
-  return { name: user?.businessName?.trim() || user?.name || "", logoUrl: all ? businessLogoUrl(all.hash, user?.businessLogoKey ?? null) : null };
+  return { name: user?.businessName?.trim() || user?.name || "", logoUrl: all ? businessLogoUrl(names.get(userId) ?? all.hash, user?.businessLogoKey ?? null) : null };
 }

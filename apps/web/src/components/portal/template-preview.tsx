@@ -6,7 +6,7 @@ import type { CaptureDesign, PortalScene } from "@/server/portal";
 import { getCaptureDesign } from "./capture-actions";
 import { useSampleDesign } from "./sample-design";
 import type { FeaturedBackground } from "@/server/layouts";
-import type { LayoutItem } from "@/lib/scene-layout";
+import { startLayoutId, type LayoutItem } from "@/lib/scene-layout";
 
 type Layer = { key: string; scene: PortalScene } | { key: string; picture: string };
 
@@ -27,6 +27,7 @@ export function TemplatePreview({
   thumbnail,
   scene,
   layouts = [],
+  firstLayout = null,
   backgrounds = [],
 }: {
   userHash: string;
@@ -34,11 +35,13 @@ export function TemplatePreview({
   thumbnail: string | null;
   scene: PortalScene | null;
   layouts?: LayoutItem[];
+  /** The Sample tab the Client chose to be selected first; null = the first one. */
+  firstLayout?: string | null;
   backgrounds?: FeaturedBackground[];
 }) {
   // Whether the dieline folds is only known once the box is built; a flat one says so.
   const [foldable, setFoldable] = useState(true);
-  const [layoutId, setLayoutId] = useState<string | null>(layouts[0]?.id ?? null);
+  const [layoutId, setLayoutId] = useState(() => startLayoutId(layouts.map((l) => l.id), firstLayout));
   const [backgroundId, setBackgroundId] = useState<string | null>(null);
   const background = backgrounds.find((b) => b.id === backgroundId) ?? null;
 
@@ -140,7 +143,7 @@ export function TemplatePreview({
       </div>
 
       {scene && layouts.length > 0 ? (
-        <div role="tablist" aria-label="Sample layouts" className="flex items-start gap-2 overflow-x-auto px-1 pt-1 pb-1.5">
+        <div role="tablist" aria-label="Sample layouts" className="flex flex-wrap items-start gap-x-2 gap-y-3 px-1 pt-1 pb-1.5">
           {layouts.map((l, i) => {
             const on = l.id === layoutId;
             return (
@@ -169,7 +172,7 @@ export function TemplatePreview({
       ) : null}
 
       {scene && backgrounds.length > 0 ? (
-        <div role="group" aria-label="Background" className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div role="group" aria-label="Background" className="flex flex-wrap items-center gap-2 pb-1">
           <button
             type="button"
             aria-pressed={backgroundId === null}

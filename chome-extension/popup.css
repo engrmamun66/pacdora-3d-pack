@@ -48,6 +48,10 @@ button:hover:not(:disabled) { background: var(--wash); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 button.primary:hover:not(:disabled) { background: #0958a8; }
 button.link { border: 0; background: none; padding: 0; color: var(--muted); text-decoration: underline; font-weight: 400; }
+button.wide { width: 100%; }
+.direct .row { margin-top: 0; }
+.direct input { flex: 1; min-width: 0; }
+.direct .msg { overflow-wrap: anywhere; }
 button:disabled { opacity: .5; cursor: default; }
 .msg { min-height: 18px; margin: 6px 0 0; color: var(--muted); }
 .msg.bad { color: var(--bad); }
@@ -58,9 +62,10 @@ button:disabled { opacity: .5; cursor: default; }
 .current { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* URL table: borderless and compact */
-.listhead { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 3px; }
+.listhead { margin: 12px 0 5px; }
 .listhead .lbl { font-weight: 550; }
-.listhead .actions { display: flex; gap: 12px; }
+.listhead .actions { display: flex; gap: 14px; margin-top: 2px; white-space: nowrap; }
+#clear { margin-left: auto; }
 .tablewrap { max-height: 190px; overflow: auto; border-radius: 6px; background: #fff; border: 1px solid var(--line); }
 #urlTable { width: 100%; border-collapse: collapse; border: 0; font-size: 12px; }
 #urlTable th, #urlTable td { border: 0; padding: 3px 6px; text-align: left; vertical-align: middle; }

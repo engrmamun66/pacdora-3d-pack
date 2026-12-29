@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { CheckCircle2, ChevronRight, EyeOff } from "lucide-react";
-import { getOwner, findScope, findPortalTemplate, listPortalTemplates, loadPortalScene } from "@/server/portal";
+import { findScope, findPortalTemplate, listPortalTemplates, loadPortalScene } from "@/server/portal";
 import { getCustomer } from "@/server/customer-auth";
 import { listCustomerOrders } from "@/server/orders";
 import { STATUS_LABEL, STATUS_TONE, orderNumber } from "@/lib/order-status";
-import { portalHome, portalOrder } from "@/lib/portal-paths";
+import { portalCart, portalHome, portalLogin, portalOrder, portalOrders, portalTemplate } from "@/lib/portal-paths";
+import { openPortal } from "./open-portal";
 import { TemplateGrid } from "./template-grid";
 import { AddToCart } from "./add-to-cart";
 import { TemplatePreview } from "./template-preview";
@@ -30,9 +30,9 @@ export function Unavailable({ title }: { title?: string }) {
 
 /** /{user}/templates and /{user}/{link}/templates */
 export async function ListPage({ params }: { params: Promise<{ userHash: string; linkHash?: string }> }) {
-  const { userHash, linkHash } = await params;
-  const owner = await getOwner(userHash);
-  if (!owner) notFound();
+  const { linkHash, ...at } = await params;
+  const owner = await openPortal(at.userHash, (now) => portalHome(now, linkHash));
+  const { userHash } = owner;
   const scope = await findScope(owner, linkHash ?? null);
   if (!scope) return <Unavailable />;
   const templates = await listPortalTemplates(owner, scope);
@@ -51,9 +51,9 @@ export async function ListPage({ params }: { params: Promise<{ userHash: string;
 
 /** /{user}/templates/{template} and /{user}/{link}/templates/{template} */
 export async function DetailPage({ params }: { params: Promise<{ userHash: string; linkHash?: string; templateHash: string }> }) {
-  const { userHash, linkHash, templateHash } = await params;
-  const owner = await getOwner(userHash);
-  if (!owner) notFound();
+  const { linkHash, templateHash, ...at } = await params;
+  const owner = await openPortal(at.userHash, (now) => portalTemplate(now, linkHash ?? null, templateHash));
+  const { userHash } = owner;
   const scope = await findScope(owner, linkHash ?? null);
   if (!scope) return <Unavailable />;
   const t = await findPortalTemplate(owner, scope, templateHash);
@@ -76,7 +76,7 @@ export async function DetailPage({ params }: { params: Promise<{ userHash: strin
       {/* The first design sample (when there are some) is open from the start. */}
       <SampleDesignProvider initial={scene?.captures[0]?.id ?? null}>
       <div className="grid gap-6 md:grid-cols-[1fr_24rem]">
-        <TemplatePreview userHash={userHash} name={t.name} thumbnail={t.thumbnail} scene={scene} layouts={layouts} backgrounds={backgrounds} />
+        <TemplatePreview userHash={userHash} name={t.name} thumbnail={t.thumbnail} scene={scene} layouts={layouts} firstLayout={shared?.firstLayout ?? null} backgrounds={backgrounds} />
         <div className="flex flex-col gap-4">
           <div>
             <h1 className="text-3xl leading-tight">{t.name}</h1>
@@ -99,9 +99,8 @@ export async function DetailPage({ params }: { params: Promise<{ userHash: strin
 }
 
 export async function CartPage({ params }: { params: Promise<{ userHash: string }> }) {
-  const { userHash } = await params;
-  const owner = await getOwner(userHash);
-  if (!owner) notFound();
+  const owner = await openPortal((await params).userHash, portalCart);
+  const { userHash } = owner;
   const customer = await getCustomer();
   return (
     <div className="flex flex-col gap-5">
@@ -113,10 +112,9 @@ export async function CartPage({ params }: { params: Promise<{ userHash: string 
 }
 
 export async function OrdersPage({ params, searchParams }: { params: Promise<{ userHash: string }>; searchParams: Promise<{ placed?: string }> }) {
-  const { userHash } = await params;
   const { placed } = await searchParams;
-  const owner = await getOwner(userHash);
-  if (!owner) notFound();
+  const owner = await openPortal((await params).userHash, (now) => `${portalOrders(now)}${placed ? `?placed=${encodeURIComponent(placed)}` : ""}`);
+  const { userHash } = owner;
   const customer = await getCustomer();
   if (!customer) {
     return (
@@ -157,10 +155,11 @@ export async function OrdersPage({ params, searchParams }: { params: Promise<{ u
 }
 
 export async function LoginPage({ params, searchParams }: { params: Promise<{ userHash: string }>; searchParams: Promise<{ next?: string }> }) {
-  const { userHash } = await params;
+  const { userHash: at } = await params;
   const { next } = await searchParams;
-  const owner = await getOwner(userHash);
-  if (!owner) notFound();
+  // The page to go to after signing in is at the address in use too.
+  const owner = await openPortal(at, (now) => portalLogin(now, next?.startsWith(`/${at}/`) ? `/${now}${next.slice(at.length + 1)}` : next));
+  const { userHash } = owner;
   const fallback = `/${userHash}/cart`;
   // Only an address inside this portal is followed after signing in.
   const target = safeNext(next ?? "", fallback);

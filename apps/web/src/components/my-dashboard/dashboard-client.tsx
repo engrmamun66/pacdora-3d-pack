@@ -43,7 +43,7 @@ const signature = (t: MyTemplateRow[], c: MyLabel[], g: MyLabel[]) =>
  * filtering and sorting answer at once; every change is shown immediately and saved in the
  * background (and put back with a message if saving fails).
  */
-export function DashboardClient({ templates, categories, tags, total, share, initial }: { templates: MyTemplateRow[]; categories: MyLabel[]; tags: MyLabel[]; total: number; share: MyDashboard["share"]; initial: DashboardInitial }) {
+export function DashboardClient({ templates, categories, tags, total, share, imageBackground, initial }: { templates: MyTemplateRow[]; categories: MyLabel[]; tags: MyLabel[]; total: number; share: MyDashboard["share"]; /** The colour behind the pictures an admin saved. */ imageBackground: string; initial: DashboardInitial }) {
   const router = useRouter();
   const pathname = usePathname();
   const [items, setItems] = useState(templates);
@@ -216,7 +216,7 @@ export function DashboardClient({ templates, categories, tags, total, share, ini
         ) : (
           <ul className={view === "grid" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-3" : "flex flex-col gap-2"}>
             {shown.map((t) => (
-              <TemplateItem key={t.id} t={t} view={view} categories={cats} tags={tagList} busy={busy.has(t.id)} onCategory={(c) => void onCategory(t, c)} onTags={(ids) => void onTags(t, ids)} onDelete={() => void onDelete(t)} />
+              <TemplateItem key={t.id} t={t} view={view} imageBackground={imageBackground} categories={cats} tags={tagList} busy={busy.has(t.id)} onCategory={(c) => void onCategory(t, c)} onTags={(ids) => void onTags(t, ids)} onDelete={() => void onDelete(t)} />
             ))}
           </ul>
         )}

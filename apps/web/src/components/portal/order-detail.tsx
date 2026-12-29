@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Check, MapPin, Phone, StickyNote, User, XCircle } from "lucide-react";
-import { getOwner } from "@/server/portal";
 import { getCustomer } from "@/server/customer-auth";
 import { getCustomerOrder } from "@/server/orders";
 import { ORDER_STEPS, STATUS_LABEL, STATUS_TONE, customerStatusHint, orderNumber } from "@/lib/order-status";
@@ -9,14 +7,15 @@ import { fmtDateTime } from "@/lib/format-date";
 import { formatPhone } from "@/lib/phone";
 import { portalLogin, portalOrders, portalTemplate } from "@/lib/portal-paths";
 import { PortalCrumbs } from "./crumbs";
+import { openPortal } from "./open-portal";
 
 const box = "flex flex-col gap-3 sheet p-5";
 
 /** /{user}/orders/{number}: one order of the signed-in customer, with where it stands. */
 export async function OrderDetailPage({ params }: { params: Promise<{ userHash: string; number: string }> }) {
-  const { userHash, number } = await params;
-  const owner = await getOwner(userHash);
-  if (!owner) notFound();
+  const { number, userHash: address } = await params;
+  const owner = await openPortal(address, (now) => `${portalOrders(now)}/${number}`);
+  const { userHash } = owner;
   const shown = /^\d{4,10}$/.test(number) ? Number(number) : NaN;
   const customer = await getCustomer();
   if (!customer) {

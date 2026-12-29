@@ -48,6 +48,7 @@ model User {
   tags             UserTag[]
   favoriteArtworks ArtworkFavorite[]
   shareLinks       ShareLink[]
+  storeAddresses   StoreAddress[]
   clientOrders     Order[]
   captures         ProjectCapture[]
 
@@ -415,6 +416,17 @@ model ArtworkFavorite {
 
 /// A permanent, hashed public link of a Client (a signed-in user): all templates, one category, one tag, or one template.
 /// The "all" link's hash is the Client's user hash (the first part of every portal address). Turning a link off keeps its address.
+/// A name of a Client in the address of their shared pages (/my-shop/templates). The newest one is in use; the older ones lead to it.
+model StoreAddress {
+  slug   String   @id
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  usedAt DateTime @default(now())
+
+  @@index([userId, usedAt])
+  @@map("store_address")
+}
+
 model ShareLink {
   id        String   @id @default(cuid())
   userId    String

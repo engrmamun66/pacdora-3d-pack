@@ -13,6 +13,7 @@ import { readViewSettings } from "@/lib/view-settings";
 import { getWatermark } from "@/server/site-settings";
 import { listLayouts } from "@/server/layouts";
 import { ensureLinks } from "@/server/portal";
+import { storeSlugs } from "@/server/store-address";
 import { templateHash } from "@/server/share-hash";
 import { portalTemplate } from "@/lib/portal-paths";
 
@@ -46,9 +47,10 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
   }
   // The address of this template on the Client's shared pages, for the Link button.
   await ensureLinks(user.id);
-  const [allLink, offLink] = await Promise.all([
+  const [allLink, offLink, names] = await Promise.all([
     db.shareLink.findFirst({ where: { userId: user.id, scope: "all" }, select: { hash: true, active: true } }),
     db.shareLink.findFirst({ where: { userId: user.id, scope: "template", projectId: project.id, active: false }, select: { id: true } }),
+    storeSlugs([user.id]),
   ]);
   return (
     <>
@@ -72,7 +74,8 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
       watermark={await getWatermark(user)}
       layouts={await listLayouts(true)}
       hiddenLayouts={project.doc.hiddenLayouts ?? []}
-      previewLink={allLink && !embedded ? { path: portalTemplate(allLink.hash, null, templateHash(project.id)), active: allLink.active && !offLink } : null}
+      firstLayout={project.doc.firstLayout ?? null}
+      previewLink={allLink && !embedded ? { path: portalTemplate(names.get(user.id) ?? allLink.hash, null, templateHash(project.id)), active: allLink.active && !offLink } : null}
     />
     </>
   );

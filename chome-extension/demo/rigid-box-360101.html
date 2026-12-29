@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Demo Tuck Box 100010</title>
+<!-- Several pieces on one page, like a rigid box: each in its own #knife-... container, drawn one after another, with the title of another page. -->
+<style>
+  .sheets { display: flex; flex-wrap: wrap; gap: 24px; width: 900px; transform: scale(.9); transform-origin: 0 0; }
+  .item { width: 270px } .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 90px }
+</style>
+<div style="display:none"><div id="knife-Hidden"><svg width="10" height="10"><path stroke="#2028b0" d="M0,0 L10,10"/></svg></div></div>
+<div class="sheets"></div>
+<script>
+// [container id, title, width, height, fold lines]; sizes in mm
+const PIECES = [
+  ["DemoInnerboxGreyboard", "Hard board of the box", 200, 120, [[40, 0, 40, 120], [160, 0, 160, 120]]],
+  ["DemoInnerboxFacepaper", "Outside - Wrapping paper of the box & more", 240, 90, [[0, 45, 240, 45]]],
+  ["DemoInnerboxInside", "", 110, 70, []],
+  ["DemoShell", "Hard board of the cover", 130, 180, [[0, 80, 130, 80], [0, 110, 130, 110]]],
+];
+const drawing = ([id, , w, h, folds]) => `<svg width="${w}" height="${h}" style="transform: translate(0px, 0px);" overflow="visible"><svg overflow="visible"><clipPath id="layer-clip-path_${id}"><path class="svg-cutting" d="M0,0 L999,0 L999,999 Z"></path></clipPath></svg><svg x="0" y="0" width="1px" height="1px" overflow="visible" viewBox="0 0 1 1"><g><path fill="none" stroke="#2028b0" d="M0,0 L${w},0 L${w},${h} L0,${h} Z"></path></g><g>${folds.map((f) => `<line x1="${f[0]}" y1="${f[1]}" x2="${f[2]}" y2="${f[3]}" stroke="#fa0000"></line>`).join("")}</g><path transform="translate(-3, -3)" fill="none" stroke="#46ba00" d="M0,0 L${w + 6},0 L${w + 6},${h + 6} L0,${h + 6} Z"></path><image x="-500" y="-500" width="2000" height="2000" href="data:,"></image></svg><g class="knife-size-arrows"><path fill="none" stroke="var(--primary-color)" d="M0,${h / 2} L${w},${h / 2}"></path><text x="5" y="${h / 2}" font-size="8">${w} mm</text></g></svg>`;
+PIECES.forEach((p, i) => setTimeout(() => {
+  document.querySelector(".sheets").insertAdjacentHTML("beforeend", `<div class="item"><div class="title">${p[1].replace("&", "&amp;")}</div><div class="content"><div id="knife-${p[0]}">${drawing(p)}</div></div></div>`);
+}, 600 * (i + 1)));
+</script>

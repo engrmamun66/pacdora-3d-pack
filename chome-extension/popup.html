@@ -16,6 +16,8 @@
     <input id="linkSelector" type="text" spellcheck="false" autocomplete="off" placeholder="a[href].list-item">
     <label for="svgSelector">SVG selector</label>
     <input id="svgSelector" type="text" spellcheck="false" autocomplete="off" placeholder="#knife-traditional svg">
+    <label for="piecesSelector">Pieces selector <span class="muted">(when the SVG selector finds nothing; all pieces go into one file)</span></label>
+    <input id="piecesSelector" type="text" spellcheck="false" autocomplete="off" placeholder="empty = off">
     <label>Save to</label>
     <div class="folder">
       <span id="folderName" class="foldername"></span>
@@ -33,7 +35,7 @@
 
     <div class="listhead">
       <span class="lbl">Saved URLs <span id="count" class="muted"></span></span>
-      <span class="actions"><button id="export" class="link">Export</button><button id="clear" class="link">Clear list</button></span>
+      <span class="actions"><button id="export" class="link">Export all</button><button id="exportPending" class="link">Export not downloaded</button><button id="clear" class="link">Clear list</button></span>
     </div>
     <div class="tablewrap">
       <table id="urlTable">
@@ -62,6 +64,16 @@
       <button id="stop" disabled>Stop</button>
     </div>
     <p id="startMsg" class="msg" role="status"></p>
+
+    <button id="direct" type="button" class="wide" aria-expanded="false" aria-controls="directBox">Direct download from URL</button>
+    <form id="directBox" class="direct" hidden>
+      <label for="directUrl">Page URL <span class="muted">(the list is not changed)</span></label>
+      <div class="row">
+        <input id="directUrl" type="text" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://…">
+        <button id="directStart" type="submit" class="primary">Download</button>
+      </div>
+      <p id="directMsg" class="msg" role="status"></p>
+    </form>
 
     <div id="progress" hidden>
       <div class="bar"><div id="barFill"></div></div>

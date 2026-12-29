@@ -1,15 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/server/db";
-import { isHash } from "@/server/share-hash";
+import { findOwner } from "@/server/portal";
 import { storage } from "@/server/storage";
 
-/** The business logo of a Client, by their user hash. Public: it is shown on their shared pages. */
+/** The business logo of a Client, by the name or hash in their addresses. Public: it is shown on their shared pages. */
 export async function GET(_request: Request, ctx: RouteContext<"/api/portal/logo/[userHash]">) {
   const { userHash } = await ctx.params;
-  if (!isHash(userHash)) return NextResponse.json({ error: "Not found." }, { status: 404 });
-  const link = await db.shareLink.findUnique({ where: { hash: userHash }, select: { scope: true, user: { select: { banned: true, businessLogoKey: true, businessLogoMime: true } } } });
-  const u = link?.scope === "all" ? link.user : null;
-  if (!u || u.banned || !u.businessLogoKey || !u.businessLogoMime) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  const owner = await findOwner(userHash);
+  const u = owner ? await db.user.findUnique({ where: { id: owner.userId }, select: { businessLogoKey: true, businessLogoMime: true } }) : null;
+  if (!u?.businessLogoKey || !u.businessLogoMime) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const bytes = await storage.get(u.businessLogoKey);
   if (!bytes) return NextResponse.json({ error: "File missing." }, { status: 404 });
   return new Response(new Uint8Array(bytes), {

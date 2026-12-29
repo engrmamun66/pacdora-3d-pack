@@ -16,6 +16,11 @@ export function toggleHiddenLayouts(hidden: readonly string[], ids: readonly str
   return shown ? rest : [...rest, ...new Set(ids.filter((id) => known.includes(id)))];
 }
 
+/** The layout that is selected when a customer opens the shared page: the Client's choice while it is shown, else the first one shown. */
+export function startLayoutId(shown: readonly string[], first: string | null | undefined): string | null {
+  return first && shown.includes(first) ? first : (shown[0] ?? null);
+}
+
 /** Ready-made starting points; they only fill in the list of boxes, which the admin then edits freely. */
 export const ARRANGEMENTS = [
   { id: "single", label: "Single box", hint: "One box." },

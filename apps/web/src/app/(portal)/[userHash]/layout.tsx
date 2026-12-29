@@ -5,6 +5,7 @@ import { getOwner } from "@/server/portal";
 import { getSiteIdentity } from "@/server/site-identity";
 import { getCustomer } from "@/server/customer-auth";
 import { PortalHeader } from "@/components/portal/portal-header";
+import { CartProvider } from "@/components/portal/cart";
 
 /**
  * Shell of a Client's public portal (shared template pages, cart, customer orders). It has nothing of the Client's own
@@ -16,15 +17,15 @@ async function Shell({ params, children }: { params: Promise<{ userHash: string 
   if (!owner) notFound();
   const customer = await getCustomer();
   return (
-    <>
-      <PortalHeader userHash={userHash} title={owner.title} logoUrl={owner.logoUrl} phone={customer?.phone ?? null} homeScope={null} />
+    <CartProvider id={owner.cartId}>
+      <PortalHeader userHash={owner.userHash} title={owner.title} logoUrl={owner.logoUrl} phone={customer?.phone ?? null} homeScope={null} />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children}</main>
       <footer className="border-t border-dashed border-[color-mix(in_oklab,var(--crease)_45%,transparent)] py-5 text-center text-xs text-muted-foreground">
         <span className="font-display text-sm font-semibold text-foreground">{owner.title}</span>
         <span className="mx-2 font-mono">·</span>
         <span className="font-mono">packaging templates</span>
       </footer>
-    </>
+    </CartProvider>
   );
 }
 

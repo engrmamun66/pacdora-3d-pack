@@ -13,7 +13,7 @@ const text = (max: number) => z.string().trim().max(max);
 
 /** What a customer sends to place an order. The cart holds template hashes, quantities and a note for each. */
 export const orderInput = z.object({
-  userHash: z.string().min(8).max(20),
+  userHash: z.string().min(3).max(40),
   items: z
     .array(z.object({ templateHash: z.string().length(12), quantity: z.number().int().min(1).max(MAX_QUANTITY), details: text(500).default("") }))
     .min(1, "Your cart is empty.")
