@@ -662,10 +662,10 @@ Ignored line styles stay dropped from geometry, exports and 3D. In the template 
 
 ### Template list page and product image
 
-- `/templates` moved to the `(site)` layout (site header kept, no dashboard sidebar): category list with counts on the left, 3-column card grid on the right.
+- `/templates` moved to the `(site)` layout (site header kept, no dashboard sidebar): category list with counts on the left, 2-column card grid (1 on phones) on the right.
 - **Way back from a dieline page.** The header of the dieline page (`/template/dieline/{slug}` and `/projects/{id}`) has a breadcrumb: the list it was opened from, then the title. It returns to the exact list, with its page number, search and filters. `lib/came-from.ts` holds the pages it knows (template library, admin template list and edit page, My dashboard, an order, the public details page); anything else falls back to `/templates`, or My templates for a saved project. `RememberCameFrom` (root layout) keeps the address in `sessionStorage` at the click; a dieline opened in a new tab reads `document.referrer`, so those links must not use `noreferrer`. For this the library keeps its search and category in the address (`/templates?q=&cat=`). Below 640 px there is no room for the breadcrumb.
 - Product image: in the 3D view editor (list dialog and template edit page) the admin presses "Save as product image". `CartonView.snapshot({width, height})` renders the box exactly as shown at 900 x 1200 px (PNG); `POST /api/doraadmin/template-product-image` stores it in `storage/templates/<uuid>.png` (`Template.productImageKey`, migration `20261110120000`); `GET /api/templates/[slug]/product-image` serves it to signed-in users. Replace and Remove work; deleting a template removes the file.
-- Card layout: dieline on the left (60%), product image on the right (40%, cropped to its middle: the editor draws dashed lines for that part). Without a picture the dieline fills the card.
+- Card layout: dieline on the left (55%), product image on the right (45%). The card picture is 5:3, so the image part is 3:4 like the saved picture and nothing is cut off. Without a picture the dieline fills the card.
 
 ### Dieline page redesign (template and project pages)
 

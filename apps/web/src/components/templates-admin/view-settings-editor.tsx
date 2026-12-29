@@ -200,12 +200,10 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             onViewChange={(v) => setLive((old) => ({ ...v, progress: old.progress }))}
           />
           <GridToggle viewRef={ref} />
-          {/* The template list crops the picture to its middle: these lines show what stays. */}
-          <div aria-hidden className="pointer-events-none absolute inset-y-0 left-1/2 w-[71%] -translate-x-1/2 border-x border-dashed border-foreground/30" />
         </div>
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
           Camera
-          <InfoTip label="Camera">Drag to turn the box, scroll to zoom, right-drag or two fingers to move it, or use the buttons for small steps. Between the dashed lines is what the template list shows of the product image.</InfoTip>
+          <InfoTip label="Camera">Drag to turn the box, scroll to zoom, right-drag or two fingers to move it, or use the buttons for small steps. What you see here is the whole product image, and the template list shows all of it.</InfoTip>
         </p>
       </div>
 

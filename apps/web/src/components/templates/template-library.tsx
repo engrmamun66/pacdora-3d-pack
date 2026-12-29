@@ -90,21 +90,21 @@ export function TemplateLibrary({ items, categories, children }: { items: Public
         {filtered.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">No templates match.</p>
         ) : (
-          <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid gap-5 sm:grid-cols-2">
             {filtered.map((t) => (
               <li key={t.id}>
                 <Link href={`/template/dieline/${t.id}`} target="_blank" rel="noopener" className="sheet marks-hover flap group flex h-full flex-col outline-none transition-transform duration-200 hover:-translate-y-1 focus-visible:ring-3 focus-visible:ring-ring/50">
                   <span className="flap-corner" aria-hidden />
-                  <div className="paper-grid-soft relative m-2 flex aspect-[4/3] overflow-hidden rounded-lg border">
-                    {/* Dieline on the left (60%), the 3D picture an admin saved on the right (40%). Without a picture the dieline fills the card. */}
-                    <div className={`flex items-center justify-center p-4 ${t.productImage ? "basis-[60%]" : "basis-full"}`}>
+                  <div className="paper-grid-soft relative m-2 flex aspect-[5/3] overflow-hidden rounded-lg border">
+                    {/* Dieline on the left (55%), the 3D picture an admin saved on the right (45%): in a 5:3 card that part is 3:4, the shape of the picture, so nothing is cut off. Without a picture the dieline fills the card. */}
+                    <div className={`flex items-center justify-center p-4 ${t.productImage ? "basis-[55%]" : "basis-full"}`}>
                       {t.thumbnail ? (
                         // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
                         <img src={t.thumbnail} alt="" className="size-full object-contain transition-transform duration-300 group-hover:scale-[1.05]" />
                       ) : null}
                     </div>
                     {t.productImage ? (
-                      <div className="basis-[40%] overflow-hidden bg-[#f4f4f2] dark:bg-muted">
+                      <div className="basis-[45%] overflow-hidden bg-[#f4f4f2] dark:bg-muted">
                         {/* eslint-disable-next-line @next/next/no-img-element -- stored PNG, served by our own route */}
                         <img src={t.productImage} alt={`${t.name}, folded`} className="size-full object-cover" loading="lazy" />
                       </div>
