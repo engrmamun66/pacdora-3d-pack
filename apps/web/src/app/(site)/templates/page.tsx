@@ -23,11 +23,11 @@ async function Library() {
   const page = content.templatesPage;
   return (
     <div className="flex flex-col gap-8">
-      {/* The heading and the line under it are set under Admin > Pages > Templates page. */}
+      {/* The heading, the line under it and the look of the cards are set under Admin > Settings > Templates page. */}
       <StudioBand chip={`${templates.length} template${templates.length === 1 ? "" : "s"}`} title={page.title} description={page.subtitle || undefined} />
       {/* Reads the search and the category from the address, so it is filled in at request time. */}
       <Suspense fallback={<div className="sheet h-96 animate-pulse" />}>
-        <TemplateLibrary items={templates} categories={categories} canEdit={superAdminHere()}>
+        <TemplateLibrary items={templates} categories={categories} cards={page.cards} canEdit={superAdminHere()}>
           <Suspense fallback={null}>
             <AiPanel />
           </Suspense>

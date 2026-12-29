@@ -59,6 +59,25 @@ export function Toggle({ label, on, onChange, hint, disabled = false }: { label:
   );
 }
 
+/** One of a few options, side by side. */
+export function Choice<T extends string | number>({ label, value, options, onChange, hint }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void; hint?: string }) {
+  const id = useId();
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-1.5" aria-describedby={hint ? `${id}-h` : undefined}>
+      <legend className="mb-1.5 text-sm font-medium">{label}</legend>
+      <div className="flex w-fit gap-0.5 rounded-lg border border-input p-0.5">
+        {options.map((o) => (
+          <label key={o.value} className="relative grid h-8 min-w-9 cursor-pointer place-items-center rounded-md px-3 text-sm tabular-nums transition-colors hover:bg-muted has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+            <input type="radio" name={id} checked={o.value === value} onChange={() => onChange(o.value)} className="sr-only" />
+            {o.label}
+          </label>
+        ))}
+      </div>
+      {hint ? <p id={`${id}-h`} className="text-xs text-muted-foreground">{hint}</p> : null}
+    </fieldset>
+  );
+}
+
 /** A section of a page form that opens and closes. */
 export function Panel({ title, summary, defaultOpen = false, children }: { title: string; summary?: string; defaultOpen?: boolean; children: ReactNode }) {
   return (
@@ -137,10 +156,10 @@ export function StringList({ label, items, onChange, max, maxLength, noun }: { l
 
 /**
  * The bar under every page form: Save, a link to look at the page, and "back to the built-in text".
- * `dirty` shows a note while there are changes that are not saved yet.
+ * `dirty` shows a note while there are changes that are not saved yet. `what` names what is put back.
  * `also`: settings of the same page that are stored apart from its text; Save takes them along when they changed.
  */
-export function SaveBar<T>({ part, value, dirty, viewHref, onSaved, onReset, also }: { also?: { dirty: boolean; save: () => Promise<{ ok: boolean; message: string }>; onSaved: () => void }; part: ContentPart; value: T; dirty: boolean; viewHref: string; onSaved: () => void; onReset: () => void }) {
+export function SaveBar<T>({ part, value, dirty, viewHref, onSaved, onReset, what = "text", also }: { what?: string; also?: { dirty: boolean; save: () => Promise<{ ok: boolean; message: string }>; onSaved: () => void }; part: ContentPart; value: T; dirty: boolean; viewHref: string; onSaved: () => void; onReset: () => void }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [confirming, setConfirming] = useState(false);
@@ -179,12 +198,12 @@ export function SaveBar<T>({ part, value, dirty, viewHref, onSaved, onReset, als
       <span className="ml-auto flex items-center gap-2">
         {confirming ? (
           <>
-            <span className="text-sm">Replace this page&apos;s text with the built-in text?</span>
+            <span className="text-sm">Replace this page&apos;s {what} with the built-in {what}?</span>
             <Button type="button" variant="destructive" size="sm" onClick={reset} disabled={busy}>Yes, restore</Button>
             <Button type="button" variant="outline" size="sm" onClick={() => setConfirming(false)}>Keep mine</Button>
           </>
         ) : (
-          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(true)} disabled={busy}><RotateCcw className="size-4" aria-hidden /> Restore built-in text</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(true)} disabled={busy}><RotateCcw className="size-4" aria-hidden /> Restore built-in {what}</Button>
         )}
       </span>
     </div>

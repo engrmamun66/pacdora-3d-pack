@@ -7,6 +7,7 @@ import { ChevronDown, Pencil, Search } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { ProductImages } from "./product-images";
+import type { TemplateCards } from "@/lib/site-content";
 import type { PublicCategory, PublicTemplate } from "@/server/templates-public";
 
 /**
@@ -14,9 +15,10 @@ import type { PublicCategory, PublicTemplate } from "@/server/templates-public";
  * site header while the page scrolls, and a grid of dieline pictures with the name underneath. `children` goes above the grid.
  * The search and the category are in the address (`?q=&cat=`), so a reload, a shared link and the breadcrumb of a dieline
  * page (lib/came-from.ts) show the same list. Needs a Suspense boundary (it reads the address).
+ * `cards`: how many in a row and how each one looks (Admin > Settings > Templates page).
  * `canEdit` tells whether a super admin is looking: every card then has a link to the template's edit page.
  */
-export function TemplateLibrary({ items, categories, canEdit, children }: { items: PublicTemplate[]; categories: PublicCategory[]; canEdit: Promise<boolean>; children?: ReactNode }) {
+export function TemplateLibrary({ items, categories, cards, canEdit, children }: { items: PublicTemplate[]; categories: PublicCategory[]; cards: TemplateCards; canEdit: Promise<boolean>; children?: ReactNode }) {
   const address = useSearchParams();
   const [q, setQ] = useState(address.get("q") ?? "");
   const [asked, setCat] = useState(address.get("cat"));
@@ -102,8 +104,11 @@ export function TemplateLibrary({ items, categories, canEdit, children }: { item
         {filtered.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">No templates match.</p>
         ) : (
-          <ul className="grid gap-x-4 gap-y-8 sm:grid-cols-2 sm:gap-x-6 lg:grid-cols-3">
-            {filtered.map((t) => <TemplateCard key={t.id} t={t} canEdit={canEdit} />)}
+          <ul
+            style={{ "--phone": cards.perRow.phone, "--tablet": cards.perRow.tablet, "--desktop": cards.perRow.desktop } as React.CSSProperties}
+            className="grid grid-cols-[repeat(var(--phone),minmax(0,1fr))] gap-x-4 gap-y-8 sm:grid-cols-[repeat(var(--tablet),minmax(0,1fr))] sm:gap-x-6 lg:grid-cols-[repeat(var(--desktop),minmax(0,1fr))]"
+          >
+            {filtered.map((t) => <TemplateCard key={t.id} t={t} cards={cards} canEdit={canEdit} />)}
           </ul>
         )}
       </div>
@@ -158,7 +163,7 @@ function SearchBox({ value, onChange, className }: { value: string; onChange: (t
 }
 
 /** One template of the grid. With the mouse on the card its product images change by themselves (not while it is on the picture). */
-function TemplateCard({ t, canEdit }: { t: PublicTemplate; canEdit: Promise<boolean> }) {
+function TemplateCard({ t, cards, canEdit }: { t: PublicTemplate; cards: TemplateCards; canEdit: Promise<boolean> }) {
   const [over, setOver] = useState(false);
   const href = `/template/dieline/${t.id}`;
   return (
@@ -170,14 +175,14 @@ function TemplateCard({ t, canEdit }: { t: PublicTemplate; canEdit: Promise<bool
     >
       <span className="flap-corner" aria-hidden />
       <div className="relative flex aspect-[5/3] overflow-hidden rounded-xl bg-card">
-        {/* Dieline (55%) beside the 3D pictures an admin saved (45%): in a 5:3 card that part is 3:4, the shape of the pictures, so nothing is cut off. Without a picture the dieline fills the card. */}
+        {/* Dieline (55%) beside the 3D pictures an admin saved (45%, on the side set in Admin > Settings): in a 5:3 card that part is 3:4, the shape of the pictures, so nothing is cut off. Without a picture the dieline fills the card. */}
         <div className={`flex items-center justify-center p-[4%] ${t.productImages.length ? "basis-[55%]" : "basis-full"}`}>
           {t.thumbnail ? (
             // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
             <img src={t.thumbnail} alt="" className="size-full object-contain transition-transform duration-300 group-hover:scale-[1.05]" />
           ) : null}
         </div>
-        <ProductImages images={t.productImages} name={t.name} playing={over} href={href} className="basis-[45%]" />
+        <ProductImages images={t.productImages} name={t.name} background={cards.imageBackground} playing={over} href={href} className={`basis-[45%] ${cards.imageSide === "left" ? "order-first" : ""}`} />
         {t.has3d ? <span className="pointer-events-none absolute top-2 left-2 z-20 rounded-full bg-[var(--ink,#16213a)] px-2 py-0.5 font-mono text-[11px] font-medium text-white">3D</span> : null}
         <Suspense fallback={null}>
           <EditLink t={t} canEdit={canEdit} />

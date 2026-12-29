@@ -8,6 +8,7 @@ import { ProductImages } from "@/components/templates/product-images";
 import { breadcrumbJsonLd } from "@/lib/structured-data";
 import { env } from "@/server/env";
 import { templateMetadata } from "@/server/seo-meta";
+import { getSiteContent } from "@/server/site-content";
 import { getPublicCatalogue } from "@/server/templates-public";
 
 async function find(slug: string) {
@@ -37,8 +38,9 @@ export default function DielineLandingPage({ params }: PageProps<"/dielines/[slu
  */
 async function Landing({ params }: { params: PageProps<"/dielines/[slug]">["params"] }) {
   const { slug } = await params;
-  const found = slug.length <= 80 ? await find(slug) : null;
+  const [found, content] = await Promise.all([slug.length <= 80 ? find(slug) : null, getSiteContent()]);
   if (!found) notFound();
+  const { cards } = content.templatesPage;
   const { t, templates, categories } = found;
   const origin = new URL(env.BETTER_AUTH_URL).origin;
   const cat = categories.find((c) => c.kind === "use" && t.categoryKeys.includes(c.key));
@@ -68,7 +70,7 @@ async function Landing({ params }: { params: PageProps<"/dielines/[slug]">["para
               <img src={t.thumbnail} alt={`${t.name} dieline template`} className="max-h-full max-w-full" />
             ) : null}
           </div>
-          <ProductImages images={t.productImages} name={t.name} className="basis-[38%]" />
+          <ProductImages images={t.productImages} name={t.name} background={cards.imageBackground} className={`basis-[38%] ${cards.imageSide === "left" ? "order-first" : ""}`} />
         </div>
 
         <div className="flex flex-col gap-5">

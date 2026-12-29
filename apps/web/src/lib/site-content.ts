@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 /**
- * The words of the public site that an admin can change under Admin > Pages: the home page (hero text, which
- * sections show and in what order, and each section's content), the heading of the Templates page, the header
+ * The words of the public site that an admin can change under Admin > Settings: the home page (hero text, which
+ * sections show and in what order, and each section's content), the heading and the cards of the Templates page, the header
  * menu, the announcement bar, the footer, and the search-engine title and description.
  *
  * One stored value (site setting "site-content") with three parts. Each part is read on its own, so a part that
@@ -74,7 +74,21 @@ export const homeSchema = z.object({
 });
 export type HomeContent = z.output<typeof homeSchema>;
 
-export const templatesPageSchema = z.object({ title: text(80).min(1), subtitle: text(300) });
+/** How many cards the template list may show in a row, by the width of the window: phone below 640 px, tablet below 1024 px, computer from there. */
+export const CARDS_PER_ROW = { desktop: [2, 3, 4, 5], tablet: [1, 2, 3], phone: [1, 2] } as const;
+const perRow = (allowed: readonly number[]) => z.number().refine((n) => allowed.includes(n), `Choose ${allowed.join(", ")} cards per row.`);
+const templateCardsSchema = z.object({
+  /** Behind the product images, which are transparent pictures. */
+  imageBackground: z.string().regex(/^#[0-9a-fA-F]{6}$/, "The colour must look like #f2f2f2."),
+  /** The side of the card the product image is on; the dieline has the other one. */
+  imageSide: z.enum(["left", "right"]),
+  perRow: z.object({ desktop: perRow(CARDS_PER_ROW.desktop), tablet: perRow(CARDS_PER_ROW.tablet), phone: perRow(CARDS_PER_ROW.phone) }),
+});
+export type TemplateCards = z.output<typeof templateCardsSchema>;
+const DEFAULT_CARDS: TemplateCards = { imageBackground: "#f2f2f2", imageSide: "right", perRow: { desktop: 3, tablet: 2, phone: 1 } };
+
+/** `cards` came later: a value stored before them keeps its texts and gets the default ones. */
+export const templatesPageSchema = z.object({ title: text(80).min(1), subtitle: text(300), cards: templateCardsSchema.default(DEFAULT_CARDS) });
 export type TemplatesPageContent = z.output<typeof templatesPageSchema>;
 
 export const chromeSchema = z.object({
@@ -160,7 +174,7 @@ export const DEFAULT_CONTENT: SiteContent = {
     },
     cta: { title: "Make your first dieline in a minute", subtitle: "Free account, no card. Start from a template and change the size.", button: { label: "Get started", href: "/register" } },
   },
-  templatesPage: { title: "Templates", subtitle: "Pick a structure, change the size, and open it in 3D." },
+  templatesPage: { title: "Templates", subtitle: "Pick a structure, change the size, and open it in 3D.", cards: DEFAULT_CARDS },
   chrome: {
     announcement: { on: false, text: "", link: { label: "", href: "" } },
     nav: [

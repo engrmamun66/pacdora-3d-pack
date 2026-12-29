@@ -11,8 +11,17 @@ describe("site content", () => {
     expect(parseSiteContent("nonsense")).toEqual(DEFAULT_CONTENT);
     const mixed = parseSiteContent({ home: { broken: true }, templatesPage: { title: "Boxes", subtitle: "" } });
     expect(mixed.home).toEqual(DEFAULT_CONTENT.home);
-    expect(mixed.templatesPage).toEqual({ title: "Boxes", subtitle: "" });
+    expect(mixed.templatesPage).toEqual({ title: "Boxes", subtitle: "", cards: DEFAULT_CONTENT.templatesPage.cards }); // stored before the cards could be set
     expect(mixed.chrome).toEqual(DEFAULT_CONTENT.chrome);
+  });
+
+  it("only takes card settings the template list can show", () => {
+    const { cards } = DEFAULT_CONTENT.templatesPage;
+    const ok = (change: object) => PART_SCHEMAS.templatesPage.safeParse({ title: "Boxes", subtitle: "", cards: { ...cards, ...change } }).success;
+    expect(ok({ imageBackground: "#AABBCC", imageSide: "left", perRow: { desktop: 5, tablet: 1, phone: 2 } })).toBe(true);
+    for (const imageBackground of ["red", "#fff", "#f2f2f2;color:red", "url(x)"]) expect(ok({ imageBackground })).toBe(false);
+    expect(ok({ imageSide: "top" })).toBe(false);
+    for (const perRow of [{ desktop: 0 }, { desktop: 9 }, { tablet: 1.5 }, { phone: 3 }]) expect(ok({ perRow: { ...cards.perRow, ...perRow } })).toBe(false);
   });
 
   it("only lets safe addresses through", () => {

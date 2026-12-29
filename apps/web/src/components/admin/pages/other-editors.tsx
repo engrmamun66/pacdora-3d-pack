@@ -1,13 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { DEFAULT_CONTENT, type ChromeContent, type TemplatesPageContent } from "@/lib/site-content";
-import { LinkFields, ListEditor, Panel, SaveBar, TextField, Toggle } from "./fields";
+import { CARDS_PER_ROW, DEFAULT_CONTENT, type ChromeContent, type TemplateCards, type TemplatesPageContent } from "@/lib/site-content";
+import { ColorField } from "@/components/admin/color-field";
+import { Choice, LinkFields, ListEditor, Panel, SaveBar, TextField, Toggle } from "./fields";
 
-/** The heading of the public Templates page. */
+const DEVICES = [
+  { key: "desktop", label: "Computer" },
+  { key: "tablet", label: "Tablet" },
+  { key: "phone", label: "Phone" },
+] as const;
+
+/** The heading and the cards of the public Templates page. */
 export function TemplatesPageEditor({ initial }: { initial: TemplatesPageContent }) {
   const [saved, setSaved] = useState(initial);
   const [v, setV] = useState(initial);
+  const { cards } = v;
+  const setCards = (patch: Partial<TemplateCards>) => setV({ ...v, cards: { ...cards, ...patch } });
   return (
     <div className="flex flex-col gap-3">
       <Panel title="Heading" summary={v.title} defaultOpen>
@@ -15,7 +24,16 @@ export function TemplatesPageEditor({ initial }: { initial: TemplatesPageContent
         <TextField label="Text under the heading" value={v.subtitle} onChange={(subtitle) => setV({ ...v, subtitle })} max={300} rows={2} />
         <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">The templates themselves, their order and their categories are under Templates and Categories in the menu.</p>
       </Panel>
-      <SaveBar part="templatesPage" value={v} dirty={JSON.stringify(v) !== JSON.stringify(saved)} viewHref="/templates" onSaved={() => setSaved(v)} onReset={() => { setV(DEFAULT_CONTENT.templatesPage); setSaved(DEFAULT_CONTENT.templatesPage); }} />
+      <Panel title="Template cards" summary={`${DEVICES.map((d) => cards.perRow[d.key]).join(", ")} per row, product image on the ${cards.imageSide}`} defaultOpen>
+        <div className="flex flex-wrap gap-x-8 gap-y-4">
+          {DEVICES.map((d) => (
+            <Choice key={d.key} label={`${d.label}: cards per row`} value={cards.perRow[d.key]} options={CARDS_PER_ROW[d.key].map((n) => ({ value: n, label: String(n) }))} onChange={(n) => setCards({ perRow: { ...cards.perRow, [d.key]: n } })} />
+          ))}
+        </div>
+        <Choice label="Product image side" value={cards.imageSide} options={[{ value: "left", label: "Left" }, { value: "right", label: "Right" }]} onChange={(imageSide) => setCards({ imageSide })} hint="The dieline is on the other side. Also on the public page of a template." />
+        <ColorField id="product-image-background" label="Product image background" value={cards.imageBackground} onChange={(imageBackground) => setCards({ imageBackground })} hint="Behind every product image, the ones already saved too." />
+      </Panel>
+      <SaveBar what="text and card settings" part="templatesPage" value={v} dirty={JSON.stringify(v) !== JSON.stringify(saved)} viewHref="/templates" onSaved={() => setSaved(v)} onReset={() => { setV(DEFAULT_CONTENT.templatesPage); setSaved(DEFAULT_CONTENT.templatesPage); }} />
     </div>
   );
 }

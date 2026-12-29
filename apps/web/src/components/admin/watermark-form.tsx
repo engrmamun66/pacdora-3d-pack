@@ -7,41 +7,9 @@ import { notify } from "@/lib/notify";
 import { saveWatermark, type WatermarkFormState } from "@/app/doraadmin/actions";
 import { DEFAULT_WATERMARK_STYLE, DEFAULT_WATERMARK_TEXT, WATERMARK_FONT_RANGE, WATERMARK_LINE_RANGE, WATERMARK_TEXT_MAX, watermarkStyle, watermarkText, type WatermarkSettings } from "@/lib/watermark-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
+import { ColorField } from "./color-field";
 
-const HEX = /^#[0-9a-fA-F]{6}$/;
 const input = "h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground";
-
-/** A colour as a picker plus its code. */
-function ColorField({ id, label, value, disabled, onChange }: { id: string; label: string; value: string; disabled: boolean; onChange: (v: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  // Follow the picker (and a reset); a half-typed code is kept until it is valid.
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    setDraft(value);
-  }
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">{label}</label>
-      <div className="flex items-center gap-2">
-        <input type="color" aria-label={`Pick: ${label}`} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="h-9 w-11 cursor-pointer rounded-lg border bg-background p-1 disabled:cursor-not-allowed disabled:opacity-50" />
-        <input
-          id={id}
-          value={draft}
-          maxLength={7}
-          disabled={disabled}
-          aria-invalid={draft.length > 1 && !HEX.test(draft)}
-          onChange={(e) => {
-            const v = e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`;
-            setDraft(v);
-            if (HEX.test(v)) onChange(v.toLowerCase());
-          }}
-          className={`${input} w-28 font-mono aria-invalid:border-destructive`}
-        />
-      </div>
-    </div>
-  );
-}
 
 /** A number with a slider, both bound to the same value. */
 function SizeField({ id, label, unit, value, range, disabled, onChange }: { id: string; label: string; unit: string; value: number; range: { min: number; max: number; step: number }; disabled: boolean; onChange: (v: number) => void }) {

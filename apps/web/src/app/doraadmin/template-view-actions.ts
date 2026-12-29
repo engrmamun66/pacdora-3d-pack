@@ -13,6 +13,7 @@ import { readTemplateWindows } from "@/lib/template-windows";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
 import { loadImportedSource } from "@/server/imported-templates";
+import { readSiteContent } from "@/server/site-content";
 import type { ActionResult } from "./template-category-actions";
 
 const slugParam = z.string().min(2).max(80);
@@ -70,6 +71,8 @@ interface ViewDataBase {
   windows: WindowSpec[];
   /** In the order they were added. */
   productImages: ProductImage[];
+  /** The colour behind them on the site (Admin > Settings > Templates page). */
+  productImageBackground: string;
   /** What is on the box in the product images, null = nothing. */
   artwork: ArtworkChoice | null;
 }
@@ -82,7 +85,7 @@ export async function loadTemplateViewData(slug: string): Promise<{ ok: true; da
   if (!s.success) return { ok: false, message: "Invalid request." };
   const row = await db.template.findUnique({ where: { id: s.data }, select: { source: true, viewSettings: true, productImageKey: true, productImageKeys: true, productArtwork: { select: { id: true, name: true, category: true } }, defaultThickness: true, windows: true } });
   if (!row) return { ok: false, message: "Template not found." };
-  const base: ViewDataBase = { view: readViewSettings(row.viewSettings), windows: readTemplateWindows(row.windows), productImages: productImages(s.data, row), artwork: row.productArtwork };
+  const base: ViewDataBase = { view: readViewSettings(row.viewSettings), windows: readTemplateWindows(row.windows), productImages: productImages(s.data, row), productImageBackground: (await readSiteContent()).content.templatesPage.cards.imageBackground, artwork: row.productArtwork };
   if (row.source === "svg") {
     const src = await loadImportedSource(s.data);
     if (!src) return { ok: false, message: "Template not found." };

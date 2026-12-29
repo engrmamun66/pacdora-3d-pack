@@ -10,6 +10,7 @@ import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/templat
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
+import { STUDIO_BACKDROP_CSS } from "@/components/viewer3d/studio";
 import { boardOf } from "@/lib/board-look";
 import { notify } from "@/lib/notify";
 import { STANDARD_VIEW, type ViewSettings } from "@/lib/view-settings";
@@ -116,7 +117,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
     }
   }
 
-  /** A picture of the box exactly as it is on screen, for the product images. */
+  /** A picture of the box exactly as it is on screen, for the product images. Transparent around the box: the pages put a colour behind it. */
   const shoot = () => {
     // The picture stays clean: the watermark comes off for it and is back before the screen is drawn again.
     flushSync(() => setClean(true));
@@ -170,9 +171,10 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
       <div className="flex min-w-0 flex-col gap-2">
         <div className="mx-auto flex w-full flex-col gap-2" style={{ maxWidth: "min(100%, 52vh)" }}>
           {/* 3:4, the shape of the product image, so what you see is what gets saved. */}
-          <div className="relative overflow-hidden rounded-xl border bg-muted/40">
+          <div className="relative overflow-hidden rounded-xl border" style={{ background: STUDIO_BACKDROP_CSS }}>
             <CartonView
               ref={ref}
+              transparent
               className="aspect-[3/4] w-full"
               geo={built.geo}
               texture={worn?.made?.canvas ?? null}
@@ -258,7 +260,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
           </div>
         </section>
 
-        <ProductImagesPanel slug={slug} initial={data.productImages} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} shoot={shoot} disabled={busy} />
+        <ProductImagesPanel slug={slug} initial={data.productImages} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} shoot={shoot} disabled={busy} />
       </div>
     </div>
   );

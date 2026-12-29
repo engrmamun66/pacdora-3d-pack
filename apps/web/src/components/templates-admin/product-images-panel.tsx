@@ -24,7 +24,7 @@ async function call(url: string, init: RequestInit): Promise<ProductImage[]> {
  * The product images of a template: the artwork the box wears for them, and the pictures taken of it. `shoot` takes a picture of the
  * 3D view as it is on screen (a PNG data URL, null when it is not ready). The template list shows the main one first.
  */
-export function ProductImagesPanel({ slug, initial, artwork, artworkState, onArtwork, shoot, disabled }: { slug: string; initial: ProductImage[]; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; shoot: () => string | null; disabled: boolean }) {
+export function ProductImagesPanel({ slug, initial, background, artwork, artworkState, onArtwork, shoot, disabled }: { slug: string; initial: ProductImage[]; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; shoot: () => string | null; disabled: boolean }) {
   const [images, setImages] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -79,7 +79,7 @@ export function ProductImagesPanel({ slug, initial, artwork, artworkState, onArt
     <section aria-label="Product images" className="flex flex-col gap-3 rounded-xl border p-4">
       <h3 className="flex items-center gap-2 text-sm font-semibold">
         <Images className="size-4" aria-hidden /> Product images
-        <InfoTip label="Product images">Pictures of the box exactly as it is on screen, shown next to the dieline in the template list. The main one comes first; the star makes another one the main one. The artwork is only for these pictures: clients still start with a plain box.</InfoTip>
+        <InfoTip label="Product images">Pictures of the box exactly as it is on screen, shown next to the dieline in the template list. The main one comes first; the star makes another one the main one. The artwork is only for these pictures: clients still start with a plain box. The colour behind the box is set under Settings, Templates page.</InfoTip>
         <span className="ml-auto text-xs font-normal text-muted-foreground tabular-nums">{images.length} of {MAX_PRODUCT_IMAGES}</span>
       </h3>
 
@@ -107,7 +107,7 @@ export function ProductImagesPanel({ slug, initial, artwork, artworkState, onArt
       ) : (
         <ul className="grid grid-cols-3 gap-2" aria-label="Saved product images">
           {images.map((p, i) => (
-            <li key={p.id} className="group/shot relative aspect-[3/4] overflow-hidden rounded-lg border bg-muted/40">
+            <li key={p.id} style={{ backgroundColor: background }} className="group/shot relative aspect-[3/4] overflow-hidden rounded-lg border">
               {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of a stored PNG */}
               <img src={p.url} alt={p.main ? `Product image ${i + 1}, the main one` : `Product image ${i + 1}`} className="size-full object-cover" />
               {p.main ? <span className="pointer-events-none absolute top-1 left-1 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white">Main</span> : null}
