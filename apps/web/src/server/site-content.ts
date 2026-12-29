@@ -14,7 +14,9 @@ const KEY = "site-content";
 export async function getSiteContent(): Promise<SiteContent> {
   "use cache";
   cacheTag(SITE_CONTENT_TAG);
-  cacheLife({ stale: 30, revalidate: 60, expire: 3600 });
+  // `stale` (how long an open tab keeps it) must be 5 minutes or more: below that Next.js leaves it out of the App Shell, and the
+  // header of every public page, which waits for it outside <Suspense>, would hold up each navigation.
+  cacheLife({ stale: 300, revalidate: 60, expire: 3600 });
   try {
     const row = await db.siteSetting.findUnique({ where: { key: KEY }, select: { value: true } });
     return row ? parseSiteContent(row.value) : DEFAULT_CONTENT;
