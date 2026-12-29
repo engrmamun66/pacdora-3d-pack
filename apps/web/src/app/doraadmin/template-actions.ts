@@ -10,6 +10,7 @@ import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometr
 import { MAX_SVG_CHARS } from "@/lib/template-import";
 import { viewAfterTurnChange } from "@/lib/front-view";
 import { isHttpUrl } from "@/lib/http-url";
+import { productImageFiles } from "@/lib/product-images";
 import { isValidSlug } from "@/lib/slug";
 import { templateWindowsSchema } from "@/lib/template-windows";
 import { windowsProblem } from "@/lib/template-windows-check";
@@ -63,14 +64,14 @@ export async function deleteTemplate(slug: string, force = false): Promise<Actio
   await requireSuperAdmin();
   const s = slugParam.safeParse(slug);
   if (!s.success) return { ok: false, message: "Invalid request." };
-  const t = await db.template.findUnique({ where: { id: s.data }, select: { source: true, backgroundKey: true, productImageKey: true, _count: { select: { projects: true } } } });
+  const t = await db.template.findUnique({ where: { id: s.data }, select: { source: true, backgroundKey: true, productImageKey: true, productImageKeys: true, _count: { select: { projects: true } } } });
   if (!t) return { ok: false, message: "Template not found." };
   if (t.source !== "svg") return { ok: false, message: "Built-in templates cannot be deleted. Hide it instead." };
   const inUse = t._count.projects;
   if (inUse > 0 && force !== true) return { ok: false, message: `${inUse} client project(s) use this template. Hide it instead of deleting.`, inUse };
   const pictures = inUse > 0 ? await db.projectCapture.findMany({ where: { project: { templateId: s.data } }, select: { storageKey: true } }) : [];
   await db.$transaction([db.project.deleteMany({ where: { templateId: s.data } }), db.template.delete({ where: { id: s.data } })]);
-  for (const key of [t.backgroundKey, t.productImageKey, ...pictures.map((c) => c.storageKey)]) {
+  for (const key of [t.backgroundKey, ...productImageFiles(t), ...pictures.map((c) => c.storageKey)]) {
     if (key) await storage.delete(key).catch(() => undefined); // the pictures go with the template
   }
   refresh(s.data);
@@ -113,7 +114,8 @@ export async function cloneTemplate(slug: string): Promise<SaveTemplateResult> {
 
   const name = `${t.name.replace(/ \(copy( \d+)?\)$/, "").slice(0, 105)} (copy${id.endsWith("-copy") ? "" : ` ${id.slice(id.lastIndexOf("-") + 1)}`})`;
   const backgroundKey = await copyPicture(t.backgroundKey);
-  const productImageKey = await copyPicture(t.productImageKey);
+  const copies = await Promise.all(productImageFiles(t).map(async (key) => ({ key, copy: await copyPicture(key) })));
+  const imageKeys = copies.flatMap((c) => c.copy ?? []);
   try {
     await db.template.create({
       data: {
@@ -134,7 +136,9 @@ export async function cloneTemplate(slug: string): Promise<SaveTemplateResult> {
         thumbnail: t.thumbnail,
         backgroundKey,
         backgroundMime: backgroundKey ? t.backgroundMime : null,
-        productImageKey,
+        productImageKey: copies.find((c) => c.key === t.productImageKey)?.copy ?? imageKeys[0] ?? null,
+        productImageKeys: imageKeys,
+        productArtworkId: t.productArtworkId,
         defaultThickness: t.defaultThickness,
         viewSettings: t.viewSettings === null ? Prisma.DbNull : (t.viewSettings as Prisma.InputJsonValue),
         windows: t.windows === null ? Prisma.DbNull : (t.windows as Prisma.InputJsonValue),
@@ -144,8 +148,7 @@ export async function cloneTemplate(slug: string): Promise<SaveTemplateResult> {
       },
     });
   } catch (e) {
-    if (backgroundKey) await storage.delete(backgroundKey).catch(() => undefined);
-    if (productImageKey) await storage.delete(productImageKey).catch(() => undefined);
+    for (const key of [backgroundKey, ...imageKeys]) if (key) await storage.delete(key).catch(() => undefined);
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return { ok: false, message: "A template with that address already exists. Try again." };
     throw e;
   }

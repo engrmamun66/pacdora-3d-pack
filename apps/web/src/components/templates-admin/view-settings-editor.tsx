@@ -1,9 +1,9 @@
 "use client";
 
 import { InfoTip } from "./help-tip";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDownLeft, ArrowUpRight, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ImageDown, Minus, Plus, RotateCcw, RotateCw, Save, Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Minus, Plus, RotateCcw, RotateCw, Save, Trash2 } from "lucide-react";
 import { applyWindows, createImportedGenerator, generateDieline, type DielineGeometry, type FlatDieline, type WindowSpec, type WatermarkSpec } from "@packaging/dieline-engine";
 import { importedStartParams } from "@/lib/imported-start";
 import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/template-view-actions";
@@ -14,6 +14,8 @@ import { boardOf } from "@/lib/board-look";
 import { notify } from "@/lib/notify";
 import { STANDARD_VIEW, type ViewSettings } from "@/lib/view-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
+import type { BoxTexture } from "./artwork-texture";
+import { ProductImagesPanel } from "./product-images-panel";
 
 /** Dieline geometry of a template at its default size (what clients see first). */
 export function geometryForViewData(data: TemplateViewData, windows: readonly WindowSpec[] = data.windows): DielineGeometry {
@@ -75,7 +77,8 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const [progress, setProgress] = useState((data.view ?? STANDARD_VIEW).progress);
   const [busy, setBusy] = useState(false);
   const [clean, setClean] = useState(false); // true only while the product image is taken: the box without its watermark
-  const [productImage, setProductImage] = useState<string | null>(data.productImage);
+  const [artwork, setArtwork] = useState(data.artwork); // on the box for the product images
+  const [texture, setTexture] = useState<{ id: string; geo: DielineGeometry; made: BoxTexture | null } | null>(null); // `made` null = it could not be loaded
   const built = useMemo(() => {
     try {
       return { geo: geometryForViewData(data, windows ?? data.windows), error: null };
@@ -113,46 +116,14 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
     }
   }
 
-  /** Take a picture of the box exactly as it is on screen and keep it as the template's list image. */
-  async function saveProductImage() {
-    // The list image stays clean: the watermark comes off for the picture and is back before the screen is drawn again.
+  /** A picture of the box exactly as it is on screen, for the product images. */
+  const shoot = () => {
+    // The picture stays clean: the watermark comes off for it and is back before the screen is drawn again.
     flushSync(() => setClean(true));
-    const url = ref.current?.snapshot(PRODUCT_IMAGE);
+    const url = ref.current?.snapshot(PRODUCT_IMAGE) ?? null;
     setClean(false);
-    if (!url) return notify.error("The 3D view is not ready yet.");
-    setBusy(true);
-    try {
-      const blob = await (await fetch(url)).blob();
-      const body = new FormData();
-      body.set("slug", slug);
-      body.set("file", new File([blob], `${slug}.png`, { type: "image/png" }));
-      const res = await fetch("/api/doraadmin/template-product-image", { method: "POST", body });
-      const out = (await res.json().catch(() => ({}))) as { error?: string; url?: string };
-      if (!res.ok || !out.url) throw new Error(out.error ?? `Could not save the image (${res.status}).`);
-      setProductImage(out.url);
-      notify.success("Product image saved", { description: "The template list now shows this picture." });
-      onDone?.();
-    } catch (e) {
-      notify.error(e instanceof Error ? e.message : "Could not save the image. Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeProductImage() {
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/doraadmin/template-product-image?slug=${encodeURIComponent(slug)}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Could not remove the image.");
-      setProductImage(null);
-      notify.success("Product image removed");
-      onDone?.();
-    } catch (e) {
-      notify.error(e instanceof Error ? e.message : "Could not remove the image.");
-    } finally {
-      setBusy(false);
-    }
-  }
+    return url;
+  };
 
   async function clear() {
     setBusy(true);
@@ -176,30 +147,54 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
 
   const board = useMemo(() => (built.geo ? boardOf(built.geo) : null), [built.geo]);
 
+  const geo = built.geo;
+  const artworkId = artwork?.id ?? null;
+  const boardColor = board?.color ?? null;
+  useEffect(() => {
+    if (!geo || !artworkId || !boardColor) return;
+    let live = true;
+    void import("./artwork-texture")
+      .then((m) => m.artworkTexture(geo, artworkId, boardColor))
+      .catch(() => null)
+      .then((made) => live && setTexture({ id: artworkId, geo, made }));
+    return () => {
+      live = false;
+    };
+  }, [geo, artworkId, boardColor]);
+  const worn = texture && texture.id === artworkId && texture.geo === geo ? texture : null; // the texture of this box and this artwork, not of the ones before
+  const artworkState = !artworkId || worn?.made ? "ready" : worn ? "failed" : "loading";
+
   if (!built.geo || !board) return <p role="alert" className="text-sm text-destructive">{built.error}</p>;
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div className="flex min-w-0 flex-col gap-2">
-        {/* 3:4, the shape of the product image, so what you see is what gets saved. */}
-        <div className="relative mx-auto w-full overflow-hidden rounded-xl border bg-muted/40" style={{ maxWidth: "min(100%, 52vh)" }}>
-          <CartonView
-            ref={ref}
-            className="aspect-[3/4] w-full"
-            geo={built.geo}
-            texture={null}
-            textureRect={null}
-            progress={progress}
-            outsideColor={board.color}
-            insideColor={board.look.inside}
-            thickness={board.thickness}
-            boardGrain={board.look.grain}
-            boardEdge={{ color: board.look.edge, flute: board.look.flute }}
-            surface={board.look.surface}
-            watermark={clean ? null : watermark}
-            initialView={startView}
-            onViewChange={(v) => setLive((old) => ({ ...v, progress: old.progress }))}
-          />
-          <GridToggle viewRef={ref} />
+        <div className="mx-auto flex w-full flex-col gap-2" style={{ maxWidth: "min(100%, 52vh)" }}>
+          {/* 3:4, the shape of the product image, so what you see is what gets saved. */}
+          <div className="relative overflow-hidden rounded-xl border bg-muted/40">
+            <CartonView
+              ref={ref}
+              className="aspect-[3/4] w-full"
+              geo={built.geo}
+              texture={worn?.made?.canvas ?? null}
+              textureRect={worn?.made?.rect ?? null}
+              progress={progress}
+              outsideColor={board.color}
+              insideColor={board.look.inside}
+              thickness={board.thickness}
+              boardGrain={board.look.grain}
+              boardEdge={{ color: board.look.edge, flute: board.look.flute }}
+              surface={board.look.surface}
+              watermark={clean ? null : watermark}
+              initialView={startView}
+              onViewChange={(v) => setLive((old) => ({ ...v, progress: old.progress }))}
+            />
+            <GridToggle viewRef={ref} />
+          </div>
+          <label className="flex items-center gap-3 rounded-xl border px-3 py-2 text-sm">
+            <span className="text-muted-foreground">Folded</span>
+            <RangeSlider min={0} max={100} value={Math.round(progress * 100)} aria-label="How far the box is folded" className="min-w-0 flex-1" onChange={(e) => move({ progress: Number(e.target.value) / 100 })} />
+            <span className="w-10 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
+          </label>
         </div>
         <p className="flex items-center gap-1 text-xs text-muted-foreground">
           Camera
@@ -253,13 +248,6 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               <PadButton label="Zoom in" onClick={() => move({ zoom: clamp(current.zoom * STEP.zoom, 0.2, 10) })}><Plus className="size-4" aria-hidden /></PadButton>
             </span>
           </div>
-          <label className="grid grid-cols-[110px_1fr] items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Folded</span>
-            <span className="flex items-center gap-2">
-              <RangeSlider min={0} max={100} value={Math.round(progress * 100)} aria-label="How far the box is folded" className="flex-1" onChange={(e) => move({ progress: Number(e.target.value) / 100 })} />
-              <span className="w-10 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
-            </span>
-          </label>
           <div className="flex flex-col gap-2 border-t pt-3">
             <Button type="button" size="lg" className="w-full" disabled={busy} onClick={() => void save()}><Save className="size-4" aria-hidden /> Save view</Button>
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -270,29 +258,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
           </div>
         </section>
 
-        <section aria-label="Product image" className="flex flex-col gap-3 rounded-xl border p-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold"><ImageDown className="size-4" aria-hidden /> Product image <InfoTip label="Product image">{productImage ? "Shown next to the dieline in the template list." : "A picture of the box exactly as it is on screen. The template list shows it next to the dieline."}</InfoTip></h3>
-          <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3">
-            {productImage ? (
-              // eslint-disable-next-line @next/next/no-img-element -- admin preview of a stored PNG
-              <img src={productImage} alt="The saved product image" className="aspect-[3/4] w-full rounded-lg border bg-muted/40 object-cover" />
-            ) : (
-              <div className="grid aspect-[3/4] w-full place-items-center rounded-lg border border-dashed bg-muted/30 text-muted-foreground">
-                <span className="flex flex-col items-center gap-1 text-[11px]"><ImageDown className="size-5" aria-hidden /> No image</span>
-              </div>
-            )}
-            <div className="flex min-w-0 flex-col justify-between gap-2">
-              <div className="flex flex-col gap-1.5">
-                <Button type="button" size="lg" className="w-full whitespace-nowrap" disabled={busy || !built.geo} onClick={() => void saveProductImage()}>
-                  <ImageDown className="size-4" aria-hidden /> {productImage ? "Replace image" : "Save as product image"}
-                </Button>
-                {productImage ? (
-                  <Button type="button" variant="ghost" size="sm" className="self-start text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy} onClick={() => void removeProductImage()}><Trash2 aria-hidden /> Remove image</Button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </section>
+        <ProductImagesPanel slug={slug} initial={data.productImages} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} shoot={shoot} disabled={busy} />
       </div>
     </div>
   );

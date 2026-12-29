@@ -6,7 +6,9 @@ import { Prisma } from "@/generated/prisma/client";
 import type { FoldSetup, WindowSpec } from "@packaging/dieline-engine";
 import { getPreset } from "@packaging/dieline-engine";
 import type { FlatDielineData } from "@packaging/svg-import";
+import { isBackgroundCategory } from "@/lib/artwork-meta";
 import { readViewSettings, viewSettingsSchema, type ViewSettings } from "@/lib/view-settings";
+import { productImages, type ProductImage } from "@/lib/product-images";
 import { readTemplateWindows } from "@/lib/template-windows";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
@@ -36,25 +38,58 @@ export async function saveTemplateView(slug: string, view: unknown): Promise<Act
   return { ok: true, message: value ? "Starting 3D view saved." : "Starting 3D view cleared." };
 }
 
-export type TemplateViewData =
-  | { kind: "builtin"; generatorId: string; params: Record<string, unknown>; view: ViewSettings | null; productImage: string | null; windows: WindowSpec[] }
-  | { kind: "imported"; templateId: string; flat: FlatDielineData; fold: FoldSetup; view: ViewSettings | null; productImage: string | null; windows: WindowSpec[] };
+/** A picture of the artwork library, as the picker of the product images lists it. */
+export interface ArtworkChoice {
+  id: string;
+  name: string;
+  category: string;
+}
+
+/** The whole artwork library, box backgrounds first: they are made to cover a box. */
+export async function loadArtworkChoices(): Promise<ArtworkChoice[]> {
+  await requireSuperAdmin();
+  const rows = await db.artworkItem.findMany({ orderBy: [{ category: "asc" }, { createdAt: "desc" }], select: { id: true, name: true, category: true }, take: 2000 });
+  const [covers, others] = [rows.filter((r) => isBackgroundCategory(r.category)), rows.filter((r) => !isBackgroundCategory(r.category))];
+  return [...covers, ...others];
+}
+
+/** Remember the artwork the product images of a template are made with (null = the plain board). Clients' projects are not touched. */
+export async function saveProductArtwork(slug: string, artworkId: string | null): Promise<ActionResult> {
+  await requireSuperAdmin();
+  const s = slugParam.safeParse(slug);
+  const a = z.string().min(1).max(60).nullable().safeParse(artworkId);
+  if (!s.success || !a.success) return { ok: false, message: "Invalid request." };
+  if (a.data !== null && !(await db.artworkItem.findUnique({ where: { id: a.data }, select: { id: true } }))) return { ok: false, message: "That artwork is no longer in the library." };
+  const r = await db.template.updateMany({ where: { id: s.data }, data: { productArtworkId: a.data } });
+  if (r.count === 0) return { ok: false, message: "Template not found." };
+  return { ok: true, message: a.data === null ? "Artwork removed from the box." : "Artwork saved for the product images." };
+}
+
+interface ViewDataBase {
+  view: ViewSettings | null;
+  windows: WindowSpec[];
+  /** In the order they were added. */
+  productImages: ProductImage[];
+  /** What is on the box in the product images, null = nothing. */
+  artwork: ArtworkChoice | null;
+}
+export type TemplateViewData = ViewDataBase & ({ kind: "builtin"; generatorId: string; params: Record<string, unknown> } | { kind: "imported"; templateId: string; flat: FlatDielineData; fold: FoldSetup });
 
 /** What the 3D view editor needs for one template (loaded when the editor opens). */
 export async function loadTemplateViewData(slug: string): Promise<{ ok: true; data: TemplateViewData } | { ok: false; message: string }> {
   await requireSuperAdmin();
   const s = slugParam.safeParse(slug);
   if (!s.success) return { ok: false, message: "Invalid request." };
-  const row = await db.template.findUnique({ where: { id: s.data }, select: { source: true, viewSettings: true, productImageKey: true, defaultThickness: true, windows: true } });
+  const row = await db.template.findUnique({ where: { id: s.data }, select: { source: true, viewSettings: true, productImageKey: true, productImageKeys: true, productArtwork: { select: { id: true, name: true, category: true } }, defaultThickness: true, windows: true } });
   if (!row) return { ok: false, message: "Template not found." };
-  const productImage = row.productImageKey ? `/api/templates/${s.data}/product-image?v=${row.productImageKey.slice("templates/".length, -4)}` : null;
+  const base: ViewDataBase = { view: readViewSettings(row.viewSettings), windows: readTemplateWindows(row.windows), productImages: productImages(s.data, row), artwork: row.productArtwork };
   if (row.source === "svg") {
     const src = await loadImportedSource(s.data);
     if (!src) return { ok: false, message: "Template not found." };
     if (!src.fold) return { ok: false, message: "This template has no 3D fold yet. Set it up first." };
-    return { ok: true, data: { kind: "imported", templateId: src.templateId, flat: src.flat, fold: src.fold, view: readViewSettings(row.viewSettings), productImage, windows: readTemplateWindows(row.windows) } };
+    return { ok: true, data: { ...base, kind: "imported", templateId: src.templateId, flat: src.flat, fold: src.fold } };
   }
   const preset = getPreset(s.data);
   if (!preset) return { ok: false, message: "Template not found." };
-  return { ok: true, data: { kind: "builtin", generatorId: preset.generatorId, params: { ...preset.defaults, ...(row.defaultThickness ? { thickness: row.defaultThickness } : {}) }, view: readViewSettings(row.viewSettings), productImage, windows: readTemplateWindows(row.windows) } };
+  return { ok: true, data: { ...base, kind: "builtin", generatorId: preset.generatorId, params: { ...preset.defaults, ...(row.defaultThickness ? { thickness: row.defaultThickness } : {}) } } };
 }

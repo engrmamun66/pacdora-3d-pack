@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { imageSize, imageSizeProblem } from "@packaging/vector-scene/images";
 import { Prisma } from "@/generated/prisma/client";
 import { MAX_UPLOAD_BYTES, sniffImage } from "@/lib/image-sniff";
+import { productImageFiles, shownProductImages } from "@/lib/product-images";
 import { isPublicStatus } from "@/lib/template-status";
 import { transferItem, type CheckedItem, type TransferPicture } from "@/lib/template-transfer-item";
 import { db } from "./db";
@@ -19,12 +20,15 @@ export async function exportTemplateLine(id: string): Promise<string | null> {
   const row = await db.template.findFirst({
     where: { id, source: "svg" },
     select: {
-      id: true, name: true, description: true, sourceUrl: true, status: true, sortOrder: true, updatedAt: true, geometry: true, viewSettings: true, windows: true, backgroundKey: true, productImageKey: true,
+      id: true, name: true, description: true, sourceUrl: true, status: true, sortOrder: true, updatedAt: true, geometry: true, viewSettings: true, windows: true, backgroundKey: true, productImageKey: true, productImageKeys: true, productArtworkId: true,
       categories: { select: { kind: true, slug: true, name: true }, orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
     },
   });
   if (!row?.geometry) return null;
-  return JSON.stringify(transferItem(row, { background: await exportPicture(row.backgroundKey), productImage: await exportPicture(row.productImageKey) }));
+  const more = await Promise.all(shownProductImages(row).slice(1).map(exportPicture));
+  // One lost file and the others stay home too: the importing site then keeps its own pictures instead of losing one.
+  const moreImages = more.some((p) => !p) ? undefined : more.filter((p) => p != null);
+  return JSON.stringify(transferItem(row, { background: await exportPicture(row.backgroundKey), productImage: await exportPicture(row.productImageKey), moreImages }));
 }
 
 type Picture = { bytes: Buffer; key: string; mime: string };
@@ -45,7 +49,7 @@ function readPicture(p: TransferPicture, what: string, pngOnly: boolean): { ok: 
  * every database has its own ids, and made when missing. The file's "last updated" time is kept: see transferState().
  */
 export async function importTemplateItem(item: CheckedItem, update: boolean): Promise<{ ok: true; created: boolean } | { ok: false; status: number; message: string }> {
-  const existing = await db.template.findUnique({ where: { id: item.id }, select: { source: true, backgroundKey: true, productImageKey: true } });
+  const existing = await db.template.findUnique({ where: { id: item.id }, select: { source: true, backgroundKey: true, productImageKey: true, productImageKeys: true } });
   if (existing && existing.source !== "svg") return { ok: false, status: 409, message: "A built-in template has this address." };
   if (existing && !update) return { ok: false, status: 409, message: "A template with this address is already here." };
 
@@ -53,6 +57,17 @@ export async function importTemplateItem(item: CheckedItem, update: boolean): Pr
   if (!background.ok) return { ...background, status: 422 };
   const product = readPicture(item.productImage, "product image", true);
   if (!product.ok) return { ...product, status: 422 };
+  const more: Picture[] = [];
+  for (const p of item.moreImages ?? []) {
+    const r = readPicture(p, "product image", true);
+    if (!r.ok) return { ...r, status: 422 };
+    if (r.picture) more.push(r.picture);
+  }
+  // What the file does not have stays as it is here.
+  const mainKey = product.picture === undefined ? (existing?.productImageKey ?? null) : (product.picture?.key ?? null);
+  const others = item.moreImages ? more.map((p) => p.key) : existing ? shownProductImages(existing).slice(1) : [];
+  const productImageKeys = [...(mainKey ? [mainKey] : []), ...others];
+  const artwork = item.productArtworkId ? await db.artworkItem.findUnique({ where: { id: item.productArtworkId }, select: { id: true } }) : null;
 
   const data = {
     name: item.name,
@@ -69,11 +84,13 @@ export async function importTemplateItem(item: CheckedItem, update: boolean): Pr
     viewSettings: item.viewSettings ?? Prisma.DbNull,
     windows: item.windows.length > 0 ? (item.windows as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
     ...(background.picture === undefined ? {} : { backgroundKey: background.picture?.key ?? null, backgroundMime: background.picture?.mime ?? null }),
-    ...(product.picture === undefined ? {} : { productImageKey: product.picture?.key ?? null }),
+    productImageKey: productImageKeys[0] ?? null,
+    productImageKeys,
+    ...(artwork || item.productArtworkId === null ? { productArtworkId: artwork?.id ?? null } : {}),
     updatedAt: new Date(item.updatedAt),
   };
 
-  const added = [background.picture, product.picture].filter((p) => p != null);
+  const added = [background.picture, product.picture, ...more].filter((p) => p != null);
   try {
     for (const p of added) await storage.put(p.key, p.bytes);
     await db.$transaction(async (tx) => {
@@ -92,6 +109,7 @@ export async function importTemplateItem(item: CheckedItem, update: boolean): Pr
   }
   // The replaced pictures are no longer used.
   if (existing?.backgroundKey && background.picture !== undefined) await storage.delete(existing.backgroundKey).catch(() => undefined);
-  if (existing?.productImageKey && product.picture !== undefined) await storage.delete(existing.productImageKey).catch(() => undefined);
+  const kept = new Set(productImageKeys);
+  for (const key of existing ? productImageFiles(existing) : []) if (!kept.has(key)) await storage.delete(key).catch(() => undefined);
   return { ok: true, created: !existing };
 }

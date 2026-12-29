@@ -459,6 +459,12 @@ dialog.drop-dialog[open]::backdrop {
 }
 .flap:hover > .flap-corner, .flap:focus-within > .flap-corner { width: 26px; height: 26px; }
 
+/* Product images: the new picture pushes the old one out (components/templates/product-images.tsx). --slide: 1 = to the left, -1 = to the right. */
+.slide-in { animation: slide-in 0.45s cubic-bezier(0.22, 0.61, 0.36, 1); }
+.slide-out { transform: translateX(calc(-100% * var(--slide, 1))); animation: slide-out 0.45s cubic-bezier(0.22, 0.61, 0.36, 1); }
+@keyframes slide-in { from { transform: translateX(calc(100% * var(--slide, 1))); } }
+@keyframes slide-out { from { transform: none; } }
+
 /* A crease: the blue dashed line of a dieline, as a divider. */
 .crease-line { height: 0; border-top: 1.5px dashed var(--crease); opacity: 0.55; }
 .crease-border-b { border-bottom: 1.5px dashed color-mix(in oklab, var(--crease) 55%, transparent); }
@@ -520,6 +526,7 @@ dialog.drop-dialog[open]::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .pack-box { animation: none; }
   .flap > .flap-corner, .cta, .marks-hover::before, .marks-hover::after { transition: none; }
+  .slide-in, .slide-out { animation: none; }
 }
 
 /*

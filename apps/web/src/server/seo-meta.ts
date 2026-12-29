@@ -23,7 +23,7 @@ export async function pageMetadata(key: SeoPageKey, path: string): Promise<Metad
 }
 
 /** Metadata of one template's public page: its own name and description, inside the site's pattern. */
-export async function templateMetadata(t: { id: string; name: string; description: string; productImage: string | null }): Promise<Metadata> {
+export async function templateMetadata(t: { id: string; name: string; description: string; productImages: string[] }): Promise<Metadata> {
   const [seo, identity] = await Promise.all([getSeoSettings(), getSiteIdentity()]);
   const title = fullTitle(`${t.name} dieline template`, seo, identity.title);
   const description = (t.description.trim() || `${t.name} dieline: enter your own size, add artwork, fold it in 3D and export print-ready files.`).slice(0, 200);
@@ -32,7 +32,7 @@ export async function templateMetadata(t: { id: string; name: string; descriptio
     title: { absolute: title },
     description,
     alternates: { canonical: path },
-    openGraph: { type: "website", siteName: identity.title, title, description, url: path, ...(t.productImage ? { images: [{ url: t.productImage, alt: `${t.name}, folded` }] } : {}) },
+    openGraph: { type: "website", siteName: identity.title, title, description, url: path, ...(t.productImages[0] ? { images: [{ url: t.productImages[0], alt: `${t.name}, folded` }] } : {}) },
     twitter: { card: "summary_large_image", title, description },
   };
 }

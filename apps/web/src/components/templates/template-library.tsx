@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { ProductImages } from "./product-images";
 import type { PublicCategory, PublicTemplate } from "@/server/templates-public";
 
 /**
@@ -91,34 +92,39 @@ export function TemplateLibrary({ items, categories, children }: { items: Public
           <p className="py-12 text-center text-sm text-muted-foreground">No templates match.</p>
         ) : (
           <ul className="grid gap-5 sm:grid-cols-2">
-            {filtered.map((t) => (
-              <li key={t.id}>
-                <Link href={`/template/dieline/${t.id}`} target="_blank" rel="noopener" className="sheet marks-hover flap group flex h-full flex-col outline-none transition-transform duration-200 hover:-translate-y-1 focus-visible:ring-3 focus-visible:ring-ring/50">
-                  <span className="flap-corner" aria-hidden />
-                  <div className="paper-grid-soft relative m-2 flex aspect-[5/3] overflow-hidden rounded-lg border">
-                    {/* Dieline on the left (55%), the 3D picture an admin saved on the right (45%): in a 5:3 card that part is 3:4, the shape of the picture, so nothing is cut off. Without a picture the dieline fills the card. */}
-                    <div className={`flex items-center justify-center p-4 ${t.productImage ? "basis-[55%]" : "basis-full"}`}>
-                      {t.thumbnail ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
-                        <img src={t.thumbnail} alt="" className="size-full object-contain transition-transform duration-300 group-hover:scale-[1.05]" />
-                      ) : null}
-                    </div>
-                    {t.productImage ? (
-                      <div className="basis-[45%] overflow-hidden bg-[#f4f4f2] dark:bg-muted">
-                        {/* eslint-disable-next-line @next/next/no-img-element -- stored PNG, served by our own route */}
-                        <img src={t.productImage} alt={`${t.name}, folded`} className="size-full object-cover" loading="lazy" />
-                      </div>
-                    ) : null}
-                    {t.has3d ? <span className="absolute top-2 left-2 rounded-full bg-[var(--ink,#16213a)] px-2 py-0.5 font-mono text-[11px] font-medium text-white">3D</span> : null}
-                  </div>
-                  <span className="font-display px-4 pt-1.5 pb-4 text-base font-semibold tracking-tight">{t.name}<span className="sr-only"> (opens in a new tab)</span></span>
-                </Link>
-              </li>
-            ))}
+            {filtered.map((t) => <TemplateCard key={t.id} t={t} />)}
           </ul>
         )}
       </div>
     </div>
+  );
+}
+
+/** One template of the grid. With the mouse on the card its product images change by themselves (not while it is on the picture). */
+function TemplateCard({ t }: { t: PublicTemplate }) {
+  const [over, setOver] = useState(false);
+  const href = `/template/dieline/${t.id}`;
+  return (
+    // The name is the link and its ::after covers the card, so the picture (with its own link and buttons) can sit on top of it.
+    <li
+      onPointerEnter={(e) => setOver(e.pointerType !== "touch")}
+      onPointerLeave={() => setOver(false)}
+      className="sheet marks-hover flap group flex h-full flex-col transition-transform duration-200 hover:-translate-y-1 has-[>a:focus-visible]:ring-3 has-[>a:focus-visible]:ring-ring/50"
+    >
+      <span className="flap-corner" aria-hidden />
+      <div className="paper-grid-soft relative m-2 flex aspect-[5/3] overflow-hidden rounded-lg border">
+        {/* Dieline on the left (55%), the 3D pictures an admin saved on the right (45%): in a 5:3 card that part is 3:4, the shape of the pictures, so nothing is cut off. Without a picture the dieline fills the card. */}
+        <div className={`flex items-center justify-center p-4 ${t.productImages.length ? "basis-[55%]" : "basis-full"}`}>
+          {t.thumbnail ? (
+            // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
+            <img src={t.thumbnail} alt="" className="size-full object-contain transition-transform duration-300 group-hover:scale-[1.05]" />
+          ) : null}
+        </div>
+        <ProductImages images={t.productImages} name={t.name} playing={over} href={href} className="basis-[45%]" />
+        {t.has3d ? <span className="absolute top-2 left-2 rounded-full bg-[var(--ink,#16213a)] px-2 py-0.5 font-mono text-[11px] font-medium text-white">3D</span> : null}
+      </div>
+      <Link href={href} target="_blank" rel="noopener" className="font-display px-4 pt-1.5 pb-4 text-base font-semibold tracking-tight outline-none after:absolute after:inset-0">{t.name}<span className="sr-only"> (opens in a new tab)</span></Link>
+    </li>
   );
 }
 

@@ -3,6 +3,7 @@ import { createImportedGenerator, type FlatDieline, type WindowSpec } from "@pac
 import { toFlatDieline, type ImportedDieline } from "@packaging/svg-import";
 import { isHttpUrl } from "@/lib/http-url";
 import { importedStartParams } from "@/lib/imported-start";
+import { MAX_PRODUCT_IMAGES } from "@/lib/product-images";
 import { isValidSlug } from "@/lib/slug";
 import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometry";
 import { TEMPLATE_STATUS_VALUES } from "@/lib/template-status";
@@ -49,10 +50,19 @@ const itemSchema = z.object({
   windows: templateWindowsSchema,
   background: picture,
   productImage: picture,
+  /** The product images after the main one. Absent (an older file, or a lost picture) = the importing site keeps what it has. */
+  moreImages: z.array(z.object({ data: z.base64() })).max(MAX_PRODUCT_IMAGES - 1).optional(),
+  /** Id of the library picture the product images are made with. The ready-made library has the same ids on every site; an unknown one is left out. */
+  productArtworkId: z.string().min(1).max(60).nullable().optional(),
 });
 
 export type TransferItem = z.input<typeof itemSchema>;
 export type TransferPicture = z.infer<typeof picture>;
+export interface TransferPictures {
+  background: TransferPicture;
+  productImage: TransferPicture;
+  moreImages: { data: string }[] | undefined;
+}
 
 /** The columns of a template row that travel. */
 export interface TransferRow {
@@ -66,11 +76,12 @@ export interface TransferRow {
   geometry: unknown;
   viewSettings: unknown;
   windows: unknown;
+  productArtworkId: string | null;
   categories: { kind: string; slug: string; name: string }[];
 }
 
 /** One template as a line of the export file. */
-export function transferItem(row: TransferRow, pictures: { background: TransferPicture; productImage: TransferPicture }): TransferItem {
+export function transferItem(row: TransferRow, pictures: TransferPictures): TransferItem {
   const g = row.geometry as StoredGeometry;
   return {
     id: row.id,
@@ -84,6 +95,7 @@ export function transferItem(row: TransferRow, pictures: { background: TransferP
     geometry: { base: g.full ?? g.dieline, excluded: g.excluded ?? [], roles: g.roles, options: g.options, fold: g.fold, referenceStyles: g.referenceStyles ?? [] },
     viewSettings: readViewSettings(row.viewSettings),
     windows: readTemplateWindows(row.windows) as TransferItem["windows"],
+    productArtworkId: row.productArtworkId,
     ...pictures,
   };
 }

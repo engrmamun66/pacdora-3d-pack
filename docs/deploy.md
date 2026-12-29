@@ -37,7 +37,7 @@ Templates are prepared on the local site and moved as a file. A deploy does not 
    - *New* and *Changed in the file* are ticked. *Changed here* (edited on production after the version in the file) is not: importing it replaces those edits.
    - Templates with any status but Draft and Hide are public at once. Missing categories are created.
 - Deploy the same version of the app on both sides first.
-- Templates are sent one by one, so a big file is fine. The largest single request is 45 MB (a template with two 10 MB pictures): Caddy has no limit by default, nginx needs `client_max_body_size 45m;`.
+- Templates are sent one by one, so a big file is fine. The largest single request is 45 MB (a template with its background and up to 8 product images, about 0.5 MB each): Caddy has no limit by default, nginx needs `client_max_body_size 45m;`.
 - Built-in templates and client projects are not part of the file.
 
 ## 3. Backups

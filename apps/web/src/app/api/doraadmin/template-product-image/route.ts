@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { MAX_UPLOAD_BYTES, sniffImage } from "@/lib/image-sniff";
+import { changeProductImages, productImages, type ProductImageChange, type ProductImageColumns } from "@/lib/product-images";
 import { auth } from "@/server/auth";
 import { db } from "@/server/db";
 import { isSameOrigin } from "@/server/same-origin";
@@ -26,7 +27,26 @@ const refresh = (slug: string) => {
   revalidatePath(`/template/dieline/${slug}`);
 };
 
-/** Save the 3D picture a template shows in the template list. Multipart fields: "slug", "file" (PNG, 10 MB max). */
+const validSlug = (v: unknown): v is string => typeof v === "string" && v.length >= 2 && v.length <= 80;
+const validId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/.test(v);
+
+/** Change the list of a template's pictures. The row is locked, so two admins at once never lose a picture. Answers with the new list. */
+async function change(slug: string, what: ProductImageChange): Promise<Response> {
+  const r = await db.$transaction(async (tx): Promise<{ status: number; message: string } | { columns: ProductImageColumns; dropped: string[] }> => {
+    const [row] = await tx.$queryRaw<ProductImageColumns[]>`SELECT "productImageKey", "productImageKeys" FROM "template" WHERE "id" = ${slug} FOR UPDATE`;
+    if (!row) return { status: 404, message: "Template not found." };
+    const next = changeProductImages(row, what);
+    if (typeof next === "string") return { status: 409, message: next };
+    await tx.template.update({ where: { id: slug }, data: next.columns });
+    return next;
+  });
+  if ("message" in r) return fail(r.status, r.message);
+  for (const key of r.dropped) await storage.delete(key).catch(() => undefined);
+  refresh(slug);
+  return NextResponse.json({ images: productImages(slug, r.columns) }, { status: what.kind === "add" ? 201 : 200 });
+}
+
+/** Add a product image. Multipart fields: "slug", "file" (PNG, 10 MB max) and, to put it in the place of another one, "replace" (the id of that picture). */
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return fail(403, "Cross-site request rejected.");
   if (!(await adminId(request))) return fail(403, "Super admin only.");
@@ -43,7 +63,8 @@ export async function POST(request: Request) {
   }
   const slug = form.get("slug");
   const file = form.get("file");
-  if (typeof slug !== "string" || slug.length < 2 || slug.length > 80) return fail(400, "Invalid template.");
+  const replace = form.get("replace");
+  if (!validSlug(slug) || (replace !== null && !validId(replace))) return fail(400, "Invalid template.");
   if (!(file instanceof File) || file.size === 0) return fail(400, "No file uploaded.");
   if (file.size > MAX_UPLOAD_BYTES) return fail(413, "File is larger than 10 MB.");
 
@@ -53,36 +74,33 @@ export async function POST(request: Request) {
   const problem = imageSizeProblem(imageSize(bytes, type.mime));
   if (problem) return fail(422, `This image cannot be used: ${problem}.`);
 
-  const t = await db.template.findUnique({ where: { id: slug }, select: { productImageKey: true } });
-  if (!t) return fail(404, "Template not found.");
-
   const key = `templates/${randomUUID()}.png`;
   try {
     await storage.put(key, bytes);
   } catch {
     return fail(500, "Could not store the file.");
   }
-  try {
-    await db.template.update({ where: { id: slug }, data: { productImageKey: key } });
-  } catch {
-    await storage.delete(key);
-    return fail(500, "Could not save the template.");
-  }
-  if (t.productImageKey) await storage.delete(t.productImageKey).catch(() => undefined);
-  refresh(slug);
-  return NextResponse.json({ ok: true, url: `/api/templates/${slug}/product-image?v=${key.slice("templates/".length, -4)}` }, { status: 201 });
+  const res = await change(slug, replace ? { kind: "replace", id: replace, key } : { kind: "add", key }).catch(() => fail(500, "Could not save the template."));
+  if (!res.ok) await storage.delete(key).catch(() => undefined);
+  return res;
 }
 
-/** Remove a template's product image. Query: ?slug= */
-export async function DELETE(request: Request) {
+/** Make a picture the main one. Query: ?slug=&image=<id> */
+export function PATCH(request: Request) {
+  return changeOne(request, "main");
+}
+
+/** Delete a picture. Query: ?slug=&image=<id> */
+export function DELETE(request: Request) {
+  return changeOne(request, "remove");
+}
+
+async function changeOne(request: Request, kind: "main" | "remove") {
   if (!isSameOrigin(request)) return fail(403, "Cross-site request rejected.");
   if (!(await adminId(request))) return fail(403, "Super admin only.");
-  const slug = new URL(request.url).searchParams.get("slug") ?? "";
-  if (slug.length < 2 || slug.length > 80) return fail(400, "Invalid template.");
-  const t = await db.template.findUnique({ where: { id: slug }, select: { productImageKey: true } });
-  if (!t) return fail(404, "Template not found.");
-  await db.template.update({ where: { id: slug }, data: { productImageKey: null } });
-  if (t.productImageKey) await storage.delete(t.productImageKey).catch(() => undefined);
-  refresh(slug);
-  return NextResponse.json({ ok: true });
+  const q = new URL(request.url).searchParams;
+  const slug = q.get("slug");
+  const id = q.get("image");
+  if (!validSlug(slug) || !validId(id)) return fail(400, "Invalid template.");
+  return change(slug, { kind, id });
 }

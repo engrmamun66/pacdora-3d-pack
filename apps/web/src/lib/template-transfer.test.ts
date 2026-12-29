@@ -58,22 +58,34 @@ describe("template item", () => {
   if (!built.ok) throw new Error(built.message);
   const row = {
     id: "small-box", name: "Small box", description: "", sourceUrl: "https://example.com/a", status: "published", sortOrder: 10, updatedAt: new Date("2026-12-28T10:00:00.123Z"),
-    geometry: built.geometry, viewSettings: null, windows: null, categories: [{ kind: "use", slug: "food", name: "Food" }],
+    geometry: built.geometry, viewSettings: null, windows: null, productArtworkId: "seed-bgimg-01", categories: [{ kind: "use", slug: "food", name: "Food" }],
   };
-  const travel = (over: object = {}) => JSON.parse(JSON.stringify({ ...transferItem(row, { background: null, productImage: { data: "iVBORw0=" } }), ...over })) as Record<string, unknown>;
+  const travel = (over: object = {}) => JSON.parse(JSON.stringify({ ...transferItem(row, { background: null, productImage: { data: "iVBORw0=" }, moreImages: [{ data: "iVBORw0=" }] }), ...over })) as Record<string, unknown>;
 
   it("arrives with the same content", () => {
     const r = readTransferItem(travel());
     if (!r.ok) throw new Error(r.message);
     expect(r.item.geometry).toEqual(built.geometry);
     expect(r.item.thumbnail).toBe(built.thumbnail);
-    expect(r.item).toMatchObject({ id: "small-box", name: "Small box", status: "published", sourceUrl: "https://example.com/a", updatedAt: "2026-12-28T10:00:00.123Z", categories: row.categories, windows: [], background: null, productImage: { data: "iVBORw0=" } });
+    expect(r.item).toMatchObject({ id: "small-box", name: "Small box", status: "published", sourceUrl: "https://example.com/a", updatedAt: "2026-12-28T10:00:00.123Z", categories: row.categories, windows: [], background: null, productImage: { data: "iVBORw0=" }, moreImages: [{ data: "iVBORw0=" }], productArtworkId: "seed-bgimg-01" });
   });
 
   it("keeps the difference between no picture and a lost picture", () => {
-    const item = JSON.parse(JSON.stringify(transferItem(row, { background: undefined, productImage: null })));
+    const item = JSON.parse(JSON.stringify(transferItem(row, { background: undefined, productImage: null, moreImages: undefined })));
     const r = readTransferItem(item);
-    expect(r.ok && [r.item.background, r.item.productImage]).toEqual([undefined, null]);
+    expect(r.ok && [r.item.background, r.item.productImage, r.item.moreImages]).toEqual([undefined, null, undefined]);
+  });
+
+  it("reads a file made before there were several product images", () => {
+    const old = travel();
+    delete old.moreImages;
+    delete old.productArtworkId;
+    const r = readTransferItem(old);
+    expect(r.ok && [r.item.moreImages, r.item.productArtworkId]).toEqual([undefined, undefined]);
+  });
+
+  it("refuses more product images than a template can have", () => {
+    expect(readTransferItem(travel({ moreImages: Array.from({ length: 8 }, () => ({ data: "iVBORw0=" })) })).ok).toBe(false);
   });
 
   it("refuses unsafe or broken content", () => {

@@ -1,6 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "./db";
+import { productImageUrl, shownProductImages } from "@/lib/product-images";
 import { svgDataUrl, tryThumbnail } from "@/lib/dieline-preview";
 
 export const TEMPLATES_TAG = "templates";
@@ -21,8 +22,8 @@ export interface PublicTemplate {
   thumbnail: string | null;
   /** Has a 3D fold view. */
   has3d: boolean;
-  /** Address of the 3D picture an admin saved for the list, or null. */
-  productImage: string | null;
+  /** Addresses of the 3D pictures an admin saved, the main one first. */
+  productImages: string[];
   categoryKeys: string[];
 }
 
@@ -37,7 +38,7 @@ export async function getPublicCatalogue(): Promise<{ templates: PublicTemplate[
         where: { published: true },
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
         select: {
-          id: true, name: true, description: true, source: true, generatorId: true, defaultParameters: true, thumbnail: true, hasFold: true, productImageKey: true,
+          id: true, name: true, description: true, source: true, generatorId: true, defaultParameters: true, thumbnail: true, hasFold: true, productImageKey: true, productImageKeys: true,
           categories: { where: { active: true }, select: { kind: true, slug: true } },
         },
       }),
@@ -50,7 +51,7 @@ export async function getPublicCatalogue(): Promise<{ templates: PublicTemplate[
       source: t.source === "svg" ? "svg" : "builtin",
       thumbnail: t.source === "svg" ? (t.thumbnail ? svgDataUrl(t.thumbnail) : null) : tryThumbnail(t.generatorId, t.defaultParameters),
       has3d: t.source !== "svg" || t.hasFold,
-      productImage: t.productImageKey ? `/api/templates/${t.id}/product-image?v=${t.productImageKey.slice("templates/".length, -4)}` : null,
+      productImages: shownProductImages(t).map((key) => productImageUrl(t.id, key)),
       categoryKeys: t.categories.map((c) => `${c.kind}:${c.slug}`),
     }));
     const categories: PublicCategory[] = cats

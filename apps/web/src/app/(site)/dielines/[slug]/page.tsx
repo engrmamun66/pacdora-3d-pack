@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, Box, Check, Download, Ruler } from "lucide-react";
 import { JsonLd } from "@/components/seo/json-ld";
+import { ProductImages } from "@/components/templates/product-images";
 import { breadcrumbJsonLd } from "@/lib/structured-data";
 import { env } from "@/server/env";
 import { templateMetadata } from "@/server/seo-meta";
@@ -61,18 +62,13 @@ async function Landing({ params }: { params: PageProps<"/dielines/[slug]">["para
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="paper-grid sheet marks flex aspect-[4/3] overflow-hidden">
-          <div className={`flex items-center justify-center p-6 ${t.productImage ? "basis-[62%]" : "basis-full"}`}>
+          <div className={`flex items-center justify-center p-6 ${t.productImages.length ? "basis-[62%]" : "basis-full"}`}>
             {t.thumbnail ? (
               // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
               <img src={t.thumbnail} alt={`${t.name} dieline template`} className="max-h-full max-w-full" />
             ) : null}
           </div>
-          {t.productImage ? (
-            <div className="basis-[38%] overflow-hidden bg-[#f4f4f2]">
-              {/* eslint-disable-next-line @next/next/no-img-element -- stored PNG, served by our own route */}
-              <img src={t.productImage} alt={`${t.name}, folded in 3D`} className="size-full object-cover" />
-            </div>
-          ) : null}
+          <ProductImages images={t.productImages} name={t.name} className="basis-[38%]" />
         </div>
 
         <div className="flex flex-col gap-5">

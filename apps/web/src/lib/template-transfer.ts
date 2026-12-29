@@ -7,7 +7,7 @@
 export const TRANSFER_FORMAT = "dieline-templates";
 export const TRANSFER_VERSION = 1;
 
-/** One template with two 10 MB pictures (a third bigger as text) and the biggest drawing still fits. */
+/** One template with a 10 MB background, 8 product images (about 0.5 MB each; all a third bigger as text) and the biggest drawing still fits. */
 export const MAX_ITEM_BYTES = 45 * 1024 * 1024;
 
 export const headerLine = (exportedAt: Date) => JSON.stringify({ format: TRANSFER_FORMAT, v: TRANSFER_VERSION, exportedAt: exportedAt.toISOString() });

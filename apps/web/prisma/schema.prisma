@@ -144,8 +144,13 @@ model Template {
   /// Optional box background picture set by an admin (file in storage). Default for new projects; fills the dieline on SVG template pages.
   backgroundKey     String?
   backgroundMime    String?
-  /// PNG of the 3D box that the template list shows (saved by an admin from the 3D view editor; file in storage).
+  /// The main product image: a PNG of the 3D box that the template list shows first (saved by an admin from the 3D view editor; file in storage).
   productImageKey   String?
+  /// All product images in the order they were added, the main one among them. Read both through lib/product-images.ts.
+  productImageKeys  String[]           @default([])
+  /// The artwork-library picture the 3D view editor puts on the box for product images. Null = the plain board. Clients never start with it.
+  productArtworkId  String?
+  productArtwork    ArtworkItem?       @relation(fields: [productArtworkId], references: [id], onDelete: SetNull)
   /// Built-in templates: board thickness (mm) new projects start with, set by an admin (see docs/thickness.md). Null = the template's own default.
   defaultThickness  Float?
   /// Camera and fold amount the 3D preview starts with (set by an admin). Null = standard view.
@@ -163,6 +168,7 @@ model Template {
   @@index([category])
   @@index([generatorId])
   @@index([source, published])
+  @@index([productArtworkId])
   @@map("template")
 }
 
@@ -351,6 +357,8 @@ model ArtworkItem {
   updatedAt   DateTime @updatedAt
 
   favorites ArtworkFavorite[]
+  /// Templates whose product images are made with this picture.
+  templates Template[]
 
   @@index([featured])
   @@index([category])
