@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { TemplateLibrary } from "@/components/templates/template-library";
 import { AiDescribe } from "@/components/templates/ai-describe";
+import { getSuperAdmin } from "@/server/admin";
 import { aiEnabled } from "@/server/env";
 import { getPublicCatalogue } from "@/server/templates-public";
 import { getSiteContent } from "@/server/site-content";
@@ -26,7 +27,7 @@ async function Library() {
       <StudioBand chip={`${templates.length} template${templates.length === 1 ? "" : "s"}`} title={page.title} description={page.subtitle || undefined} />
       {/* Reads the search and the category from the address, so it is filled in at request time. */}
       <Suspense fallback={<div className="sheet h-96 animate-pulse" />}>
-        <TemplateLibrary items={templates} categories={categories}>
+        <TemplateLibrary items={templates} categories={categories} canEdit={superAdminHere()}>
           <Suspense fallback={null}>
             <AiPanel />
           </Suspense>
@@ -34,6 +35,11 @@ async function Library() {
       </Suspense>
     </div>
   );
+}
+
+/** Not awaited by the page: the list shows at once and the edit icons of a super admin come a moment later. */
+async function superAdminHere(): Promise<boolean> {
+  return Boolean(await getSuperAdmin());
 }
 
 /** Read at request time: the page itself is prerendered, the AI switch is a runtime setting. */

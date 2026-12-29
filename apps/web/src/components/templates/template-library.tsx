@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Search } from "lucide-react";
+import { Suspense, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Pencil, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { ProductImages } from "./product-images";
 import type { PublicCategory, PublicTemplate } from "@/server/templates-public";
@@ -13,8 +13,9 @@ import type { PublicCategory, PublicTemplate } from "@/server/templates-public";
  * dieline pictures on the right with the name underneath. `children` goes above the grid.
  * The search and the category are in the address (`?q=&cat=`), so a reload, a shared link and the breadcrumb of a dieline
  * page (lib/came-from.ts) show the same list. Needs a Suspense boundary (it reads the address).
+ * `canEdit` tells whether a super admin is looking: every card then has a link to the template's edit page.
  */
-export function TemplateLibrary({ items, categories, children }: { items: PublicTemplate[]; categories: PublicCategory[]; children?: ReactNode }) {
+export function TemplateLibrary({ items, categories, canEdit, children }: { items: PublicTemplate[]; categories: PublicCategory[]; canEdit: Promise<boolean>; children?: ReactNode }) {
   const address = useSearchParams();
   const [q, setQ] = useState(address.get("q") ?? "");
   const [asked, setCat] = useState(address.get("cat"));
@@ -92,7 +93,7 @@ export function TemplateLibrary({ items, categories, children }: { items: Public
           <p className="py-12 text-center text-sm text-muted-foreground">No templates match.</p>
         ) : (
           <ul className="grid gap-5 sm:grid-cols-2">
-            {filtered.map((t) => <TemplateCard key={t.id} t={t} />)}
+            {filtered.map((t) => <TemplateCard key={t.id} t={t} canEdit={canEdit} />)}
           </ul>
         )}
       </div>
@@ -101,7 +102,7 @@ export function TemplateLibrary({ items, categories, children }: { items: Public
 }
 
 /** One template of the grid. With the mouse on the card its product images change by themselves (not while it is on the picture). */
-function TemplateCard({ t }: { t: PublicTemplate }) {
+function TemplateCard({ t, canEdit }: { t: PublicTemplate; canEdit: Promise<boolean> }) {
   const [over, setOver] = useState(false);
   const href = `/template/dieline/${t.id}`;
   return (
@@ -122,9 +123,22 @@ function TemplateCard({ t }: { t: PublicTemplate }) {
         </div>
         <ProductImages images={t.productImages} name={t.name} playing={over} href={href} className="basis-[45%]" />
         {t.has3d ? <span className="absolute top-2 left-2 rounded-full bg-[var(--ink,#16213a)] px-2 py-0.5 font-mono text-[11px] font-medium text-white">3D</span> : null}
+        <Suspense fallback={null}>
+          <EditLink t={t} canEdit={canEdit} />
+        </Suspense>
       </div>
       <Link href={href} target="_blank" rel="noopener" className="font-display px-4 pt-1.5 pb-4 text-base font-semibold tracking-tight outline-none after:absolute after:inset-0">{t.name}<span className="sr-only"> (opens in a new tab)</span></Link>
     </li>
+  );
+}
+
+/** For a super admin only: the edit page of the template. It sits beside the corner that folds over on hover. */
+function EditLink({ t, canEdit }: { t: PublicTemplate; canEdit: Promise<boolean> }) {
+  if (!use(canEdit)) return null;
+  return (
+    <Link href={`/doraadmin/templates/${t.id}/edit`} target="_blank" rel="noopener" prefetch={false} aria-label={`Edit ${t.name} (opens in a new tab)`} title="Edit template" className="absolute top-2 right-5 z-20 grid size-7 place-items-center rounded-full border bg-background/90 text-foreground shadow-sm outline-none transition-colors hover:bg-foreground hover:text-background focus-visible:ring-3 focus-visible:ring-ring/50">
+      <Pencil className="size-3.5" aria-hidden />
+    </Link>
   );
 }
 
