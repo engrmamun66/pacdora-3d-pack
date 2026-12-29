@@ -839,7 +839,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
               <a href={sourceUrl.trim()} target="_blank" rel="noopener noreferrer" title={`Open the source page: ${sourceUrl.trim()}`} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Source ↗</a>
             ) : null}
             {isPublicStatus(initial.status) ? (
-              <Link href={`/template/dieline/${initial.slug}`} target="_blank" rel="noreferrer" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Open public page ↗</Link>
+              <Link href={`/template/dieline/${initial.slug}`} target="_blank" rel="noopener" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Open public page ↗</Link>
             ) : (
               <span className="text-sm text-muted-foreground" title="Clients do not see templates with the status Draft or Hide">Not public</span>
             )}

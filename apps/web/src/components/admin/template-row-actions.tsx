@@ -28,7 +28,7 @@ export function TemplateRowActions({ slug, name, source, status, has3d, dev = fa
   const btn = "grid size-8 place-items-center rounded-md border hover:bg-muted disabled:opacity-50";
   return (
     <div className="flex justify-end gap-1">
-      <a href={`/template/dieline/${slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View ${name} (new tab)`} className={btn}><ExternalLink className="size-4" /></a>
+      <a href={`/template/dieline/${slug}`} target="_blank" rel="noopener" aria-label={`View ${name} (new tab)`} className={btn}><ExternalLink className="size-4" /></a>
       {has3d ? <ViewSettingsButton slug={slug} name={name} className={btn} /> : null}
       <Link href={`/doraadmin/templates/${slug}/edit`} aria-label={`Edit ${name}`} className={btn}><Pencil className="size-4" /></Link>
       {source === "svg" ? (

@@ -24,11 +24,14 @@ async function Library() {
     <div className="flex flex-col gap-8">
       {/* The heading and the line under it are set under Admin > Pages > Templates page. */}
       <StudioBand chip={`${templates.length} template${templates.length === 1 ? "" : "s"}`} title={page.title} description={page.subtitle || undefined} />
-      <TemplateLibrary items={templates} categories={categories}>
-        <Suspense fallback={null}>
-          <AiPanel />
-        </Suspense>
-      </TemplateLibrary>
+      {/* Reads the search and the category from the address, so it is filled in at request time. */}
+      <Suspense fallback={<div className="sheet h-96 animate-pulse" />}>
+        <TemplateLibrary items={templates} categories={categories}>
+          <Suspense fallback={null}>
+            <AiPanel />
+          </Suspense>
+        </TemplateLibrary>
+      </Suspense>
     </div>
   );
 }

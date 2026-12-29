@@ -9,10 +9,16 @@ import { deleteProject } from "@/app/(app)/projects/actions";
 import { authClient } from "@/lib/auth-client";
 import { notify } from "@/lib/notify";
 import { site } from "@/config/site";
+import { CameFromCrumbs } from "@/components/app/came-from";
+import type { CameFrom } from "@/lib/came-from";
 import { UserMenuClient } from "@/components/app/user-menu-client";
 import type { SaveAsOptions } from "@/server/projects";
 
 type SaveAs = (name: string, organize?: { categoryId: string | null; tagIds: string[] }) => Promise<{ ok: boolean; message: string | null }>;
+
+/** Where the breadcrumb goes when the page was not opened from a list (a shared link, a bookmark). */
+const TEMPLATES: CameFrom = { href: "/templates", label: "Templates", page: null };
+const MY_TEMPLATES: CameFrom = { href: "/my-dashboard?tab=templates", label: "My templates", page: null };
 
 const row = "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-sm";
 const rowLive = `${row} hover:bg-muted focus-visible:bg-muted focus-visible:outline-none`;
@@ -311,7 +317,7 @@ function SaveAsForm({ name, options, onSaveAs, onDone }: { name: string; options
 }
 
 /**
- * Top bar of the dieline page: home mark and title, the menu, a saved/unsaved cloud, then
+ * Top bar of the dieline page: home mark, the way back to the list it was opened from and the title, the menu, a saved/unsaved cloud, then
  * Design online, Share and the main Download button.
  */
 export function DielineTopBar({
@@ -382,7 +388,8 @@ export function DielineTopBar({
       <Link href="/" aria-label={`${site.name} home`} className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z" /><path d="M3 7.5 12 12l9-4.5M12 12v9" /></svg>
       </Link>
-      <h1 className="mr-1 hidden min-w-0 max-w-[16rem] truncate text-base font-semibold sm:block" title={title}>{title}</h1>
+      {/* On wide screens it grows up to the tabs in the middle: half the window minus what stands between them. */}
+      <CameFromCrumbs title={title} fallback={mode === "edit" ? MY_TEMPLATES : TEMPLATES} className="mr-1 hidden min-w-0 max-w-[16rem] sm:block xl:max-w-[min(calc(50vw-19rem),36rem)]" />
       <MainMenu name={name} onName={onName} projectId={projectId} canSave={mayHere} saveHint={whyNot} saving={saving} onSaveAs={openSaveAs} />
       {sourceUrl ? (
         <a href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label="Open the source page in a new tab" title={`Source (only super admins see this): ${sourceUrl}`} className={`${ghost} shrink-0 border-dashed max-sm:hidden max-xl:w-8 max-xl:justify-center max-xl:px-0`}>

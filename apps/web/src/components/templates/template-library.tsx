@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { PublicCategory, PublicTemplate } from "@/server/templates-public";
@@ -9,10 +10,32 @@ import type { PublicCategory, PublicTemplate } from "@/server/templates-public";
 /**
  * The template list: categories on the left (with how many templates each has), a grid of
  * dieline pictures on the right with the name underneath. `children` goes above the grid.
+ * The search and the category are in the address (`?q=&cat=`), so a reload, a shared link and the breadcrumb of a dieline
+ * page (lib/came-from.ts) show the same list. Needs a Suspense boundary (it reads the address).
  */
 export function TemplateLibrary({ items, categories, children }: { items: PublicTemplate[]; categories: PublicCategory[]; children?: ReactNode }) {
-  const [q, setQ] = useState("");
-  const [cat, setCat] = useState<string | null>(null);
+  const address = useSearchParams();
+  const [q, setQ] = useState(address.get("q") ?? "");
+  const [asked, setCat] = useState(address.get("cat"));
+  // A category that is gone or empty (an old link) filters nothing.
+  const cat = categories.some((c) => c.key === asked) ? asked : null;
+  const written = useRef(address.toString());
+  // The address was changed by a link (such as "Templates" in the site header), not by the filters below: follow it.
+  useEffect(() => {
+    const now = new URLSearchParams(window.location.search);
+    if (now.toString() === written.current) return;
+    written.current = now.toString();
+    setQ(now.get("q") ?? "");
+    setCat(now.get("cat"));
+  }, [address]);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const set = (k: string, v: string) => (v ? p.set(k, v) : p.delete(k));
+    set("q", q.trim());
+    set("cat", cat ?? "");
+    written.current = p.toString();
+    if (written.current !== new URLSearchParams(window.location.search).toString()) window.history.replaceState(null, "", written.current ? `?${written.current}` : window.location.pathname);
+  }, [q, cat]);
   const uses = categories.filter((c) => c.kind === "use");
   const models = categories.filter((c) => c.kind === "model");
   const modelActive = models.some((c) => c.key === cat);
@@ -70,7 +93,7 @@ export function TemplateLibrary({ items, categories, children }: { items: Public
           <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {filtered.map((t) => (
               <li key={t.id}>
-                <Link href={`/template/dieline/${t.id}`} target="_blank" rel="noopener noreferrer" className="sheet marks-hover flap group flex h-full flex-col outline-none transition-transform duration-200 hover:-translate-y-1 focus-visible:ring-3 focus-visible:ring-ring/50">
+                <Link href={`/template/dieline/${t.id}`} target="_blank" rel="noopener" className="sheet marks-hover flap group flex h-full flex-col outline-none transition-transform duration-200 hover:-translate-y-1 focus-visible:ring-3 focus-visible:ring-ring/50">
                   <span className="flap-corner" aria-hidden />
                   <div className="paper-grid-soft relative m-2 flex aspect-[4/3] overflow-hidden rounded-lg border">
                     {/* Dieline on the left (60%), the 3D picture an admin saved on the right (40%). Without a picture the dieline fills the card. */}
