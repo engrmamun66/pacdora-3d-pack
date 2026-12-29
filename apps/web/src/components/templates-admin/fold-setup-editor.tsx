@@ -662,7 +662,7 @@ export function FoldSetupEditor({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          {/* The less used tools sit in one menu (the icon left of Quick sort), so the bar stays clean. */}
+          {/* The less used tools sit in one menu (this icon), so the bar stays clean. */}
           <DropdownMenu>
             <DropdownMenuTrigger openOnHover delay={80} closeDelay={200} render={<Button type="button" variant="dark" size="sm" aria-label="Panel and fold tools" title="Panel and fold tools" />}>
               <Menu className="size-4" aria-hidden />
@@ -679,7 +679,6 @@ export function FoldSetupEditor({
               {onEditLines ? <DropdownMenuItem onClick={onEditLines}><Pencil aria-hidden /> Edit fold lines</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button type="button" variant="dark" size="sm" aria-pressed={quick} onClick={() => (quick ? closeQuick() : (setTool(null), setCutFrom(null), setQuick(true), setSel(null)))}><ListOrdered className="size-4" aria-hidden /> Quick sort</Button>
           {onWindows ? (
             <Button type="button" variant="dark" size="sm" className="ml-auto" disabled={!geo.geo} title={geo.geo ? "Cut window holes that new projects start with" : "Set up the 3D fold first"} onClick={() => setWindowsOpen(true)}>
               <AppWindow className="size-4" aria-hidden /> Window holes{windows.length > 0 ? <span className="ml-0.5 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">{windows.length}</span> : null}
@@ -739,6 +738,8 @@ export function FoldSetupEditor({
               <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.4)} className="px-2 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">+</button>
               <button type="button" aria-label="Fit the whole sheet" title="Fit the whole sheet" disabled={zoomed === null} onClick={() => setZoomed(null)} className="border-l px-2 py-1.5 font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40">Fit</button>
             </div>
+            {/* Next to the lines it sorts: the bar it opens comes up from the bottom of the window. */}
+            <Button type="button" variant="dark" size="sm" className="absolute right-2 bottom-2 z-10" aria-pressed={quick} onClick={() => (quick ? closeQuick() : (setTool(null), setCutFrom(null), setQuick(true), setSel(null)))}><ListOrdered className="size-4" aria-hidden /> Quick sort</Button>
             <HelpTip label="About the colours and numbers">
               Colours show how deep a panel is from the base. Numbers on the fold lines are the fold steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
             </HelpTip>
