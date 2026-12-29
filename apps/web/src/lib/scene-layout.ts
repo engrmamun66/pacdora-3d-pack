@@ -10,6 +10,12 @@ import type { ViewSettings } from "@/lib/view-settings";
  * so a layout fits any box, and `1` is exactly "touching".
  */
 
+/** The hidden layouts of a project after some are switched on or off for its shared page. Ids of layouts that are gone are dropped. */
+export function toggleHiddenLayouts(hidden: readonly string[], ids: readonly string[], shown: boolean, known: readonly string[]): string[] {
+  const rest = hidden.filter((h) => !ids.includes(h) && known.includes(h));
+  return shown ? rest : [...rest, ...new Set(ids.filter((id) => known.includes(id)))];
+}
+
 /** Ready-made starting points; they only fill in the list of boxes, which the admin then edits freely. */
 export const ARRANGEMENTS = [
   { id: "single", label: "Single box", hint: "One box." },

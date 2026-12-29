@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARRANGEMENTS, DEFAULT_ZOOM, MAX_BOXES, PRESETS, presetSpec, STARTER_LAYOUTS, defaultLayoutSpec, layoutInstances, layoutSpecSchema, newBoxItem, readLayoutSpec, type LayoutSpec } from "./scene-layout";
+import { ARRANGEMENTS, DEFAULT_ZOOM, MAX_BOXES, PRESETS, presetSpec, STARTER_LAYOUTS, defaultLayoutSpec, layoutInstances, layoutSpecSchema, newBoxItem, readLayoutSpec, toggleHiddenLayouts, type LayoutSpec } from "./scene-layout";
 
 const one = (over: Parameters<typeof newBoxItem>[0]): LayoutSpec => ({ ...defaultLayoutSpec("single"), items: [newBoxItem(over)] });
 
@@ -23,6 +23,24 @@ describe("layoutInstances", () => {
   it("keeps lean and size the same for every copy", () => {
     const list = layoutInstances(one({ pitchDeg: 90, rollDeg: 4, scale: 0.8, repeat: { count: 2, dy: 1 } }));
     expect(list.every((i) => i.pitchDeg === 90 && i.rollDeg === 4 && i.scale === 0.8)).toBe(true);
+  });
+});
+
+describe("toggleHiddenLayouts", () => {
+  const known = ["a", "b", "c"];
+  it("hides and shows layouts, and leaves the others alone", () => {
+    expect(toggleHiddenLayouts([], ["b"], false, known)).toEqual(["b"]);
+    expect(toggleHiddenLayouts(["b"], ["a"], false, known)).toEqual(["b", "a"]);
+    expect(toggleHiddenLayouts(["b", "a"], ["b"], true, known)).toEqual(["a"]);
+  });
+  it("switches all of them at once", () => {
+    expect(toggleHiddenLayouts(["b"], known, false, known)).toEqual(known);
+    expect(toggleHiddenLayouts(["c", "a"], known, true, known)).toEqual([]);
+  });
+  it("does not list a layout twice, and forgets layouts that are gone", () => {
+    expect(toggleHiddenLayouts(["b"], ["b", "b"], false, known)).toEqual(["b"]);
+    expect(toggleHiddenLayouts(["gone", "c"], ["a"], false, known)).toEqual(["c", "a"]);
+    expect(toggleHiddenLayouts([], ["gone"], false, known)).toEqual([]);
   });
 });
 

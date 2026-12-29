@@ -91,6 +91,11 @@ export const projectDocV1 = z.object({
   /** Window holes the customer cut into the box (absent = none). Older files have none. */
   windows: z.array(windowSchema).max(24).optional(),
   threeD: threeDSchema,
+  /**
+   * Template layouts (ids) the Client took off the shared page of this template. The hidden ones are kept, not the shown ones,
+   * so a layout the admin adds later shows without a visit to every project. Absent = all are shown.
+   */
+  hiddenLayouts: z.array(z.string().min(1).max(40)).max(100).optional(),
   export: z.object({
     includeBleed: z.boolean(),
     includeDimensions: z.boolean(),

@@ -51,6 +51,12 @@ describe("ProjectDoc", () => {
     expect(colours({ outsideColor: "#ffffff" })).toEqual({ foldProgress: 1, outsideColor: "#ffffff" });
   });
 
+  it("keeps the layouts taken off the shared page; none in a new or older file", () => {
+    const d = make();
+    expect(d.hiddenLayouts).toBeUndefined();
+    expect(parseProjectDoc({ ...d, hiddenLayouts: ["a", "b"] }).hiddenLayouts).toEqual(["a", "b"]);
+  });
+
   it("keeps the board that was picked", () => {
     const d = make();
     const material = { typeId: "kraft-paperboard", gradeId: "custom" };

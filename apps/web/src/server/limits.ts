@@ -27,6 +27,7 @@ export const LIMITS = {
   saveArtwork: { max: 120, windowSec: 60 },
   favorite: { max: 120, windowSec: 60 },
   saveThreeD: { max: 60, windowSec: 60 },
+  saveLayouts: { max: 120, windowSec: 60 },
 } as const;
 
 /** Exports run CPU-heavy work (glyph outlines, image embedding): cap concurrency per server process. */

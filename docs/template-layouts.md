@@ -13,6 +13,7 @@ The shared (portal) template page shows the box in 3D only. Two admin-managed th
 - `layoutInstances(spec)` expands the boxes and their repeats into the boxes on screen.
 - The admin page (`/doraadmin/template-layouts`) has a live preview on a plain sample box, box tabs with Add / Duplicate / Remove, a "Use this camera" button that copies the preview camera into the layout, up/down order, on/off, and "Add starter layouts" for an empty list.
 - On the portal template page the active layouts become the tabs Sample 1, Sample 2 ... in list order. A tab sets `CartonView`'s `layout` prop: the box is cloned (same geometry and materials), each copy is turned, leaned, lowered to the floor and lifted by its steps; with the glossy floor on, flipped clones with the depth fade go under the floor (`ShadowMaterial` ground does not write depth, so they show). The camera glides to the layout's view.
+- A Client can take layouts off the page of one of their templates: the checkboxes on the Layouts cards of the online design page (`components/editor/layout-picker.tsx`). All are ticked at the start; "All" beside the title ticks or unticks every one. Unticked ones are kept as ids in the project file (`hiddenLayouts`), so a layout the admin adds later shows by itself. The tabs left are numbered again from Sample 1; with none left the page shows one box and no tabs. Saved at once by `setLayoutsShown`; "Save as" copies the choice.
 
 ## Featured backgrounds
 

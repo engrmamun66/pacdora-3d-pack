@@ -58,7 +58,10 @@ export async function DetailPage({ params }: { params: Promise<{ userHash: strin
   if (!scope) return <Unavailable />;
   const t = await findPortalTemplate(owner, scope, templateHash);
   if (!t) return <Unavailable title="This template is not available" />;
-  const [scene, layouts, backgrounds] = await Promise.all([loadPortalScene(owner, t.id), listLayouts(true), listFeaturedBackgrounds()]);
+  const [shared, allLayouts, backgrounds] = await Promise.all([loadPortalScene(owner, t.id), listLayouts(true), listFeaturedBackgrounds()]);
+  const scene = shared?.scene ?? null;
+  // The Client can take layouts off this template's page (the checkboxes of the online design page). None left: one box, no tabs.
+  const layouts = allLayouts.filter((l) => !shared?.hiddenLayouts.includes(l.id));
   return (
     <div className="flex flex-col gap-5">
       <RememberList userHash={userHash} path={portalHome(userHash, scope.linkHash)} label={scope.kind === "all" ? "Templates" : `Templates: ${scope.label}`} />

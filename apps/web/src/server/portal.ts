@@ -246,8 +246,11 @@ export interface PortalCapture {
 /** The design a sample was taken with: what replaces the template's own box size, windows, artwork and colours while the sample is shown. */
 export type CaptureDesign = Pick<PortalScene, "params" | "windows" | "artwork" | "threeD" | "material">;
 
-/** The 3D scene of a template the Client shares. Null when the project file cannot be read. */
-export async function loadPortalScene(owner: PortalOwner, projectId: string): Promise<PortalScene | null> {
+/**
+ * The 3D scene of a template the Client shares, and the layouts (ids) they took off its page. Null when the project file cannot
+ * be read.
+ */
+export async function loadPortalScene(owner: PortalOwner, projectId: string): Promise<{ scene: PortalScene; hiddenLayouts: string[] } | null> {
   const row = await db.project.findFirst({ where: { id: projectId, userId: owner.userId }, select: { projectData: true, template: { select: { viewSettings: true } } } });
   if (!row) return null;
   let doc: ProjectDoc;
@@ -264,7 +267,7 @@ export async function loadPortalScene(owner: PortalOwner, projectId: string): Pr
     if (!src) return null;
     imported = { templateId: src.templateId, flat: src.flat as FlatDieline, fold: (src.fold ?? null) as FoldSetup | null };
   }
-  return {
+  const scene: PortalScene = {
     generatorId: doc.template.generatorId,
     params: doc.template.params as PortalScene["params"],
     windows: (doc.windows ?? []) as WindowSpec[],
@@ -276,6 +279,7 @@ export async function loadPortalScene(owner: PortalOwner, projectId: string): Pr
     watermark: await getWatermark(),
     captures,
   };
+  return { scene, hiddenLayouts: doc.hiddenLayouts ?? [] };
 }
 
 const captureDesignSchema = z.object({
