@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getPreset } from "@packaging/dieline-engine";
 import { db } from "@/server/db";
+import { deleteOwnProject } from "@/server/projects";
 import { requireUser } from "@/server/session";
 import { MAX_CATEGORIES, MAX_TAGS } from "@/server/my-templates";
 import { CARD_IMAGES, MAX_COLUMNS, MIN_COLUMNS } from "@/server/portal";
@@ -138,8 +139,7 @@ export async function setTemplateTags(projectId: string, tagIds: string[]): Prom
 export async function deleteMyTemplate(projectId: string): Promise<MyResult> {
   const user = await requireUser();
   if (!idSchema.safeParse(projectId).success) return { ok: false, message: "Invalid request." };
-  const r = await db.project.deleteMany({ where: { id: projectId, userId: user.id } });
-  if (r.count === 0) return { ok: false, message: "Template not found." };
+  if (!(await deleteOwnProject(user.id, projectId))) return { ok: false, message: "Template not found." };
   refresh();
   return { ok: true, message: "Template deleted." };
 }

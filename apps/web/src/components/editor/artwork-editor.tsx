@@ -41,6 +41,7 @@ import { saveArtwork, saveThreeD } from "@/app/editor/[id]/actions";
 import type { LayoutItem } from "@/lib/scene-layout";
 import { PreviewLinkButton, PreviewModalButton, PreviewOpenButton } from "./preview-link-button";
 import { confirmAction } from "@/lib/confirm";
+import { DeleteProjectButton } from "@/components/projects/delete-project-button";
 import { Preview3D, type ThreeDSettings } from "@/components/viewer3d/preview-3d";
 import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { EditorController, type OverlayOptions, type Viewport } from "./editor-controller";
@@ -859,6 +860,7 @@ export function ArtworkEditor({
           {previewLink ? (
             <>
               <PreviewModalButton path={previewLink.path} active={previewLink.active} beforeOpen={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} />
+          {embedded ? null : <DeleteProjectButton projectId={projectId} name={name} beforeDelete={() => saver.dispose()} />}
               <PreviewLinkButton path={previewLink.path} active={previewLink.active} />
               <PreviewOpenButton path={previewLink.path} active={previewLink.active} />
             </>

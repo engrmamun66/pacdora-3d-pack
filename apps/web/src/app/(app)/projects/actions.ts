@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ENGINE_VERSION, IMPORTED_GENERATOR_ID, MAX_WINDOWS, ParamValidationError, applyWindows, getPreset, type GeneratorDefinition, type WindowSpec } from "@packaging/dieline-engine";
 import { newProjectDoc, parseProjectDoc, windowSchema, type WindowDoc } from "@packaging/schema";
 import { db } from "@/server/db";
+import { deleteOwnProject } from "@/server/projects";
 import { claimNameAndSlug, isSlugClash, nameTaken } from "@/server/project-names";
 import { getActionUser, requireUser } from "@/server/session";
 import { SESSION_ENDED_MESSAGE } from "@/lib/session-ended";
@@ -284,7 +285,7 @@ export async function deleteProject(formData: FormData): Promise<void> {
   const user = await getActionUser();
   if (!user) return; // signed out: the page's sign-in box opens; nothing is deleted
   const id = String(formData.get("projectId") ?? "");
-  await db.project.deleteMany({ where: { id, userId: user.id } });
+  await deleteOwnProject(user.id, id);
   revalidatePath("/projects");
   redirect("/my-dashboard?tab=templates");
 }

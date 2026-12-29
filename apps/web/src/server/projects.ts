@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { storage } from "./storage";
 import { parseProjectDoc, type ProjectDoc } from "@packaging/schema";
 
 /** Projects of one user, newest first. Always scoped by userId. */
@@ -18,6 +19,18 @@ export async function getProject(userId: string, id: string) {
   const row = await db.project.findFirst({ where: { id, userId }, include: { template: { select: { viewSettings: true } } } });
   if (!row) return null;
   return { ...row, doc: safeDoc(row.projectData) };
+}
+
+/**
+ * Delete a project of this user for good: its design, 3D pictures (the files too), share links and tags. Order lines keep
+ * their text, and the user's uploads stay in their library. False when it is not theirs or already gone.
+ */
+export async function deleteOwnProject(userId: string, id: string): Promise<boolean> {
+  const pictures = await db.projectCapture.findMany({ where: { projectId: id, project: { userId } }, select: { storageKey: true } });
+  const { count } = await db.project.deleteMany({ where: { id, userId } });
+  if (count === 0) return false;
+  for (const p of pictures) await storage.delete(p.storageKey).catch(() => undefined);
+  return true;
 }
 
 /** What "Save as" offers: the customer's own categories and tags, and (for a saved project) the ones it has now. */
