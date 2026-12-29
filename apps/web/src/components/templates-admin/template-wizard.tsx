@@ -108,7 +108,7 @@ interface WizardProps {
 
 const NONE: readonly string[] = [];
 /** The sections of the edit page that start closed. */
-const FOLDED: readonly string[] = ["sec-details", "sec-lines"];
+const FOLDED: readonly string[] = ["sec-details", "sec-categories", "sec-lines"];
 
 /**
  * The edit page of a template. `version` changes with every save, and the wizard then starts again from the saved data; the sections
@@ -421,45 +421,51 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const toggleSection = (id: string) => onOpenSections?.(openSections.includes(id) ? openSections.filter((x) => x !== id) : [...openSections, id]);
 
   // ---- the pieces, shared by the create stepper and the edit page
+  const categoriesOpened = mode === "create" || openSections.includes("sec-categories");
+  const categoriesTip = <InfoTip label="Categories">A template can be in several: for example Food (by use) and Tuck End Boxes (by model). Pick at least one.</InfoTip>;
   const categoriesSection = (
         <section aria-labelledby="s-cat" className="flex flex-col gap-5">
-          <div>
+          {mode === "edit" ? (
+            <SectionFold id="s-cat" title="Categories" controls="categories-body" open={categoriesOpened} onToggle={() => toggleSection("sec-categories")} summary={categories.filter((c) => categoryIds.includes(c.id)).map((c) => c.name).join(", ")} problem={categoryIds.length === 0 ? "Choose at least one category." : null} tip={categoriesTip} />
+          ) : (
             <div className="flex items-center gap-1.5">
-              <h2 id="s-cat" className="text-lg font-semibold">{mode === "create" ? "Choose categories" : "Categories"}</h2>
-              <InfoTip label="Categories">A template can be in several: for example Food (by use) and Tuck End Boxes (by model). Pick at least one.</InfoTip>
+              <h2 id="s-cat" className="text-lg font-semibold">Choose categories</h2>
+              {categoriesTip}
             </div>
-          </div>
-          <div className="flex flex-col divide-y">
-            {(["use", "model"] as const).map((k) => {
-              const group = categories.filter((c) => c.kind === k);
-              const picked = group.filter((c) => categoryIds.includes(c.id)).length;
-              return (
-                <fieldset key={k} className="flex flex-col gap-3 py-5 first:pt-0 last:pb-0">
-                  <legend className="float-left flex w-full items-center gap-2 text-sm font-medium">
-                    {k === "use" ? "By uses" : "By models"}
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-normal ${picked ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
-                      {picked ? `${picked} of ${group.length} selected` : `${group.length} options`}
-                    </span>
-                  </legend>
-                  <div className="flex flex-wrap gap-2">
-                    {group.map((c) => {
-                      const on = categoryIds.includes(c.id);
-                      return (
-                        <label
-                          key={c.id}
-                          className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 ${on ? "border-primary bg-primary text-primary-foreground shadow-xs" : "bg-background hover:border-primary/50 hover:bg-primary/5"}`}
-                        >
-                          <input type="checkbox" className="sr-only" checked={on} onChange={() => toggleCategory(c.id)} />
-                          {on ? <Check className="size-3.5" strokeWidth={3} aria-hidden /> : null}
-                          {c.name}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-              );
-            })}
-          </div>
+          )}
+          {categoriesOpened ? (
+            <div id="categories-body" className="flex flex-col divide-y">
+              {(["use", "model"] as const).map((k) => {
+                const group = categories.filter((c) => c.kind === k);
+                const picked = group.filter((c) => categoryIds.includes(c.id)).length;
+                return (
+                  <fieldset key={k} className="flex flex-col gap-3 py-5 first:pt-0 last:pb-0">
+                    <legend className="float-left flex w-full items-center gap-2 text-sm font-medium">
+                      {k === "use" ? "By uses" : "By models"}
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-normal ${picked ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                        {picked ? `${picked} of ${group.length} selected` : `${group.length} options`}
+                      </span>
+                    </legend>
+                    <div className="flex flex-wrap gap-2">
+                      {group.map((c) => {
+                        const on = categoryIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 ${on ? "border-primary bg-primary text-primary-foreground shadow-xs" : "bg-background hover:border-primary/50 hover:bg-primary/5"}`}
+                          >
+                            <input type="checkbox" className="sr-only" checked={on} onChange={() => toggleCategory(c.id)} />
+                            {on ? <Check className="size-3.5" strokeWidth={3} aria-hidden /> : null}
+                            {c.name}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                );
+              })}
+            </div>
+          ) : null}
         </section>
   );
   const svgSection = (
