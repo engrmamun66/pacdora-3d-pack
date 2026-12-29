@@ -450,9 +450,10 @@ dialog.drop-dialog[open]::backdrop {
   position: absolute;
   top: 0;
   right: 0;
+  z-index: 20; /* over the pictures of the card */
   width: 0;
   height: 0;
-  background: linear-gradient(225deg, transparent 50%, var(--board) 50%);
+  background: linear-gradient(225deg, var(--card) 50%, var(--board) 50%); /* the folded-away half hides what lies under it */
   box-shadow: -2px 2px 6px oklch(0.22 0.045 258 / 0.18);
   transition: width 0.22s ease, height 0.22s ease;
   pointer-events: none;
