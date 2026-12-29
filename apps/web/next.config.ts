@@ -28,6 +28,9 @@ const nextConfig: NextConfig = {
       // The project list lives in the dashboard (Templates tab); /projects/:id (one project) is still its own page.
       // The public list of dieline templates is gone; the templates page is its replacement.
       { source: "/dielines", destination: "/templates", permanent: false },
+      // The words of the public pages moved into Settings.
+      { source: "/doraadmin/pages", destination: "/doraadmin/settings", permanent: false },
+      { source: "/doraadmin/pages/:page(templates|header-footer)", destination: "/doraadmin/settings/:page", permanent: false },
       { source: "/projects", destination: "/my-dashboard?tab=templates", permanent: false },
     ];
   },

@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Globe, Home, Palette, Search, Server, Stamp } from "lucide-react";
+import { Bell, Globe, Home, LayoutTemplate, Palette, PanelTop, Search, Server, Stamp } from "lucide-react";
 
 const TABS = [
   { href: "/doraadmin/settings", label: "Home page", icon: Home },
+  { href: "/doraadmin/settings/templates", label: "Templates page", icon: LayoutTemplate },
+  { href: "/doraadmin/settings/header-footer", label: "Header and footer", icon: PanelTop },
   { href: "/doraadmin/settings/identity", label: "Site Identity", icon: Globe },
   { href: "/doraadmin/settings/seo", label: "SEO", icon: Search },
   { href: "/doraadmin/settings/svg-colors", label: "SVG Dieline Color", icon: Palette },

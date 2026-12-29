@@ -138,17 +138,26 @@ export function StringList({ label, items, onChange, max, maxLength, noun }: { l
 /**
  * The bar under every page form: Save, a link to look at the page, and "back to the built-in text".
  * `dirty` shows a note while there are changes that are not saved yet.
+ * `also`: settings of the same page that are stored apart from its text; Save takes them along when they changed.
  */
-export function SaveBar<T>({ part, value, dirty, viewHref, onSaved, onReset }: { part: ContentPart; value: T; dirty: boolean; viewHref: string; onSaved: () => void; onReset: () => void }) {
+export function SaveBar<T>({ part, value, dirty, viewHref, onSaved, onReset, also }: { also?: { dirty: boolean; save: () => Promise<{ ok: boolean; message: string }>; onSaved: () => void }; part: ContentPart; value: T; dirty: boolean; viewHref: string; onSaved: () => void; onReset: () => void }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [confirming, setConfirming] = useState(false);
   const save = () =>
     start(async () => {
-      const r = await saveSiteContent(part, value).catch(() => ({ ok: false, message: "Could not save. Check your connection and try again." }));
+      const failed = () => ({ ok: false, message: "Could not save. Check your connection and try again." });
+      let r = { ok: true, message: "" };
+      if (also?.dirty) {
+        r = await also.save().catch(failed);
+        if (r.ok) also.onSaved();
+      }
+      if (r.ok && (dirty || !also?.dirty)) {
+        r = await saveSiteContent(part, value).catch(failed);
+        if (r.ok) onSaved();
+      }
       if (r.ok) {
         notify.success(r.message, { id: "page-save" });
-        onSaved();
         router.refresh();
       } else notify.error(r.message, { id: "page-save" });
     });
@@ -166,7 +175,7 @@ export function SaveBar<T>({ part, value, dirty, viewHref, onSaved, onReset }: {
     <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-card/95 px-4 py-3 shadow-lg backdrop-blur">
       <Button type="button" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
       <Link href={viewHref} target="_blank" rel="noopener" className="inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium hover:bg-muted">View page <ExternalLink className="size-3.5" aria-hidden /></Link>
-      <span role="status" className="text-sm text-muted-foreground">{dirty ? "You have changes that are not saved." : ""}</span>
+      <span role="status" className="text-sm text-muted-foreground">{dirty || also?.dirty ? "You have changes that are not saved." : ""}</span>
       <span className="ml-auto flex items-center gap-2">
         {confirming ? (
           <>

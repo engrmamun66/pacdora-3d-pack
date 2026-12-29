@@ -33,7 +33,7 @@ async function AuthButtons({ inApp = false }: { inApp?: boolean }) {
 }
 
 /**
- * The menu of the public pages. Its links and the announcement bar above it are set under Admin > Pages > Header and footer.
+ * The menu of the public pages. Its links and the announcement bar above it are set under Admin > Settings > Header and footer.
  * `solid`: for inner pages. A bar that stays on top of the page, instead of floating over the home hero.
  */
 export async function SiteHeader({ solid = false, inApp = false, background = null }: { solid?: boolean; /** Customer pages: the signed-in visitor gets the account menu. */ inApp?: boolean; /** Home page: colour the bar takes once the page has scrolled (the hero's colour). */ background?: string | null }) {

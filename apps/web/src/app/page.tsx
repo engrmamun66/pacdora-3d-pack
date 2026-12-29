@@ -45,7 +45,7 @@ async function HomeStructuredData() {
 
 /**
  * Header and hero share one wrapper so the chosen background colour (and the light or dark text that goes with it)
- * covers both. The words come from Admin > Pages; the box, its colours and where it starts from Settings > Home page.
+ * covers both. The words, the box, its colours and where it starts come from Admin > Settings > Home page.
  */
 async function HomeTop() {
   const [hero, content] = await Promise.all([getHeroSettings(), getSiteContent()]);
@@ -122,7 +122,7 @@ async function HomeTop() {
   );
 }
 
-/** The sections under the hero, in the order and with the words an admin set under Pages > Home page. */
+/** The sections under the hero, in the order and with the words an admin set under Settings > Home page. */
 async function HomeBody() {
   const { home } = await getSiteContent();
   const showcaseOn = home.sections.some((s) => s.id === "showcase" && s.on);

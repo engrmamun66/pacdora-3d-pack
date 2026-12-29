@@ -15,7 +15,7 @@ function where(path: PropertyKey[]): string {
 }
 
 /**
- * Save one part of the public site's text (Admin > Pages). Everything is checked again here: lengths, the list sizes
+ * Save one part of the public site's text (Admin > Settings). Everything is checked again here: lengths, the list sizes
  * and every link address. Text only is stored; the pages print it as text.
  */
 export async function saveSiteContent(part: unknown, value: unknown): Promise<PageActionResult> {
@@ -29,7 +29,7 @@ export async function saveSiteContent(part: unknown, value: unknown): Promise<Pa
   const data = part === "home" ? { ...(parsed.data as HomeContent), sections: normalizeSections((parsed.data as HomeContent).sections) } : parsed.data;
   await writeSiteContentPart(part, data as SiteContent[typeof part], admin.id);
   updateTag(SITE_CONTENT_TAG);
-  revalidatePath("/doraadmin/pages", "layout");
+  revalidatePath("/doraadmin/settings", "layout");
   return { ok: true, message: "Saved. The site shows it now." };
 }
 
@@ -39,6 +39,6 @@ export async function resetSiteContent(part: unknown): Promise<PageActionResult>
   if (!isPart(part)) return { ok: false, message: "Unknown page." };
   await writeSiteContentPart(part, DEFAULT_CONTENT[part], admin.id);
   updateTag(SITE_CONTENT_TAG);
-  revalidatePath("/doraadmin/pages", "layout");
+  revalidatePath("/doraadmin/settings", "layout");
   return { ok: true, message: "Back to the built-in text." };
 }

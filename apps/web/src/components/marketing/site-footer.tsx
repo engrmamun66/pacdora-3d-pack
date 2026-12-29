@@ -5,7 +5,7 @@ import { getSiteContent } from "@/server/site-content";
 
 const external = (href: string) => /^https?:\/\//i.test(href);
 
-/** Footer of the public pages: the logo with a short text, and the link columns an admin set under Pages > Header and footer. */
+/** Footer of the public pages: the logo with a short text, and the link columns an admin set under Settings > Header and footer. */
 export async function SiteFooter() {
   const { footer } = (await getSiteContent()).chrome;
   return (

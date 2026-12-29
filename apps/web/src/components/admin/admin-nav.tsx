@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, FileText, LayoutDashboard, ImagePlus, LayoutTemplate, LayoutGrid, Settings, Shapes, Tags, UserRound, Users, type LucideIcon } from "lucide-react";
+import { ClipboardList, LayoutDashboard, ImagePlus, LayoutTemplate, LayoutGrid, Settings, Shapes, Tags, UserRound, Users, type LucideIcon } from "lucide-react";
 import { useAdminDrawer } from "./admin-shell";
 
 interface NavItem {
@@ -22,7 +22,6 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { href: "/doraadmin/template-layouts", label: "Template Layouts", icon: LayoutGrid },
       { href: "/doraadmin/template-categories", label: "Categories", icon: Tags },
       { href: "/doraadmin/artworks", label: "Artworks", icon: ImagePlus },
-      { href: "/doraadmin/pages", label: "Pages", icon: FileText },
     ],
   },
   {

@@ -8,7 +8,7 @@ const listeners = new Set<() => void>();
 const key = (text: string) => `announcement-closed:${text}`;
 
 /**
- * The thin line of text above the menu that an admin switches on under Pages > Header and footer. A visitor can
+ * The thin line of text above the menu that an admin switches on under Settings > Header and footer. A visitor can
  * close it; it stays closed for that browser tab until the text changes.
  */
 export function Announcement({ text, link }: { text: string; link: { label: string; href: string } | null }) {

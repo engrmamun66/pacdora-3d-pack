@@ -1,6 +1,6 @@
 # SEO
 
-Search-engine data of the public site is edited under **Admin > Settings > SEO** (stored as site setting `seo`, schema in `apps/web/src/lib/seo-settings.ts`, built-in data in `DEFAULT_SEO`). The words of the home page are under **Admin > Pages**.
+Search-engine data of the public site is edited under **Admin > Settings > SEO** (stored as site setting `seo`, schema in `apps/web/src/lib/seo-settings.ts`, built-in data in `DEFAULT_SEO`). The words of the home page are under **Admin > Settings > Home page**.
 
 ## What the site sends to search engines
 

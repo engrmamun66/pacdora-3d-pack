@@ -67,19 +67,10 @@ export async function setBanned(formData: FormData): Promise<AdminActionResult> 
   return { ok: true, message: ban === "1" ? "User suspended and signed out everywhere." : "User restored." };
 }
 
-export type HeroFormState = { ok: boolean; message: string | null };
-
 /** Save the home page hero options. Validated again here: never trust the form. */
-export async function saveHeroSettings(_prev: HeroFormState, formData: FormData): Promise<HeroFormState> {
+export async function saveHeroSettings(value: unknown): Promise<{ ok: boolean; message: string }> {
   const admin = await requireSuperAdmin();
-  const useDefault = formData.get("useDefaultBackground") === "1";
-  const parsed = heroSettingsSchema.safeParse({
-    initial: formData.get("initial"),
-    background: useDefault ? null : formData.get("background"),
-    boxBackground: formData.get("useDefaultBoxBackground") === "1" ? null : formData.get("boxBackground"),
-    boxColor: formData.get("useDefaultBoxColor") === "1" ? null : formData.get("boxColor"),
-    templateId: String(formData.get("templateId") ?? "") || null,
-  });
+  const parsed = heroSettingsSchema.safeParse(value);
   if (!parsed.success) return { ok: false, message: "Please choose a position and a colour like #1a2b3c." };
   if (parsed.data.templateId && !(await listHeroTemplateChoices()).some((t) => t.id === parsed.data.templateId)) {
     return { ok: false, message: "That template cannot be shown on the home page. Choose a template that is on the public site (not Draft or Hide) and has a 3D view." };

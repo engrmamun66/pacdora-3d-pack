@@ -1,15 +1,19 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { DEFAULT_CONTENT, FEATURE_VISUALS, HOME_SECTIONS, type FeatureVisual, type HomeContent } from "@/lib/site-content";
+import type { HeroSettings } from "@/lib/hero-settings";
+import { saveHeroSettings } from "@/app/doraadmin/actions";
+import { HeroBoxFields } from "./hero-box-fields";
 import { LinkFields, ListEditor, Panel, SaveBar, StringList, TextField, Toggle } from "./fields";
 
 const selectCls = "h-9 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
-/** Everything on the home page under an admin's control: the hero words, which sections show and in what order, and each section's content. */
-export function HomeEditor({ initial }: { initial: HomeContent }) {
+/** Everything on the home page under an admin's control: the hero words and its moving box, which sections show and in what order, and each section's content. */
+export function HomeEditor({ initial, initialBox, templates }: { initial: HomeContent; initialBox: HeroSettings; /** The templates the moving box can be. */ templates: { id: string; name: string }[] }) {
+  const [savedBox, setSavedBox] = useState(initialBox);
+  const [box, setBox] = useState(initialBox);
   const [saved, setSaved] = useState(initial);
   const [v, setV] = useState(initial);
   const set = <K extends keyof HomeContent>(k: K, part: HomeContent[K]) => setV((s) => ({ ...s, [k]: part }));
@@ -31,7 +35,10 @@ export function HomeEditor({ initial }: { initial: HomeContent }) {
         <LinkFields legend="Main button" value={v.hero.primary} onChange={(primary) => set("hero", { ...v.hero, primary })} />
         <LinkFields legend="Second button" optional value={v.hero.secondary} onChange={(secondary) => set("hero", { ...v.hero, secondary })} />
         <StringList label="Short points under the buttons" items={v.hero.points} onChange={(points) => set("hero", { ...v.hero, points })} max={5} maxLength={60} noun="point" />
-        <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">The moving box, its start position and the hero colours are under <Link href="/doraadmin/settings" className="font-medium text-foreground underline underline-offset-2">Settings &gt; Home page</Link>.</p>
+      </Panel>
+
+      <Panel title="Moving box and colours" summary={box.templateId ? (templates.find((t) => t.id === box.templateId)?.name ?? `${box.templateId} (no longer available)`) : "Default box"} defaultOpen>
+        <HeroBoxFields value={box} onChange={setBox} templates={templates} />
       </Panel>
 
       <Panel title="Sections and their order" summary={`${v.sections.filter((s) => s.on).length} of ${v.sections.length} shown`}>
@@ -154,7 +161,7 @@ export function HomeEditor({ initial }: { initial: HomeContent }) {
         <LinkFields legend="Button" value={v.cta.button} onChange={(button) => set("cta", { ...v.cta, button })} />
       </Panel>
 
-      <SaveBar part="home" value={v} dirty={dirty} viewHref="/" onSaved={() => setSaved(v)} onReset={() => { setV(DEFAULT_CONTENT.home); setSaved(DEFAULT_CONTENT.home); }} />
+      <SaveBar also={{ dirty: JSON.stringify(box) !== JSON.stringify(savedBox), save: () => saveHeroSettings(box), onSaved: () => setSavedBox(box) }} part="home" value={v} dirty={dirty} viewHref="/" onSaved={() => setSaved(v)} onReset={() => { setV(DEFAULT_CONTENT.home); setSaved(DEFAULT_CONTENT.home); }} />
     </div>
   );
 }

@@ -11,12 +11,11 @@ const LABELS: Record<string, string> = {
   "template-categories": "Categories",
   artworks: "Artworks",
   settings: "Settings",
-  pages: "Pages",
   profile: "Profile",
 };
-const LAST: Record<string, string> = { new: "Add template", edit: "Edit", templates: "Client Templates", orders: "Client Orders", customers: "Clients Customers", "header-footer": "Header and footer" };
-/** Last parts that mean something else under Pages. */
-const PAGES_LAST: Record<string, string> = { templates: "Templates page", "header-footer": "Header and footer" };
+const LAST: Record<string, string> = { new: "Add template", edit: "Edit", templates: "Client Templates", orders: "Client Orders", customers: "Clients Customers" };
+/** The same for the tabs of Settings. */
+const SETTINGS_LAST: Record<string, string> = { templates: "Templates page", "header-footer": "Header and footer", identity: "Site Identity", seo: "SEO", "svg-colors": "SVG Dieline Color", watermark: "Watermark", notifications: "Notifications", system: "System status" };
 
 /** Where you are, in the top bar: Admin / Section / (Add template | Edit). */
 export function AdminCrumbs() {
@@ -26,7 +25,7 @@ export function AdminCrumbs() {
   const trail = [
     { label: "Admin", href: "/doraadmin" },
     ...(section && LABELS[section] ? [{ label: LABELS[section], href: `/doraadmin/${section}` }] : []),
-    ...(section === "pages" && parts.length > 1 && last && PAGES_LAST[last] ? [{ label: PAGES_LAST[last], href: null }] : parts.length > 1 && last && LAST[last] ? [{ label: LAST[last], href: null }] : section === "users" && parts.length === 2 ? [{ label: "Client details", href: null }] : []),
+    ...(section === "settings" && parts.length > 1 && last && SETTINGS_LAST[last] ? [{ label: SETTINGS_LAST[last], href: null }] : parts.length > 1 && last && LAST[last] ? [{ label: LAST[last], href: null }] : section === "users" && parts.length === 2 ? [{ label: "Client details", href: null }] : []),
   ];
   return (
     <nav aria-label="Breadcrumb">

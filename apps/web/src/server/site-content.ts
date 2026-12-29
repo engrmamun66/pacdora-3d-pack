@@ -8,7 +8,7 @@ export const SITE_CONTENT_TAG = "site-content";
 const KEY = "site-content";
 
 /**
- * The editable words of the public site (Admin > Pages). Cached, and refreshed within a minute or at once when an
+ * The editable words of the public site (Admin > Settings). Cached, and refreshed within a minute or at once when an
  * admin saves. If the database cannot be read the built-in text is used, so the public pages never break.
  */
 export async function getSiteContent(): Promise<SiteContent> {
