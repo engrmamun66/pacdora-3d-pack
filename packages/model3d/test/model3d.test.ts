@@ -400,11 +400,82 @@ describe("panels that close on top of each other", () => {
     expect(Math.abs(z("right") - z("base"))).toBeCloseTo(0.3, 6);
   });
 
-  it("puts the panel folded last outermost and the ones folded earlier one layer further in each", () => {
+  it("puts a panel folded flat back over the base on top of what was there before it", () => {
+    // The wall stands up from the base (its middle tells which way the inside is), so the flaps come over the base on that side.
+    const { object } = buildCartonModel(stack, { progress: 1, layerGap: 0.3 });
+    const up = Math.sign(new THREE.Vector3(50, -50, 0).applyMatrix4(object.getObjectByName("wall")!.matrix).z - level("base", 0.3));
     const [b, r, l] = [level("base", 0.3), level("right", 0.3), level("left", 0.3)];
-    expect(Math.abs(l - r)).toBeCloseTo(0.3, 6);
-    expect(Math.abs(r - b)).toBeCloseTo(0.3, 6);
-    expect(Math.abs(l - b)).toBeCloseTo(0.6, 6);
+    expect((r - b) * up).toBeCloseTo(0.3, 6);
+    expect((l - r) * up).toBeCloseTo(0.3, 6);
+  });
+});
+
+describe("a double wall", () => {
+  // A tray: the right wall folds over its rim (180 degrees) into the box and ends in a flange on the base. A side flap of the back
+  // wall lies against the right wall before that, so it ends up between the two halves.
+  const box = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  const panel = (id: string, role: "body" | "tuck" | "closure", polygon: { x: number; y: number }[]) => ({ id, role, label: id, polygon, printable: true });
+  const tray = (order: { flap: number; wall: number; lining: number }) => ({
+    ...geo,
+    foldTree: {
+      rootId: "base",
+      panels: [
+        panel("base", "body", box(0, 0, 100, 100)),
+        panel("back", "body", box(0, -30, 100, 0)),
+        panel("flap", "tuck", box(100, -30, 125, 0)),
+        panel("wall", "body", box(100, 0, 130, 100)),
+        panel("lining", "closure", box(130, 0, 159.5, 100)),
+        panel("flange", "closure", box(159.5, 0, 169, 100)),
+      ],
+      hinges: [
+        { id: "h1", parentId: "base", childId: "back", a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, foldAngleDeg: 90, foldOrder: 1 },
+        { id: "h2", parentId: "back", childId: "flap", a: { x: 100, y: -30 }, b: { x: 100, y: 0 }, foldAngleDeg: 90, foldOrder: order.flap },
+        { id: "h3", parentId: "base", childId: "wall", a: { x: 100, y: 0 }, b: { x: 100, y: 100 }, foldAngleDeg: 90, foldOrder: order.wall },
+        { id: "h4", parentId: "wall", childId: "lining", a: { x: 130, y: 0 }, b: { x: 130, y: 100 }, foldAngleDeg: 180, foldOrder: order.lining },
+        { id: "h5", parentId: "lining", childId: "flange", a: { x: 159.5, y: 0 }, b: { x: 159.5, y: 100 }, foldAngleDeg: -90, foldOrder: order.lining },
+      ],
+    },
+  });
+  const T = 0.5;
+  /** Where a panel's board is across the wall, as distances into the box: [printed face, inside face]. */
+  const across = (g: ReturnType<typeof tray>, id: string) => {
+    const { object } = buildCartonModel(g, { progress: 1, thickness: T });
+    const at = (name: string, z: number) => {
+      const c = g.foldTree.panels.find((p) => p.id === name)!.polygon[0]!;
+      return new THREE.Vector3(c.x, c.y, z).applyMatrix4(object.getObjectByName(name)!.matrix).x;
+    };
+    return [100 - at(id, -T), 100 - at(id, 0)] as const;
+  };
+
+  it("shows its print outside and, on the inner half, inside the box", () => {
+    const g = tray({ flap: 1, wall: 2, lining: 3 });
+    const [wallPrint, wallInside] = across(g, "wall");
+    const [liningPrint, liningInside] = across(g, "lining");
+    expect(wallPrint).toBeCloseTo(-T, 6); // the wall is not moved: it is the outer skin
+    expect(wallInside).toBeCloseTo(0, 6);
+    expect(liningInside).toBeGreaterThan(wallInside);
+    expect(liningPrint).toBeCloseTo(liningInside + T, 6);
+  });
+
+  it("holds the side flap between its halves, whichever of the flap and the wall stands first", () => {
+    for (const g of [tray({ flap: 1, wall: 2, lining: 3 }), tray({ flap: 2, wall: 1, lining: 3 })]) {
+      const flap = across(g, "flap");
+      expect(Math.min(...flap)).toBeGreaterThan(across(g, "wall")[1]);
+      expect(Math.max(...flap)).toBeLessThan(across(g, "lining")[1]);
+    }
+  });
+
+  it("a side flap that comes after the inner half goes over it", () => {
+    const g = tray({ flap: 4, wall: 2, lining: 3 });
+    expect(Math.min(...across(g, "flap"))).toBeGreaterThan(across(g, "lining")[0]);
+  });
+
+  it("keeps the flange on the base, print up", () => {
+    const { object } = buildCartonModel(tray({ flap: 1, wall: 2, lining: 3 }), { progress: 1, thickness: T });
+    const z = (name: string, x: number, at: number) => new THREE.Vector3(x, 50, at).applyMatrix4(object.getObjectByName(name)!.matrix).z;
+    const up = Math.sign(z("wall", 130, 0) - z("base", 50, 0));
+    expect((z("flange", 165, 0) - z("base", 50, 0)) * up).toBeGreaterThan(0);
+    expect((z("flange", 165, -T) - z("flange", 165, 0)) * up).toBeCloseTo(T, 6);
   });
 });
 

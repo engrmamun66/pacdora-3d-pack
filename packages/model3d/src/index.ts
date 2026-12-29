@@ -137,25 +137,55 @@ function polygonsOverlap(a: readonly { x: number; y: number }[], b: readonly { x
 }
 
 /**
- * Panels that end up lying on top of each other in the same plane when closed, with nothing in their roles to say which is
- * inner (they are on the same role layer, e.g. flaps that all say "tuck"), are stacked by fold step: the one folded last stays
- * outermost, the ones folded before it go one layer further in each. Returns the extra layers per panel (absent = 0).
- * Panels on different role layers (a wall and a flap) are left to their roles.
+ * The panels that line the box: the inner half of a double wall (folded flat back over a wall that already stands, so it
+ * lies on the wall's inside face), and whatever hangs from it. A glue flap is not one, its role says where it goes.
  */
-function stackByFoldOrder(geo: DielineGeometry, closed: Map<string, Mat4>): Map<string, number> {
-  const steps = settleSteps(geo.foldTree);
+function liningPanels(geo: DielineGeometry, closed: Map<string, Mat4>, steps: Map<string, number>): { over: Set<string>; all: Set<string> } {
+  const { hinges, panels } = geo.foldTree;
+  const role = new Map(panels.map((p) => [p.id, p.role]));
+  const over = new Set(
+    hinges
+      .filter((h) => {
+        const parent = closed.get(h.parentId);
+        const child = closed.get(h.childId);
+        if (!parent || !child || role.get(h.childId) === "glue-flap" || (h.foldOrder ?? 0) <= (steps.get(h.parentId) ?? 0)) return false;
+        const p = transformDirection(parent, PRINTED_NORMAL);
+        const c = transformDirection(child, PRINTED_NORMAL);
+        return p.x * c.x + p.y * c.y + p.z * c.z < -0.999;
+      })
+      .map((h) => h.childId),
+  );
+  const all = new Set(over);
+  for (let size = -1; size !== all.size; ) {
+    size = all.size;
+    for (const h of hinges) if (all.has(h.parentId)) all.add(h.childId);
+  }
+  return { over, all };
+}
+
+/**
+ * The layer of every panel in the closed box: 0 = outer skin, each next one further inside. It starts from the panel's role;
+ * panels that end up on top of each other in the same plane are then sorted:
+ * - on the same role layer (e.g. flaps that all say "tuck") by fold step: the one folded last stays outermost, the ones folded
+ *   before it go one layer further in each;
+ * - a lining (see `liningPanels`) goes over the rim into the box, so it covers what was there before it: the wall, and the
+ *   side flaps that lie on the wall. Of two linings the later one is further in.
+ * Other panels on different role layers (a wall and a flap) are left to their roles.
+ */
+function panelLayers(geo: DielineGeometry, closed: Map<string, Mat4>, steps: Map<string, number>, lining: ReadonlySet<string>): Map<string, number> {
   const items = geo.foldTree.panels
     .filter((p) => closed.has(p.id))
     .map((p) => {
       const m = closed.get(p.id)!;
       return { id: p.id, layer: LAYER[p.role] ?? 0, step: steps.get(p.id) ?? 0, n: transformDirection(m, PRINTED_NORMAL), pts: p.polygon.map((v) => transformPoint(m, flatPoint(v))) };
     });
-  const later = new Map<string, string[]>(); // panel -> panels in its plane that overlap it and fold after it
+  const outside = new Map<string, string[]>(); // panel -> panels in its plane that overlap it and lie further out
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
       const a = items[i]!;
       const b = items[j]!;
-      if (a.step === b.step || a.layer !== b.layer) continue;
+      const lined = lining.has(a.id) || lining.has(b.id);
+      if (lined ? lining.has(a.id) && lining.has(b.id) && a.step === b.step : a.step === b.step || a.layer !== b.layer) continue;
       const dot = a.n.x * b.n.x + a.n.y * b.n.y + a.n.z * b.n.z;
       if (Math.abs(dot) < 0.999) continue;
       const p = a.pts[0]!;
@@ -170,20 +200,30 @@ function stackByFoldOrder(geo: DielineGeometry, closed: Map<string, Mat4>): Map<
       const flat = (pts: readonly Vec3[]) => pts.map((t) => ({ x: t.x * u.x + t.y * u.y + t.z * u.z, y: t.x * v.x + t.y * v.y + t.z * v.z }));
       if (!polygonsOverlap(flat(a.pts), flat(b.pts))) continue;
       const [first, last] = a.step < b.step ? [a, b] : [b, a];
-      later.set(first.id, [...(later.get(first.id) ?? []), last.id]);
+      let inner = first;
+      if (lining.has(a.id) && lining.has(b.id)) inner = last;
+      else if (lined) {
+        const [lin, other] = lining.has(a.id) ? [a, b] : [b, a];
+        // Only a flap that comes later still goes over the lining; an outer panel (a lid's front) stays outside.
+        inner = other.step > lin.step && other.layer > 0 ? other : lin;
+      }
+      const outer = inner === a ? b : a;
+      outside.set(inner.id, [...(outside.get(inner.id) ?? []), outer.id]);
     }
   }
+  // A lining is never on layer 0: its board grows into the box, away from the wall it lies on.
+  const least = new Map(items.map((it) => [it.id, lining.has(it.id) ? Math.max(1, it.layer) : it.layer]));
   const level = new Map<string, number>();
-  const levelOf = (id: string): number => {
+  const levelOf = (id: string, seen: ReadonlySet<string>): number => {
     const known = level.get(id);
     if (known !== undefined) return known;
-    const over = later.get(id) ?? [];
-    const v = over.length ? 1 + Math.max(...over.map(levelOf)) : 0;
+    const path = new Set(seen).add(id); // fold steps that contradict each other must not loop
+    const v = Math.max(least.get(id)!, ...(outside.get(id) ?? []).filter((o) => !path.has(o)).map((o) => 1 + levelOf(o, path)));
     level.set(id, v);
     return v;
   };
-  for (const it of items) levelOf(it.id);
-  return new Map([...level].filter(([, v]) => v > 0));
+  for (const it of items) levelOf(it.id, new Set());
+  return level;
 }
 
 /**
@@ -492,7 +532,9 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   const sizeFlat = facedBox ? facedBox.getSize(new THREE.Vector3()) : standUp ? new THREE.Vector3(flatSize.x, flatSize.z, flatSize.y) : flatSize;
   const board = Number.isFinite(opts.thickness) && (opts.thickness as number) > 0 ? (opts.thickness as number) : 0;
   const layerGap = opts.layerGap ?? 0.3;
-  const stacked = stackByFoldOrder(geo, closedWorld);
+  const steps = settleSteps(geo.foldTree);
+  const lining = liningPanels(geo, closedWorld, steps);
+  const layers = panelLayers(geo, closedWorld, steps, lining.all);
   const shares = foldShares(geo, world, closedWorld);
   // The board sits outside the dieline's (inside-face) plane on every side.
   const size = sizeFlat.clone().addScalar(2 * board);
@@ -595,7 +637,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
 
     const m = world.get(panel.id)!;
     const matrix = new THREE.Matrix4().fromArray(m as number[]);
-    const layer = (LAYER[panel.role] ?? 0) + (stacked.get(panel.id) ?? 0);
+    const layer = layers.get(panel.id) ?? 0;
     if (layer > 0 && layerGap + board > 0) {
       // Push the flap toward the box centre along its own normal, so it stacks on the layer below.
       const n: Vec3 = transformDirection(m, PRINTED_NORMAL);
@@ -608,7 +650,8 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
         { x: 0, y: 0, z: 0 },
       );
       const toCentre = (centre.x - c.x) * n.x + (centre.y - c.y) * n.y + (centre.z - c.z) * n.z;
-      const toward = Math.sign(toCentre);
+      // The inner half of a double wall always lies on the side its print looks to, also in a box that closes flat.
+      const toward = lining.over.has(panel.id) ? 1 : Math.sign(toCentre);
       // Distance of the flap's board from the layer below: a small gap per layer plus the boards between.
       const d = layerGap * layer + board * (layer - 1);
       // The board grows from the flap's plane toward the printed normal. Facing the centre, it grows toward the

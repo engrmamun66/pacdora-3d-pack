@@ -64,6 +64,11 @@ same point of the drawing, and a pointwise map sends one input point to one outp
 - Board direction: printed face is -z (`PRINTED_NORMAL`). Outside mesh at z = -t, inside mesh at z = 0, walls between.
 - Stacked flaps (layer > 0) are pushed toward the box centre along their normal by
   `layerGap x layer + t x (layer - 1)`, plus one more `t` when their printed face looks away from the centre.
+  The layer starts from the panel's role. Panels on the same role layer in one plane are sorted by fold step: the one
+  folded last is outermost.
+- Double wall (`liningPanels`, `panelLayers` in `packages/model3d`): a panel folded 180 degrees over a wall that already
+  stands is the inner half, so it goes the other way round: inside the wall and inside the side flaps that were there before
+  it, print to the box centre. What hangs from it (the flange on the floor) follows. Only a flap that folds later goes over it.
 - Rounded fold: a strip of radius t about the hinge line (on the inside face) from the parent's printed normal to the
   child's, plus sector caps at both ends; skipped for hinges whose panels are stacked flaps, and for tiny angles.
 - Pictures: outside = artwork (or board colour) + board grain + watermark; inside = inside colour + grain + flipped watermark.
@@ -75,7 +80,8 @@ same point of the drawing, and a pointwise map sends one input point to one outp
 - Material decides the look (`apps/web/src/lib/board-look.ts`, by board family id): inside colour, cut-edge colour, grain
   strength (kraft/corrugated 1, white card 0.2, art paper 0), corrugation on the cut edge and `surface` (roughness, gloss,
   relief). The outside colour is the family's own colour in `units.ts`. New board family = add it to both files. A page
-  without a material picker (editor, portal, starting view) uses `boardOf(geo)`, which reads the board from the thickness.
+  without a material picker (editor, portal, starting view) uses `boardOf(geo, materialId)`: the material saved with the
+  project, or, when none was picked, the board that fits the thickness.
 - Paper (`components/viewer3d/paper.ts`): the fibre colour tile and the relief tile are drawn once and repeated at their real
   size (mm), so they do not grow with the box. On corrugated board the relief also has the waves of the core, at the same
   distance as on the cut edge (`flutePitch`). The relief is left out of the GLB file.
