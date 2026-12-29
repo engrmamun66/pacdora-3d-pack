@@ -188,7 +188,7 @@ function TemplateCard({ t, cards, canEdit }: { t: PublicTemplate; cards: Templat
           <EditLink t={t} canEdit={canEdit} />
         </Suspense>
       </div>
-      <Link href={href} target="_blank" rel="noopener" className="font-display px-1 pt-3 pb-1 text-sm font-semibold tracking-tight outline-none after:absolute after:inset-0 @2xs:text-base">{t.name}<span className="sr-only"> (opens in a new tab)</span></Link>
+      <Link href={href} target="_blank" rel="noopener" className="font-display px-1 pt-2.5 pb-1 text-xs font-semibold tracking-tight outline-none after:absolute after:inset-0 @2xs:text-sm">{t.name}<span className="sr-only"> (opens in a new tab)</span></Link>
     </li>
   );
 }
