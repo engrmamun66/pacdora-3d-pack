@@ -50,7 +50,7 @@ const sameAngle = (a: ShadowSettings, b: ShadowPreset) => a.azimuthDeg === b.azi
 /** Shadow tool above the camera-view button. Its controls use the same sequential strip motion as camera quick views. */
 export function ShadowTool({ viewRef }: { viewRef: RefObject<CartonViewHandle | null> }) {
   const { box, open, shown, toggle } = useStrip(shadowPresets.length + 2);
-  const [shadow, setShadow] = useState<ShadowSettings>({ on: true, ...DEFAULT_SHADOW });
+  const [shadow, setShadow] = useState<ShadowSettings>({ on: false, ...DEFAULT_SHADOW });
   const [custom, setCustom] = useState(false);
   const canvasBottom = useCanvasBottom(box);
   const bottom = canvasBottom + 40;

@@ -305,7 +305,7 @@ export function LayoutManager({ layouts, designs, iconBox, iconStyle }: { layout
       </div>
       {redraw ? (
         <div aria-hidden className="pointer-events-none fixed top-0 -left-[2000px] size-[300px]">
-          {sample ? <CartonView key={`${redraw.queue[redraw.at]!.id}-${boxId}`} ref={redrawView} className="size-full" geo={sample} texture={look?.canvas ?? null} textureRect={look?.rect ?? null} progress={1} outsideColor={style.outside} insideColor={style.inside} layout={redraw.queue[redraw.at]!.spec} boardGrain={1} backdrop="plain" onReady={() => void iconReady()} /> : null}
+          {sample ? <CartonView key={`${redraw.queue[redraw.at]!.id}-${boxId}`} ref={redrawView} className="size-full" geo={sample} texture={look?.canvas ?? null} textureRect={look?.rect ?? null} progress={1} outsideColor={style.outside} insideColor={style.inside} layout={redraw.queue[redraw.at]!.spec} boardGrain={1} shadowOn backdrop="plain" onReady={() => void iconReady()} /> : null}
         </div>
       ) : null}
     <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] lg:items-start">
@@ -357,7 +357,7 @@ export function LayoutManager({ layouts, designs, iconBox, iconStyle }: { layout
       {open ? (
       <section aria-label="Layout settings" className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:items-start">
         <div className="overflow-hidden rounded-xl border bg-muted/40 xl:order-2 xl:sticky xl:top-[9.75rem]">
-          {sample ? <CartonView ref={view} className="h-[22rem] w-full" geo={sample} texture={look?.canvas ?? null} textureRect={look?.rect ?? null} progress={1} outsideColor={style.outside} insideColor={style.inside} layout={spec} boardGrain={1} backdrop="plain" onUserView={takeView} /> : null}
+          {sample ? <CartonView ref={view} className="h-[22rem] w-full" geo={sample} texture={look?.canvas ?? null} textureRect={look?.rect ?? null} progress={1} outsideColor={style.outside} insideColor={style.inside} layout={spec} boardGrain={1} shadowOn backdrop="plain" onUserView={takeView} /> : null}
           {/* The quick camera views, always shown under the 3D view: a pick sets the camera of the layout (Turn around and Look from); the zoom stays. */}
           <CameraViewGrid azimuthDeg={spec.azimuthDeg} elevationDeg={spec.elevationDeg} onPick={(v) => set({ azimuthDeg: v.azimuthDeg, elevationDeg: v.elevationDeg })} />
         </div>

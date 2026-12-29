@@ -87,6 +87,8 @@ same point of the drawing, and a pointwise map sends one input point to one outp
   also when the piece beside it stands: the contact shadow is weighted per piece by its height, and the main light ignores
   what is lower than a sheet on the floor (`flatTop`, `uLow`). A flap moves to its layer (`layerGap`, board) only as far as
   it is folded, so an open sheet has no steps in it.
+- The shadow starts off in every 3D view (`shadowOn`, default false); the shadow tool switches it on. The layout icons and
+  their preview have no such tool and pass `shadowOn`.
 - `backdrop="plain"` keeps the light page colour behind the box: for the layout icons, which lie on it.
 
 ## 5. Tests that guard it (keep them green, extend them when a rule changes)

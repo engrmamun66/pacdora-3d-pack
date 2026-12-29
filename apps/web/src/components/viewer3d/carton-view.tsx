@@ -11,7 +11,7 @@ import { layoutInstances, layoutView, type LayoutSpec } from "@/lib/scene-layout
 import { drawWatermark } from "@/lib/watermark-canvas";
 import type { BoardSurface } from "@/lib/board-look";
 import { fluteEdge, flutePitch, paintGrain, paperRelief } from "./paper";
-import { aimFillLights, ContactShadow, fillLights, fitShadow, floorShadowMaterial, studioBackdrop, studioEnvironment } from "./studio";
+import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type FloorWeights, studioBackdrop, studioEnvironment } from "./studio";
 
 /**
  * The outside and inside of the carton as pictures: artwork (outside) or the board colour, with the board grain
@@ -102,6 +102,8 @@ export interface CartonViewProps {
   rotateOnly?: boolean;
   /** Cast shadows. Read once, when the view is created. Default on. */
   shadows?: boolean;
+  /** Draw the shadow from the start. Read once, when the view is created. Default off: the shadow tool switches it on. */
+  shadowOn?: boolean;
   /** Size (mm) the camera is framed for, instead of the folded carton's size. Use it when the fold animation opens the sheet wide. */
   frameMm?: number;
   /** Camera the view starts with (and "reset view" returns to), e.g. set by an admin per template. Null = standard framing. */
@@ -140,7 +142,7 @@ export interface ShadowSettings {
   softness: number;
 }
 
-/** What a view starts with: the light from the front left, high, so the two walls seen from the usual corner differ clearly. Shadow on. */
+/** What a view starts with: the light from the front left, high, so the two walls seen from the usual corner differ clearly. The shadow itself starts off (`shadowOn`). */
 export const DEFAULT_SHADOW: Omit<ShadowSettings, "on"> = { azimuthDeg: -26, elevationDeg: 50, strength: 0.16, softness: 0.5 };
 
 /** What the sizes tool shows: the whole box (each part), the size of every panel, or both, in this unit. */
@@ -220,8 +222,11 @@ export interface CartonViewHandle {
 }
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
+/** Height (mm) of a box's bottom edge, just above the shadows on the floor. */
+const FLOOR = 0.5;
+
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -288,7 +293,9 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const standing = useRef(1);
   /** Half of the distance (mm) from the middle that the shadow maps cover: the size of the box, or more when its parts lie apart. */
   const shadowReach = useRef(100);
-  const shadowCfg = useRef<ShadowSettings>({ on: shadows, ...DEFAULT_SHADOW });
+  /** What throws a shadow on the floor: the boxes, the space they fill, its size and how strongly each piece counts. `drawn`: its contact shadow is up to date. */
+  const onFloor = useRef<{ boxes: THREE.Object3D[]; whole: THREE.Box3; r: number; weights: FloorWeights; drawn: boolean } | null>(null);
+  const shadowCfg = useRef<ShadowSettings>({ on: shadows && shadowOn, ...DEFAULT_SHADOW });
   const gridObj = useRef<THREE.GridHelper | null>(null);
   const gridOn = useRef(false);
   const keepView = useRef(false);
@@ -308,7 +315,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     controls: OrbitControls;
     sun: THREE.DirectionalLight;
     fill: THREE.DirectionalLight[];
-    ground: THREE.Mesh;
+    ground: FloorShadow;
     contact: ContactShadow;
     /** The paper's relief at the size of the sheet shown, kept until the board or the sheet changes. */
     relief: { key: string; tex: THREE.Texture } | null;
@@ -442,18 +449,24 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   /** How high (mm) the top of a sheet lying on the floor can be: its board, a flap pushed onto the next layer, and the gap under it. */
   const flatTop = () => 1 + 2.5 * thickness;
 
-  /** The shadow on the floor: as dark and soft as `shadowCfg` says, and gone when the sheet lies flat on it. */
-  const floorShadow = () => {
+  /**
+   * The shadow on the floor: as dark and soft as `shadowCfg` says, and gone when the sheet lies flat on it. It is drawn into
+   * pictures, not on every frame, and not at all while it is off. `direction` points to the light.
+   */
+  const floorShadow = (direction: THREE.Vector3) => {
     const t = three.current;
     if (!t) return;
     const c = shadowCfg.current;
     const up = standing.current;
-    t.ground.visible = t.contact.mesh.visible = c.on && up > 0;
+    const f = onFloor.current;
+    const seen = c.on && up > 0 && f !== null;
+    t.ground.mesh.visible = t.contact.mesh.visible = seen;
+    if (!seen) return;
     t.contact.strength = Math.min(1, c.strength * 2.6); // each piece fades with its own height, see redrawShadows
-    const floor = t.ground.material as ReturnType<typeof floorShadowMaterial>;
-    floor.opacity = c.strength * Math.min(1, up * 3);
-    // Texels of blur: the higher the box, the softer the edge. The same width in mm when the shadow map covers a wider floor.
-    floor.uSoft.value = 1.5 + (c.softness * 45 * up * (frameBase()?.r ?? shadowReach.current)) / shadowReach.current;
+    t.ground.strength = c.strength * Math.min(1, up * 3);
+    if (!f.drawn) t.contact.update(t.renderer, t.scene, f.boxes, f.whole, f.r, f.weights);
+    f.drawn = true;
+    t.ground.update(t.renderer, t.scene, f.boxes, f.whole, FLOOR, { direction, spread: (c.softness * 0.35) / direction.y, widest: c.softness * 0.16 * (frameBase()?.r ?? f.r) }, f.weights);
   };
 
   /** Put the sun, the shadow switch and the shadow darkness where `shadowCfg` says. */
@@ -470,15 +483,14 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       });
     }
     t.sun.castShadow = c.on;
-    floorShadow();
     t.sun.shadow.radius = 1.5 + c.softness * 12; // and on the box itself
     const r = shadowReach.current;
     const az = (c.azimuthDeg * Math.PI) / 180;
     const el = (c.elevationDeg * Math.PI) / 180;
-    t.sun.position.set(Math.sin(az) * Math.cos(el) * r * 5, Math.sin(el) * r * 5, Math.cos(az) * Math.cos(el) * r * 5);
+    const direction = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    t.sun.position.copy(direction).multiplyScalar(r * 5);
     fitShadow(t.sun, r);
-    const cam = t.sun.shadow.camera;
-    (t.ground.material as ReturnType<typeof floorShadowMaterial>).uLow.value = flatTop() / Math.max(0.1, Math.sin(el)) / (cam.far - cam.near);
+    floorShadow(direction);
     aimFillLights(t.fill, r);
     t.renderer.shadowMap.needsUpdate = true;
   };
@@ -574,8 +586,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     // Unfolded, a second part can lie far from the middle: the shadows must reach it.
     const far = Math.hypot(Math.max(-whole.min.x, whole.max.x), whole.max.y, Math.max(-whole.min.z, whole.max.z));
     shadowReach.current = Math.max(frameBase()?.r ?? r, (far * 1.05) / 2);
+    onFloor.current = { boxes, whole, r, weights, drawn: false };
     applyShadow();
-    if (shadowsAtStart.current && standing.current > 0) t.contact.update(t.renderer, t.scene, boxes, whole, r, weights);
   };
   /**
    * The height of `obj` that belongs on the floor: its lowest point, but never far under the base. The base of a box lies on the
@@ -593,7 +605,6 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const m = t.model;
     const spec = layoutRef.current;
     appliedLayout.current = spec;
-    const FLOOR = 0.5; // the box's bottom edge, just above the shadow plane
     const stand = (m.object.userData.stand as THREE.Quaternion | undefined) ?? new THREE.Quaternion();
     const rad = THREE.MathUtils.degToRad;
     const aim = (obj: THREE.Object3D, o: { yawDeg: number; pitchDeg: number; rollDeg: number; scale: number }, stretch: readonly number[] = [1, 1, 1]) => {
@@ -1477,18 +1488,14 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     sun.castShadow = shadowsAtStart.current;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0005; // scene units are mm
-    scene.add(sun); // before the fill lights: the floor shows the shadow of the first light only
+    scene.add(sun);
     const fill = fillLights(shadowsAtStart.current);
     scene.add(...fill);
     renderer.shadowMap.autoUpdate = false; // drawn when the box or the light changes, not on every frame
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), floorShadowMaterial());
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    ground.visible = shadowsAtStart.current;
-    scene.add(ground);
+    const ground = new FloorShadow();
     const contact = new ContactShadow();
-    contact.mesh.visible = shadowsAtStart.current;
-    scene.add(contact.mesh);
+    ground.mesh.visible = contact.mesh.visible = false; // until there is a box to draw them for
+    scene.add(ground.mesh, contact.mesh);
 
     three.current = { renderer, scene, camera, controls, sun, fill, ground, contact, relief: null, model: null, tex: null, texSource: null, wm: null };
     const resize = () => {
@@ -1653,8 +1660,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       t?.tex?.dispose();
       t?.wm?.outside.dispose();
       t?.wm?.inside.dispose();
-      ground.geometry.dispose();
-      (ground.material as THREE.Material).dispose();
+      ground.dispose();
       controls.dispose();
       renderer.dispose();
       renderer.domElement.remove();
