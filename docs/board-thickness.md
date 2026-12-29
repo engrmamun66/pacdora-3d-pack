@@ -81,12 +81,15 @@ same point of the drawing, and a pointwise map sends one input point to one outp
   distance as on the cut edge (`flutePitch`). The relief is left out of the GLB file.
 - Studio (`components/viewer3d/studio.ts`): grey backdrop, soft box environment, one main light (`sun`, the one the Global
   light tool moves) and five weak fill lights whose shadows darken the inside of the box. The floor shows the main light's
-  shadow only, plus a blurred contact shadow (`ContactShadow`). Shadow maps are drawn again only when the box or the light
-  changes: everything that moves or folds the box must go through `placeLayout`, which calls `redrawShadows`. Skip it and the
-  open sheet keeps the shadow of the closed box. A piece that lies flat has no shadow on the floor,
-  also when the piece beside it stands: the contact shadow is weighted per piece by its height, and the main light ignores
-  what is lower than a sheet on the floor (`flatTop`, `uLow`). A flap moves to its layer (`layerGap`, board) only as far as
-  it is folded, so an open sheet has no steps in it.
+  shadow only (`FloorShadow`), plus a blurred contact shadow (`ContactShadow`). Both are pictures, drawn again only when the
+  box or the light changes, and not while the shadow is off: everything that moves or folds the box must go through
+  `placeLayout`, which calls `redrawShadows`. Skip it and the open sheet keeps the shadow of the closed box.
+- `FloorShadow` pushes every part along the light onto the floor and keeps its height. The higher the part, the softer and
+  lighter its shadow, so the shadow is darkest and sharpest where the box meets the floor. Do not go back to blurring the
+  light's shadow map by one width: next to an open tray that leaves a light band along the wall.
+- A piece that lies flat has no shadow on the floor, also when the piece beside it stands: both pictures are weighted per
+  piece by its height (`flatTop`). A flap moves to its layer (`layerGap`, board) only as far as it is folded, so an open
+  sheet has no steps in it.
 - The shadow starts off in every 3D view (`shadowOn`, default false); the shadow tool switches it on. The layout icons and
   their preview have no such tool and pass `shadowOn`.
 - `backdrop="plain"` keeps the light page colour behind the box: for the layout icons, which lie on it.

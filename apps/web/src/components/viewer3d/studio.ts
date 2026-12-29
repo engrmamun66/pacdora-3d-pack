@@ -188,6 +188,9 @@ class Pass {
   }
 }
 
+/** Darkness of the shadow of a high part, against one that touches the floor. */
+const LIGHTEST = "0.55";
+
 /** The main light as the floor sees it, and how soft its shadow gets. */
 export interface FloorLight {
   /** Towards the light, length 1. */
@@ -196,12 +199,14 @@ export interface FloorLight {
   readonly spread: number;
   /** The softest edge (mm). */
   readonly widest: number;
+  /** Height (mm) from which a part makes the lightest shadow; the nearer the floor, the darker. */
+  readonly fade: number;
 }
 
 /**
  * The shadow of the main light on the floor. Every part is pushed along the light onto the floor, with its height, and the edge
  * is softened by that height: where the box stands on the floor the shadow is full and sharp right up to the wall, and it gets
- * softer the further it falls from the part that makes it. (Blurring the light's own shadow map by one width everywhere did the
+ * softer and lighter the further it falls from the part that makes it. (Blurring the light's own shadow map by one width everywhere did the
  * opposite: next to an open tray it mixed in the lit floor of the tray, so the shadow was lightest where it should be darkest.)
  * Drawn again only when the box or the light changes.
  */
@@ -233,9 +238,9 @@ export class FloorShadow {
     blending: THREE.NoBlending,
     depthTest: false,
     depthWrite: false,
-    uniforms: { map: { value: null }, uHalf: this.place.uHalf, uSpread: { value: 0 }, uWidest: { value: 1 }, uTexel: { value: 1 } },
+    uniforms: { map: { value: null }, uHalf: this.place.uHalf, uSpread: { value: 0 }, uWidest: { value: 1 }, uTexel: { value: 1 }, uFade: { value: 1 } },
     vertexShader: FULL_SCREEN,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform vec2 uHalf; uniform float uSpread; uniform float uWidest; uniform float uTexel;
+    fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform vec2 uHalf; uniform float uSpread; uniform float uWidest; uniform float uTexel; uniform float uFade;
       vec2 disk( int i, float count, float turn ) { float t = float( i ) * 2.399963 + turn; return sqrt( ( float( i ) + 0.5 ) / count ) * vec2( cos( t ), sin( t ) ); }
       float width( float height ) { return min( uWidest, uTexel + uSpread * height ); }
       void main() {
@@ -256,7 +261,8 @@ export class FloorShadow {
         float reach = width( height / seen );
         float dark = 0.0;
         for ( int i = 0; i < 40; i ++ ) dark += texture2D( map, vUv + disk( i, 40.0, turn ) * reach * perMm ).r;
-        gl_FragColor = vec4( dark / 40.0 );
+        // Light from all around fills the shadow of what is higher up.
+        gl_FragColor = vec4( dark / 40.0 * mix( 1.0, ${LIGHTEST}, smoothstep( 0.0, 1.0, height / seen * uFade ) ) );
       }`,
   });
   private readonly floor = new THREE.ShaderMaterial({
@@ -310,6 +316,7 @@ export class FloorShadow {
     soften.uSpread!.value = light.spread * top;
     soften.uWidest!.value = Math.max(texel, light.widest);
     soften.uTexel!.value = texel;
+    soften.uFade!.value = top / light.fade;
     drawBoxes(renderer, scene, boxes, weights, this.drop, this.camera, this.a, () => {
       this.pass.run(renderer, this.soften, this.a, this.b);
       // The samples are few and turned from point to point; a last touch takes the grain out.

@@ -221,10 +221,10 @@ export interface CartonViewHandle {
   exportGlb(watermark?: WatermarkSpec | null): Promise<Blob>;
 }
 
-/** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 /** Height (mm) of a box's bottom edge, just above the shadows on the floor. */
 const FLOOR = 0.5;
 
+/** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
   { geo, layout = null, texture, textureRect, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
@@ -463,10 +463,11 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     t.ground.mesh.visible = t.contact.mesh.visible = seen;
     if (!seen) return;
     t.contact.strength = Math.min(1, c.strength * 2.6); // each piece fades with its own height, see redrawShadows
-    t.ground.strength = c.strength * Math.min(1, up * 3);
+    t.ground.strength = Math.min(1, c.strength * 1.6) * Math.min(1, up * 3); // full where the box stands, less further out
     if (!f.drawn) t.contact.update(t.renderer, t.scene, f.boxes, f.whole, f.r, f.weights);
     f.drawn = true;
-    t.ground.update(t.renderer, t.scene, f.boxes, f.whole, FLOOR, { direction, spread: (c.softness * 0.35) / direction.y, widest: c.softness * 0.16 * (frameBase()?.r ?? f.r) }, f.weights);
+    const size = frameBase()?.r ?? f.r;
+    t.ground.update(t.renderer, t.scene, f.boxes, f.whole, FLOOR, { direction, spread: (c.softness * 0.35) / direction.y, widest: c.softness * 0.16 * size, fade: 0.3 * size }, f.weights);
   };
 
   /** Put the sun, the shadow switch and the shadow darkness where `shadowCfg` says. */
