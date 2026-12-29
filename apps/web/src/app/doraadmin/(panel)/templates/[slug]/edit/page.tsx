@@ -2,7 +2,7 @@ import { PageHeader } from "@/components/admin/page-header";
 import { notFound } from "next/navigation";
 import { getGenerator, type FoldSetup } from "@packaging/dieline-engine";
 import type { ImportedDieline, Role } from "@packaging/svg-import";
-import { TemplateWizard } from "@/components/templates-admin/template-wizard";
+import { TemplateEditor } from "@/components/templates-admin/template-wizard";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
 import { readViewSettings } from "@/lib/view-settings";
@@ -32,11 +32,10 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
         title={`Edit ${t.name}`}
         description={t.source === "builtin" ? "Built-in parametric template: you can change its name, description, categories, order, default material, background image and visibility. Its shape comes from the dieline generator in code." : undefined}
       />
-      <TemplateWizard
+      <TemplateEditor
         svgColors={svgColors}
         watermark={watermark}
-        key={t.updatedAt.getTime()}
-        mode="edit"
+        version={t.updatedAt.getTime()}
         categories={categories.map((c) => ({ id: c.id, kind: c.kind as "use" | "model", name: c.name }))}
         initial={{
           slug: t.id,

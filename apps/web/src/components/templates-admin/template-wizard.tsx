@@ -5,6 +5,7 @@ import { createPref } from "@/lib/local-pref";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { flushSync } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, ExternalLink, FileUp, ImagePlus, RotateCcw, Trash2, Wand2 } from "lucide-react";
 import { applyWindows, createImportedGenerator, generateDieline, getPreset, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldSetup, type WindowSpec, type WatermarkSpec } from "@packaging/dieline-engine";
 import { SvgImportError, applyLineEdits, excludePaths, importSvg, stripAppLayers, suggestRoles, toFlatDieline, type ImportedDieline, type Role } from "@packaging/svg-import";
@@ -16,6 +17,7 @@ import { isValidSlug, slugify } from "@/lib/slug";
 import { MAX_SVG_CHARS, MAX_SVG_FILE_BYTES, ROLE_COLOR, ROLE_HINTS, ROLE_LABELS, ROLE_ORDER } from "@/lib/template-import";
 import { DefaultMaterialField } from "./default-material-field";
 import { HelpTip, InfoTip } from "./help-tip";
+import { SectionFold } from "./section-fold";
 import { ImportedPreview } from "./imported-preview";
 import { RoleSampleButton } from "./role-sample";
 import { SvgPreviewButton } from "./svg-preview";
@@ -90,11 +92,38 @@ function tryImport(text: string, o: Options): Parsed {
 const field = "h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
 const mmToIn = (mm: number) => (mm / 25.4).toFixed(2);
 
+interface WizardProps {
+  mode: "create" | "edit";
+  categories: WizardCategory[];
+  initial: WizardInitial;
+  svgColors: SvgColorSettings;
+  /** The watermark of the admin settings, shown on every 3D box of this page; null = switched off. */
+  watermark?: WatermarkSpec | null;
+  /** Called once a new template is saved, so the page can start the next one with an empty form. */
+  onCreated?: () => void;
+  /** Edit page: which of the FOLDED sections are open. */
+  openSections?: readonly string[];
+  onOpenSections?: (ids: readonly string[]) => void;
+}
+
+const NONE: readonly string[] = [];
+/** The sections of the edit page that start closed. */
+const FOLDED: readonly string[] = ["sec-details", "sec-lines"];
+
+/**
+ * The edit page of a template. `version` changes with every save, and the wizard then starts again from the saved data; the sections
+ * that were opened are kept here, so they stay open.
+ */
+export function TemplateEditor({ version, ...props }: Pick<WizardProps, "categories" | "initial" | "svgColors" | "watermark"> & { version: number }) {
+  const [open, setOpen] = useState(NONE);
+  return <TemplateWizard key={version} mode="edit" {...props} openSections={open} onOpenSections={setOpen} />;
+}
+
 /**
  * Add or edit a template in steps: categories, SVG file, customise, details.
  * Built-in (parametric) templates only have categories and details to edit.
  */
-export function TemplateWizard({ mode, categories, initial, svgColors, watermark = null, onCreated }: { mode: "create" | "edit"; categories: WizardCategory[]; initial: WizardInitial; svgColors: SvgColorSettings; /** The watermark of the admin settings, shown on every 3D box of this page; null = switched off. */ watermark?: WatermarkSpec | null; /** Called once a new template is saved, so the page can start the next one with an empty form. */ onCreated?: () => void }) {
+export function TemplateWizard({ mode, categories, initial, svgColors, watermark = null, onCreated, openSections = NONE, onOpenSections }: WizardProps) {
   const router = useRouter();
   const builtin = initial.source === "builtin";
   const steps = builtin ? ["Categories", "Details"] : ["Categories", "SVG file", "Clean up", "Customize", "3D fold", "Details & publish"];
@@ -389,6 +418,8 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
 
   const toggleCategory = (id: string) => setCategoryIds((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
+  const toggleSection = (id: string) => onOpenSections?.(openSections.includes(id) ? openSections.filter((x) => x !== id) : [...openSections, id]);
+
   // ---- the pieces, shared by the create stepper and the edit page
   const categoriesSection = (
         <section aria-labelledby="s-cat" className="flex flex-col gap-5">
@@ -518,75 +549,84 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       )}
     </section>
   ) : null;
+  const linesOpened = mode === "create" || openSections.includes("sec-lines");
+  const linesTip = <InfoTip label="Line roles">Tell us what each kind of line means. We guessed from colour and dashes; change anything that is wrong.</InfoTip>;
+  const linesActions = dieline ? (
+    <>
+      <SvgPreviewButton rawSvg={text} dieline={dieline} roles={roles} onRole={(key, role) => setOverrides((o) => ({ ...o, [key]: role }))} />
+      <RoleSampleButton svgColors={svgColors} />
+    </>
+  ) : null;
   const customizeSection = dieline ? (
         <section aria-labelledby="s-cust" className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
+          {mode === "edit" ? (
+            <SectionFold id="s-cust" title="Line roles and preview" controls="lines-body" open={linesOpened} onToggle={() => toggleSection("sec-lines")} summary={`${dieline.styles.length} ${dieline.styles.length === 1 ? "line style" : "line styles"}, ${dieline.widthMm.toFixed(1)} × ${dieline.heightMm.toFixed(1)} mm`} problem={!hasCut ? "Mark at least one line style as Cut." : !hasClosedCut ? "The Cut lines must include a closed outline." : null} tip={linesTip} actions={linesActions} />
+          ) : (
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-1.5">
-                <h2 id="s-cust" className="text-lg font-semibold">{mode === "create" ? "Customize the dieline" : "Line roles and preview"}</h2>
-                <InfoTip label="Line roles">Tell us what each kind of line means. We guessed from colour and dashes; change anything that is wrong.</InfoTip>
+                <h2 id="s-cust" className="text-lg font-semibold">Customize the dieline</h2>
+                {linesTip}
               </div>
+              <div className="flex flex-wrap gap-2">{linesActions}</div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <SvgPreviewButton rawSvg={text} dieline={dieline} roles={roles} onRole={(key, role) => setOverrides((o) => ({ ...o, [key]: role }))} />
-              <RoleSampleButton svgColors={svgColors} />
-            </div>
-          </div>
-          <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-            <div className="flex flex-col gap-3">
-              <ul className="flex flex-col gap-2">
-                {dieline.styles.map((st) => (
-                  <li key={st.key} className="flex flex-wrap items-center gap-3 rounded-lg border p-2.5">
-                    <svg width="34" height="14" aria-hidden className="shrink-0">
-                      <line x1="1" y1="7" x2="33" y2="7" stroke={st.stroke ?? "#000"} strokeWidth="3" strokeDasharray={st.dashed ? "6 3" : undefined} />
-                    </svg>
-                    <div className="min-w-0 flex-1 text-xs">
-                      <p className="font-medium">{st.stroke ?? "no colour"}{st.dashed ? ", dashed" : ", solid"}</p>
-                      <p className="text-muted-foreground">{st.count} {st.count === 1 ? "line" : "lines"}, {st.strokeWidthMm.toFixed(2)} mm</p>
+          )}
+          {linesOpened ? (
+            <div id="lines-body" className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+              <div className="flex flex-col gap-3">
+                <ul className="flex flex-col gap-2">
+                  {dieline.styles.map((st) => (
+                    <li key={st.key} className="flex flex-wrap items-center gap-3 rounded-lg border p-2.5">
+                      <svg width="34" height="14" aria-hidden className="shrink-0">
+                        <line x1="1" y1="7" x2="33" y2="7" stroke={st.stroke ?? "#000"} strokeWidth="3" strokeDasharray={st.dashed ? "6 3" : undefined} />
+                      </svg>
+                      <div className="min-w-0 flex-1 text-xs">
+                        <p className="font-medium">{st.stroke ?? "no colour"}{st.dashed ? ", dashed" : ", solid"}</p>
+                        <p className="text-muted-foreground">{st.count} {st.count === 1 ? "line" : "lines"}, {st.strokeWidthMm.toFixed(2)} mm</p>
+                      </div>
+                      <select
+                        aria-label={`Role of ${st.stroke ?? "no colour"}${st.dashed ? " dashed" : " solid"} lines`}
+                        className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+                        value={roles[st.key]}
+                        onChange={(e) => setOverrides({ ...overrides, [st.key]: e.target.value as Role })}
+                        style={{ borderLeft: `4px solid ${ROLE_COLOR[roles[st.key] ?? "ignore"]}` }}
+                      >
+                        {ROLE_ORDER.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                      </select>
+                    {roles[st.key] === "ignore" ? (
+                        <label className="flex basis-full items-center gap-1.5 pl-[46px] text-xs text-muted-foreground" title="Clients get an optional 'Reference' switch that draws these lines faint behind the dieline">
+                          <input type="checkbox" checked={!noRef.includes(st.key)} onChange={(e) => setNoRef((r) => (e.target.checked ? r.filter((k) => k !== st.key) : [...r, st.key]))} />
+                          Show as reference
+                        </label>
+                      ) : null}
+                      </li>
+                  ))}
+                </ul>
+                {!hasCut ? <p role="alert" className="text-sm text-destructive">Mark at least one style as Cut.</p> : !hasClosedCut ? <p role="alert" className="text-sm text-destructive">The Cut lines must include a closed outline (the outer shape of the box).</p> : null}
+                <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  {ROLE_ORDER.map((r) => (
+                    <div key={r} className="contents">
+                      <dt className="font-medium text-foreground">{ROLE_LABELS[r]}</dt>
+                      <dd>{ROLE_HINTS[r]}</dd>
                     </div>
-                    <select
-                      aria-label={`Role of ${st.stroke ?? "no colour"}${st.dashed ? " dashed" : " solid"} lines`}
-                      className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-                      value={roles[st.key]}
-                      onChange={(e) => setOverrides({ ...overrides, [st.key]: e.target.value as Role })}
-                      style={{ borderLeft: `4px solid ${ROLE_COLOR[roles[st.key] ?? "ignore"]}` }}
-                    >
-                      {ROLE_ORDER.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-                    </select>
-                  {roles[st.key] === "ignore" ? (
-                      <label className="flex basis-full items-center gap-1.5 pl-[46px] text-xs text-muted-foreground" title="Clients get an optional 'Reference' switch that draws these lines faint behind the dieline">
-                        <input type="checkbox" checked={!noRef.includes(st.key)} onChange={(e) => setNoRef((r) => (e.target.checked ? r.filter((k) => k !== st.key) : [...r, st.key]))} />
-                        Show as reference
-                      </label>
-                    ) : null}
-                    </li>
-                ))}
-              </ul>
-              {!hasCut ? <p role="alert" className="text-sm text-destructive">Mark at least one style as Cut.</p> : !hasClosedCut ? <p role="alert" className="text-sm text-destructive">The Cut lines must include a closed outline (the outer shape of the box).</p> : null}
-              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                {ROLE_ORDER.map((r) => (
-                  <div key={r} className="contents">
-                    <dt className="font-medium text-foreground">{ROLE_LABELS[r]}</dt>
-                    <dd>{ROLE_HINTS[r]}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
+                  ))}
+                </dl>
+              </div>
 
-            <div className="flex min-w-0 flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                <Button type="button" variant="outline" onClick={() => setOverrides({})}><Wand2 className="size-4" aria-hidden /> Auto-detect again</Button>
-                <Button type="button" variant="outline" onClick={() => setReplay((n) => n + 1)}><RotateCcw className="size-4" aria-hidden /> Replay animation</Button>
-                <label className="flex items-center gap-1.5"><input type="checkbox" checked={showBleed} onChange={(e) => setShowBleed(e.target.checked)} /> Bleed</label>
-                <label className="flex items-center gap-1.5"><input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} /> Guides</label>
-                <span className="ml-auto text-xs text-muted-foreground">{dieline.widthMm.toFixed(1)} × {dieline.heightMm.toFixed(1)} mm</span>
-              </div>
-              <div className="relative rounded-xl border bg-white p-3">
-                <HelpTip label="About this sheet">Clients can resize this sheet, add artwork, and export it. The 3D fold is set up in its own step (create) or section (edit).</HelpTip>
-                <ImportedPreview dieline={dieline} roles={previewRoles} animate replayKey={replay} className="mx-auto max-h-[60vh] w-full" />
+              <div className="flex min-w-0 flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <Button type="button" variant="outline" onClick={() => setOverrides({})}><Wand2 className="size-4" aria-hidden /> Auto-detect again</Button>
+                  <Button type="button" variant="outline" onClick={() => setReplay((n) => n + 1)}><RotateCcw className="size-4" aria-hidden /> Replay animation</Button>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={showBleed} onChange={(e) => setShowBleed(e.target.checked)} /> Bleed</label>
+                  <label className="flex items-center gap-1.5"><input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} /> Guides</label>
+                  <span className="ml-auto text-xs text-muted-foreground">{dieline.widthMm.toFixed(1)} × {dieline.heightMm.toFixed(1)} mm</span>
+                </div>
+                <div className="relative rounded-xl border bg-white p-3">
+                  <HelpTip label="About this sheet">Clients can resize this sheet, add artwork, and export it. The 3D fold is set up in its own step (create) or section (edit).</HelpTip>
+                  <ImportedPreview dieline={dieline} roles={previewRoles} animate replayKey={replay} className="mx-auto max-h-[60vh] w-full" />
+                </div>
               </div>
             </div>
-          </div>
+          ) : null}
         </section>
   ) : null;
   const foldSection = flat ? (
@@ -619,6 +659,13 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         thickness={windowGeo.thickness}
       />
     </section>
+  );
+  const statusTip = <InfoTip label="Status">Draft and Hide keep the template off the public site. Every other status shows it.</InfoTip>;
+  /** In the details, and on the edit page in the save bar too. */
+  const statusSelect = (
+    <select className={`${field} w-48`} value={status} onChange={(e) => setStatus(e.target.value as TemplateStatus)}>
+      {TEMPLATE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+    </select>
   );
   const detailsFields = (
     <>
@@ -693,10 +740,8 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
             </label>
             {initial.material ? <DefaultMaterialField min={initial.material.min} max={initial.material.max} value={defaultThickness} onChange={setDefaultThickness} /> : null}
             <label className="flex flex-col gap-1 text-sm font-medium">
-              <span className="flex items-center gap-1">Status <InfoTip label="Status">Draft and Hide keep the template off the public site. Every other status shows it.</InfoTip></span>
-              <select id="template-status" className={`${field} w-48`} value={status} onChange={(e) => setStatus(e.target.value as TemplateStatus)}>
-                {TEMPLATE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-              </select>
+              <span className="flex items-center gap-1">Status {statusTip}</span>
+              {statusSelect}
             </label>
             {!isPublicStatus(status) ? <p role="status" className="-mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">Not public: clients do not see a template with the status Draft or Hide.</p> : null}
             
@@ -764,6 +809,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       windowProblems.length > 0 ? `A window hole does not fit: ${windowProblems[0]!.message}` : null,
     ].filter((x): x is string => x !== null);
     const canSave = dirty && problems.length === 0 && !saving;
+    const detailsOpened = openSections.includes("sec-details");
     const sections = [
       { id: "sec-details", label: "Details" },
       { id: "sec-categories", label: "Categories" },
@@ -793,6 +839,8 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
                     href={`#${x.id}`}
                     onClick={(e) => {
                       e.preventDefault();
+                      // A closed section opens first, so the page is long enough to bring it to the top.
+                      if (FOLDED.includes(x.id) && !openSections.includes(x.id)) flushSync(() => onOpenSections?.([...openSections, x.id]));
                       document.getElementById(x.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
                     }}
                     aria-current={activeSection === x.id ? "location" : undefined}
@@ -807,11 +855,13 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
 
           <div className="flex min-w-0 flex-col gap-6">
             <section id="sec-details" aria-labelledby="s-det" className={card}>
-              <h2 id="s-det" className="mb-4 text-lg font-semibold">Details</h2>
-              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
-                <div className="flex max-w-xl flex-col gap-4">{detailsFields}</div>
-                {summaryAside}
-              </div>
+              <SectionFold id="s-det" title="Details" controls="details-body" open={detailsOpened} onToggle={() => toggleSection("sec-details")} summary="Name, address, description, source, order and status" problem={!nameOk ? "Name needs at least 2 characters." : !slugOk ? "Fix the slug." : !sourceOk ? "Fix the source URL." : null} />
+              {detailsOpened ? (
+                <div id="details-body" className="mt-4 grid gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
+                  <div className="flex max-w-xl flex-col gap-4">{detailsFields}</div>
+                  {summaryAside}
+                </div>
+              ) : null}
             </section>
             <div id="sec-categories" className={card}>{categoriesSection}</div>
             {!builtin && customizeSection ? <div id="sec-lines" className={card}>{customizeSection}</div> : null}
@@ -830,8 +880,14 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         </div>
 
         <div hidden={quickOpen} className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t bg-background/95 px-4 py-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 backdrop-blur" role="region" aria-label="Save">
-          <div className="min-w-0 text-sm" aria-live="polite">
-            {problems.length ? <span className="text-destructive">{problems[0]}</span> : dirty ? <span className="font-medium">Unsaved changes</span> : <span className="text-muted-foreground">All changes saved</span>}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 font-medium">Status {statusSelect}</label>
+              {statusTip}
+            </div>
+            <span aria-live="polite">
+              {problems.length ? <span className="text-destructive">{problems[0]}</span> : dirty ? <span className="font-medium">Unsaved changes</span> : null}
+            </span>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <Link href="/doraadmin/templates" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Back to list</Link>
