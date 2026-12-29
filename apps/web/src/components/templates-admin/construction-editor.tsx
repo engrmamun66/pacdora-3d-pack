@@ -23,7 +23,8 @@ import {
   validateConstruction,
 } from "@packaging/dieline-engine";
 import { setConstruction } from "@/lib/fold-edit";
-import { DefaultMaterialField } from "./default-material-field";
+import type { Unit } from "@/components/dielines/units";
+import { DefaultMaterialField, UnitSwitch } from "./default-material-field";
 import { InfoTip } from "./help-tip";
 
 const field = "h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
@@ -71,19 +72,22 @@ export function ConstructionEditor({ fold, onChange, onMaterial }: { fold: FoldS
   const c = fold.construction;
   // The material menu keeps its own pick (several boards can share a thickness); a reset starts it over.
   const [materialKey, setMaterialKey] = useState(0);
+  const [unit, setUnit] = useState<Unit>("mm");
   if (!plan) {
     // No box settings for this fold (two pieces, odd shape...): the board can still be chosen, it only names the material.
     return (
       <section aria-label="Material and paper" className="flex flex-col gap-4">
-        <div>
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <h3 className="text-base font-semibold">Material & Paper</h3>
             <InfoTip label="Material & Paper">Box sizes and flaps are not available for this fold (the main body&apos;s base panel needs walls around it, and pieces must not overlap on the sheet). The board can still be chosen: clients see it as the material of the template.</InfoTip>
           </div>
+          <UnitSwitch unit={unit} onChange={setUnit} />
         </div>
         <DefaultMaterialField
           key={materialKey}
           alwaysShown
+          unit={unit}
           {...(onMaterial ? { onMaterial } : {})}
           legend="Material"
           hint="The board clients start with on the dieline page. They can change it there."
@@ -115,7 +119,7 @@ export function ConstructionEditor({ fold, onChange, onMaterial }: { fold: FoldS
 
   return (
     <section aria-label="Material and paper" className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5">
             <h3 className="text-base font-semibold">Material & Paper</h3>
@@ -125,11 +129,14 @@ export function ConstructionEditor({ fold, onChange, onMaterial }: { fold: FoldS
             </InfoTip>
           </div>
         </div>
-        {c ? (
-          <button type="button" className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => { setMaterialKey((n) => n + 1); onMaterial?.(null); onChange(setConstruction(fold, null)); }}>
-            Use the guessed values
-          </button>
-        ) : null}
+        <div className="ml-auto flex items-center gap-3">
+          {c ? (
+            <button type="button" className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => { setMaterialKey((n) => n + 1); onMaterial?.(null); onChange(setConstruction(fold, null)); }}>
+              Use the guessed values
+            </button>
+          ) : null}
+          <UnitSwitch unit={unit} onChange={setUnit} />
+        </div>
       </div>
       {problems.length ? <ul role="alert" className="list-disc rounded-lg border border-destructive/30 bg-destructive/10 py-2 pl-7 pr-3 text-sm text-destructive">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
 
@@ -137,6 +144,7 @@ export function ConstructionEditor({ fold, onChange, onMaterial }: { fold: FoldS
       <DefaultMaterialField
         key={materialKey}
         alwaysShown
+        unit={unit}
         {...(onMaterial ? { onMaterial } : {})}
         legend="Material"
         hint="The board clients start with on the dieline page. They can change it there."

@@ -6,6 +6,26 @@ import type { ParamDescriptor } from "@packaging/dieline-engine";
 import { MaterialPicker, ThicknessField } from "@/components/dielines/settings-fields";
 import { materialFor, materialsFor, type Unit } from "@/components/dielines/units";
 
+/** Millimetres or inches, for the material and its thickness. */
+export function UnitSwitch({ unit, onChange }: { unit: Unit; onChange: (u: Unit) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Unit of the material" className="flex w-fit shrink-0 gap-1 rounded-lg border p-0.5 text-xs">
+      {(["mm", "in"] as const).map((u) => (
+        <button
+          key={u}
+          type="button"
+          role="radio"
+          aria-checked={unit === u}
+          onClick={() => onChange(u)}
+          className={`rounded-md px-2.5 py-1 ${unit === u ? "bg-primary/10 font-medium text-primary" : "hover:bg-muted"}`}
+        >
+          {u}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Admin field: the board (material + thickness) new projects start with on a built-in template.
  * Same menu and list as the client's "Choose material" (docs/thickness.md). Empty = the
@@ -22,6 +42,7 @@ export function DefaultMaterialField({
   resetLabel = "Use the template's standard board",
   canReset = true,
   onMaterial,
+  unit: fixedUnit,
 }: {
   /** Limits of the generator's thickness (mm). */
   min: number;
@@ -39,9 +60,12 @@ export function DefaultMaterialField({
   canReset?: boolean;
   /** Called with the board family (units.ts id) whenever a material is picked, so a 3D preview can show its look. */
   onMaterial?: (typeId: string) => void;
+  /** The unit, when the page shows the switch for it (UnitSwitch) somewhere else; without it the field has its own switch. */
+  unit?: Unit;
 }) {
   const types = useMemo(() => materialsFor(min, max), [min, max]);
-  const [unit, setUnit] = useState<Unit>("mm");
+  const [ownUnit, setOwnUnit] = useState<Unit>("mm");
+  const unit = fixedUnit ?? ownUnit;
   const [material, setMaterial] = useState(() => materialFor(value ?? 0.5, types.length ? types : undefined));
   const param: ParamDescriptor & { kind: "number" } = {
     key: "thickness",
@@ -90,22 +114,7 @@ export function DefaultMaterialField({
         </div>
       ) : (
         <>
-          <div className="flex items-center justify-end gap-2">
-            <div role="radiogroup" aria-label="Unit" className="flex shrink-0 gap-1 rounded-lg border p-0.5 text-xs">
-              {(["mm", "in"] as const).map((u) => (
-                <button
-                  key={u}
-                  type="button"
-                  role="radio"
-                  aria-checked={unit === u}
-                  onClick={() => setUnit(u)}
-                  className={`rounded-md px-2.5 py-1 ${unit === u ? "bg-primary/10 font-medium text-primary" : "hover:bg-muted"}`}
-                >
-                  {u}
-                </button>
-              ))}
-            </div>
-          </div>
+          {fixedUnit ? null : <div className="flex justify-end"><UnitSwitch unit={unit} onChange={setOwnUnit} /></div>}
           <div className="grid gap-3 sm:grid-cols-2">
             <MaterialPicker types={types} typeId={material.typeId} gradeId={material.gradeId} unit={unit} onPick={pick} />
             <ThicknessField
