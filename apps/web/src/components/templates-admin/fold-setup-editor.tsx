@@ -525,7 +525,8 @@ export function FoldSetupEditor({
   const liveQueue = queue.filter((it) => fold.hinges.some((h) => h.id === it.id));
   const stepsShown = Math.max(quickCount, quickStep, ...liveQueue.map((it) => it.step));
   // A click on a line adds it to the chosen step; a line that is already in another step moves to it; a click in its own step takes it out.
-  const toggleQueued = (id: string) => {
+  // With `addOnly` a line that is already in a step stays where it is.
+  const toggleQueued = (id: string, addOnly = false) => {
     setPicked(id);
     if (editHinge) setEditHinge(id); // the side panel follows the panel clicked, wherever it is clicked
     const piece = pieceMap(fold).get(fold.hinges.find((h) => h.id === id)?.childId ?? "");
@@ -533,6 +534,7 @@ export function FoldSetupEditor({
     setQueue((q) => {
       const at = q.find((x) => x.id === id);
       if (!at) return [...q, { id, step: quickStep }];
+      if (addOnly) return q;
       if (at.step !== quickStep) return q.map((x) => (x.id === id ? { ...x, step: quickStep } : x));
       return q.filter((x) => x.id !== id);
     });
@@ -551,11 +553,12 @@ export function FoldSetupEditor({
     window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(() => setFlashId(null), FLASH_MS);
   };
-  // Quick sort: a click on a panel in the 3D view picks its fold line, like a click on the panel in the flat sheet.
+  // Quick sort: a click on a panel in the 3D view adds its fold line to the open step. It only adds: a line that is already in a
+  // step stays there (a click while turning the box must not undo the sorting). The flat sheet and the chips move and remove.
   const onPanel3dClick = (id: string) => {
     if (!quick || quickClosing) return;
     const h = fold.hinges.find((x) => x.childId === id);
-    if (h) toggleQueued(h.id);
+    if (h) toggleQueued(h.id, true);
   };
   // The part(s) being sorted: the pieces the clicked lines belong to; before any click, the piece of the open tab. Only for a sheet with several pieces.
   const sortingParts = (() => {

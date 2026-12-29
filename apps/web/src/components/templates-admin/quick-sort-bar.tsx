@@ -232,7 +232,7 @@ export function QuickSortBar({
               {partNames.length === 1 ? "Part" : "Parts"}: {partNames.join(", ")}
             </span>
           ) : null}
-          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}). A line already in another step moves to it; click a line in its own step to take it out. Add step makes a new empty step at the end. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
+          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}). A line already in another step moves to it; click a line in its own step to take it out. A click on a panel in the 3D view only adds: a panel already in a step stays there. Add step makes a new empty step at the end. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
         </div>
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {`${items.length} ${items.length === 1 ? "panel" : "panels"} selected / ${total} ${total === 1 ? "panel" : "panels"}${items.length ? ` - in ${usedSteps} ${usedSteps === 1 ? "step" : "steps"}` : ""}`}
