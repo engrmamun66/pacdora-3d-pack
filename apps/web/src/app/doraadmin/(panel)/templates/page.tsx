@@ -3,13 +3,14 @@ import { HeaderCheck, RowCheck } from "@/components/admin/bulk-select";
 import { PageHeader } from "@/components/admin/page-header";
 import { Download, Plus } from "lucide-react";
 import { TemplateBulk } from "@/components/admin/template-bulk";
+import { TemplateFilters } from "@/components/admin/template-filters";
 import { TemplateImportButton } from "@/components/admin/template-import-dialog";
 import { TemplateRowActions } from "@/components/admin/template-row-actions";
 import { svgDataUrl, tryThumbnail } from "@/lib/dieline-preview";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
 import { templateListWhere } from "@/lib/template-list-filter";
-import { TEMPLATE_STATUSES, isPublicStatus, templateStatus, templateStatusLabel } from "@/lib/template-status";
+import { isPublicStatus, templateStatus, templateStatusLabel } from "@/lib/template-status";
 
 export const metadata = { title: "Templates" };
 
@@ -23,7 +24,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
   const { where, active, q, cat, source, status } = templateListWhere(str);
   const page = Math.min(10_000, Math.max(1, Math.floor(Number(str("page") || "1")) || 1));
 
-  const [rows, total, exportable, cats] = await Promise.all([
+  const [rows, total, exportable, cats, byStatus] = await Promise.all([
     db.template.findMany({
       where,
       // Newest first. The id is a slug, so sorting by it alone would be alphabetical; it only settles equal times.
@@ -39,10 +40,11 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
     db.template.count({ where }),
     db.template.count({ where: { AND: [where, { source: "svg" }] } }),
     db.templateCategory.findMany({ orderBy: [{ kind: "asc" }, { sortOrder: "asc" }], select: { id: true, name: true, kind: true } }),
+    // For the numbers on the status buttons: the other filters count, the status chosen now does not.
+    db.template.groupBy({ by: ["status"], where: templateListWhere((k) => (k === "status" ? "" : str(k))).where, _count: { _all: true } }),
   ]);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const link = (p: number) => `/doraadmin/templates?${new URLSearchParams({ ...active, page: String(p) })}`;
-  const select = "h-9 rounded-lg border border-input bg-card px-2 text-sm";
 
   return (
     <div className="flex flex-col gap-6">
@@ -64,32 +66,12 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
         }
       />
 
-      <form className="-mt-2 flex flex-wrap gap-2" role="search">
-        <label className="sr-only" htmlFor="q">Search name or slug</label>
-        <input id="q" name="q" defaultValue={q} maxLength={100} placeholder="Search name or slug" className={`${select} w-56`} />
-        <label className="sr-only" htmlFor="cat">Category</label>
-        <select id="cat" name="cat" defaultValue={cat} className={select}>
-          <option value="">All categories</option>
-          {(["use", "model"] as const).map((k) => (
-            <optgroup key={k} label={k === "use" ? "By uses" : "By models"}>
-              {cats.filter((c) => c.kind === k).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
-        <label className="sr-only" htmlFor="source">Source</label>
-        <select id="source" name="source" defaultValue={source} className={select}>
-          <option value="">Any source</option>
-          <option value="builtin">Built-in (parametric)</option>
-          <option value="svg">Imported SVG</option>
-          <option value="split">Split (separate pieces)</option>
-        </select>
-        <label className="sr-only" htmlFor="status">Status</label>
-        <select id="status" name="status" defaultValue={status} className={select}>
-          <option value="">Any status</option>
-          {TEMPLATE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-        </select>
-        <button type="submit" className="h-9 rounded-lg border bg-card px-3 text-sm hover:bg-muted">Filter</button>
-      </form>
+      <TemplateFilters
+        values={{ q, cat, source, status }}
+        categories={cats}
+        counts={Object.fromEntries(byStatus.map((g) => [g.status, g._count._all]))}
+        total={byStatus.reduce((n, g) => n + g._count._all, 0)}
+      />
 
       <TemplateBulk ids={rows.filter((t) => t.source === "svg").map((t) => t.id)}>
       <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
