@@ -1,22 +1,22 @@
 import * as THREE from "three";
+import { backdropColors, DEFAULT_SCENE_BACKDROP } from "@/lib/scene-backdrop";
 
 /**
- * The photo studio the box stands in: a grey backdrop, soft boxes that reflect on coated paper, a ring of weak lights
+ * The photo studio the box stands in: a backdrop (grey unless an admin chose other colours), soft boxes that reflect on coated paper, a ring of weak lights
  * that darkens the corners the light cannot reach, and a soft shadow where the box touches the floor.
  */
 
-/** Backdrop colours, top to bottom (the same two as CSS for pages that put the canvas over their own background). */
-const BACKDROP = ["#c3c3c4", "#e3e3e3"] as const;
-export const STUDIO_BACKDROP_CSS = `linear-gradient(${BACKDROP[0]}, ${BACKDROP[1]})`;
-
-export function studioBackdrop(): THREE.CanvasTexture {
+/** The backdrop behind the box: the colours the admin chose (Settings > 3D view), read from the CSS variables around `el`. */
+export function studioBackdrop(el: Element): THREE.CanvasTexture {
+  const css = getComputedStyle(el);
+  const [top, bottom] = backdropColors(DEFAULT_SCENE_BACKDROP);
   const canvas = document.createElement("canvas");
   canvas.width = 4;
   canvas.height = 512;
   const c = canvas.getContext("2d")!;
   const g = c.createLinearGradient(0, 0, 0, canvas.height);
-  g.addColorStop(0, BACKDROP[0]);
-  g.addColorStop(1, BACKDROP[1]);
+  g.addColorStop(0, css.getPropertyValue("--scene-top").trim() || top);
+  g.addColorStop(1, css.getPropertyValue("--scene-bottom").trim() || bottom);
   c.fillStyle = g;
   c.fillRect(0, 0, canvas.width, canvas.height);
   const tex = new THREE.CanvasTexture(canvas);

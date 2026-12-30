@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -8,8 +9,10 @@ import { InstantTip } from "@/components/ui/instant-tip";
 import { RememberCameFrom } from "@/components/app/came-from";
 import { getSiteIdentity } from "@/server/site-identity";
 import { getSeoSettings } from "@/server/seo-settings";
+import { getSceneBackdrop } from "@/server/scene-backdrop";
 import { env } from "@/server/env";
 import { withSite } from "@/lib/seo-settings";
+import { backdropVars } from "@/lib/scene-backdrop";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -50,11 +53,14 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const backdrop = await getSceneBackdrop();
   return (
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${display.variable} h-full antialiased`}
+      // The background colour of every 3D view (Settings > 3D view).
+      style={backdropVars(backdrop) as CSSProperties}
     >
       <body className="min-h-full flex flex-col">
         {children}

@@ -7,7 +7,7 @@ import { ShadowTool } from "@/components/viewer3d/shadow-menu";
 import { CameraViewTool } from "@/components/viewer3d/camera-view-menu";
 import { DimensionTool } from "@/components/viewer3d/dimension-tool";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { STUDIO_BACKDROP_CSS } from "@/components/viewer3d/studio";
+import { SCENE_BACKDROP_CSS } from "@/lib/scene-backdrop";
 import { boardColors, boardOf } from "@/lib/board-look";
 import { rigidPictures } from "@/lib/rigid-art";
 import { rigidBoxOf } from "@/lib/rigid-box";
@@ -107,7 +107,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   return (
     <div className="flex h-full flex-col">
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
-      <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : STUDIO_BACKDROP_CSS }}>
+      <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : SCENE_BACKDROP_CSS }}>
         <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} {...(rigid ? { onReady: frame } : {})} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} boardGrain={rigid ? 0 : board.look.grain} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} surface={board.look.surface} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />

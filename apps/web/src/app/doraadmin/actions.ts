@@ -12,6 +12,8 @@ import { svgColorSchema } from "@/lib/svg-colors";
 import { DEFAULT_SEO, seoSettingsSchema } from "@/lib/seo-settings";
 import { SEO_TAG } from "@/server/seo-settings";
 import { watermarkSchema } from "@/lib/watermark-settings";
+import { sceneBackdropSchema } from "@/lib/scene-backdrop";
+import { SCENE_BACKDROP_KEY, SCENE_BACKDROP_TAG } from "@/server/scene-backdrop";
 import { SITE_TITLE_MAX } from "@/lib/site-identity";
 import { IDENTITY_TAG, readSiteIdentity, writeSiteIdentity } from "@/server/site-identity";
 
@@ -129,6 +131,21 @@ export async function saveWatermark(_prev: WatermarkFormState, formData: FormDat
   revalidatePath("/template", "layout"); // dieline pages are server rendered with the text
   revalidatePath("/projects", "layout");
   return { ok: true, message: parsed.data.enabled ? "Saved. Dieline sheets now show this watermark." : "Saved. Dieline sheets show no watermark." };
+}
+
+/** Save the background colour of the 3D views (Settings > 3D view). */
+export async function saveSceneBackdrop(value: unknown): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireSuperAdmin();
+  const parsed = sceneBackdropSchema.safeParse(value);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Check the colours." };
+  await db.siteSetting.upsert({
+    where: { key: SCENE_BACKDROP_KEY },
+    create: { key: SCENE_BACKDROP_KEY, value: parsed.data, updatedById: admin.id },
+    update: { value: parsed.data, updatedById: admin.id },
+  });
+  updateTag(SCENE_BACKDROP_TAG);
+  revalidatePath("/", "layout"); // the colours are on the <html> of every page
+  return { ok: true, message: "Saved. Every 3D view now has this background." };
 }
 
 export type IdentityFormState = { ok: boolean; message: string | null };

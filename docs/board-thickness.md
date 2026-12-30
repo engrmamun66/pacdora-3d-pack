@@ -85,7 +85,7 @@ same point of the drawing, and a pointwise map sends one input point to one outp
 - Paper (`components/viewer3d/paper.ts`): the fibre colour tile and the relief tile are drawn once and repeated at their real
   size (mm), so they do not grow with the box. On corrugated board the relief also has the waves of the core, at the same
   distance as on the cut edge (`flutePitch`). The relief is left out of the GLB file.
-- Studio (`components/viewer3d/studio.ts`): grey backdrop, soft box environment, one main light (`sun`, the one the Global
+- Studio (`components/viewer3d/studio.ts`): backdrop (grey, or the colours of Settings > 3D view), soft box environment, one main light (`sun`, the one the Global
   light tool moves) and five weak fill lights whose shadows darken the inside of the box. The floor shows the main light's
   shadow only (`FloorShadow`), plus a blurred contact shadow (`ContactShadow`). Both are pictures, drawn again only when the
   box or the light changes, and not while the shadow is off: everything that moves or folds the box must go through

@@ -90,12 +90,12 @@ export interface CartonViewProps {
   boardEdge?: { color: string; flute?: boolean; /** The outside paper goes around it. */ wrapped?: boolean };
   /** How the paper takes the light: matt or glossy, smooth or fibrous. Default: plain matt paper. */
   surface?: BoardSurface | undefined;
-  /** What is behind the box: the grey photo studio (default) or the plain light colour of the pages, for pictures that lie on it. Read once, when the view is created. */
+  /** What is behind the box: the photo studio in the colours of Settings > 3D view (default) or the plain light colour of the pages, for pictures that lie on it. Read once, when the view is created. */
   backdrop?: "studio" | "plain";
   className?: string;
   /** Slowly orbit the camera (the user can still drag). Default off. */
   autoRotate?: boolean;
-  /** Transparent canvas instead of the grey studio background. Read once, when the view is created. */
+  /** Transparent canvas instead of the studio background. Read once, when the view is created. */
   transparent?: boolean;
   /**
    * Rotate only: no wheel zoom, no panning, and vertical touch drags still scroll the page.
@@ -1555,7 +1555,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     renderer.domElement.style.display = "block";
 
     const scene = new THREE.Scene();
-    const backdropTex = !transparentAtStart.current && backdropAtStart.current === "studio" ? studioBackdrop() : null;
+    const backdropTex = !transparentAtStart.current && backdropAtStart.current === "studio" ? studioBackdrop(el) : null;
     if (!transparentAtStart.current) scene.background = backdropTex ?? new THREE.Color(0xf4f4f2);
     const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
     const controls = new OrbitControls(camera, renderer.domElement);

@@ -10,8 +10,8 @@ import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/templat
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
-import { STUDIO_BACKDROP_CSS } from "@/components/viewer3d/studio";
 import { boardOf } from "@/lib/board-look";
+import { SCENE_BACKDROP_CSS } from "@/lib/scene-backdrop";
 import { notify } from "@/lib/notify";
 import { STANDARD_VIEW, type ViewSettings } from "@/lib/view-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
@@ -165,7 +165,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
       <div className="grid gap-x-6 gap-y-5 @3xl:grid-cols-[min(20rem,max(16rem,50vh))_minmax(0,1fr)] @4xl:grid-cols-[min(23.75rem,max(16rem,50vh))_minmax(0,1fr)]">
         {/* 3:4, the shape of the product image, so what you see is what gets saved. How far the box is folded belongs to it. */}
         <div className="mx-auto w-full max-w-[min(23.75rem,max(16rem,50vh))] self-start overflow-hidden rounded-xl border">
-          <div className="relative" style={{ background: STUDIO_BACKDROP_CSS }}>
+          <div className="relative" style={{ background: SCENE_BACKDROP_CSS }}>
             <CartonView
               ref={ref}
               transparent

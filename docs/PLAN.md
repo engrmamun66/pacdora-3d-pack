@@ -694,6 +694,11 @@ Ignored line styles stay dropped from geometry, exports and 3D. In the template 
 - `AdminShell` (sidebar drawer on phones, sticky top bar, breadcrumbs, Light / Match system / Dark toggle). Theme is kept in `localStorage["admin-theme"]` and applied as class `dark` on `#admin-root` only; an inline script avoids a light flash.
 - Shared `PageHeader`; cards, tables, status pills and notices use tokens or have `dark:` variants. The admin login page still uses the shared auth look.
 
+## Background of the 3D views (admin setting)
+- Settings > "3D view" (`/doraadmin/settings/3d-view`): one colour, or two that run into each other from top to bottom, with a live preview. Stored in `SiteSetting` key `scene-backdrop` (`lib/scene-backdrop.ts`); the default is the studio grey `#c3c3c4` to `#e3e3e3`.
+- The root layout writes it on `<html>` as the CSS variables `--scene-top` and `--scene-bottom` (cached read, `server/scene-backdrop.ts`; saving refreshes it at once). `CartonView` reads them when it is created, and see-through views (shared template pages, starting-view editor) use `SCENE_BACKDROP_CSS`. A new 3D view needs nothing extra. Setting the variables on an element around a view changes only that view.
+- Not affected: the home page hero (see-through on the page), the layout icons (`backdrop="plain"`), a background picture picked on a shared template page, and 3D pictures saved earlier.
+
 ## SVG Dieline Color (admin setting)
 - Settings > "SVG Dieline Color" (`/doraadmin/settings/svg-colors`): any number of hex colours per meaning (Cut, Fold, Bleed, Guide, Ignore), stored in `SiteSetting` key `svg-colors`. A colour can have one meaning only (client moves it, server rejects duplicates).
 - Template wizard: a style whose stroke colour is listed gets that role as its starting selection; other colours keep the importer's guess (`colorRoles` in `src/lib/svg-colors.ts`, layered over `suggestRoles`). Saved templates keep their saved roles; the admin can still change any line.
