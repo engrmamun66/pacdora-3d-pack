@@ -25,18 +25,20 @@ export function swapSteps(queue: readonly QueuedLine[], a: number, b: number): Q
 }
 
 /**
- * Add a line to a step it is not in. A line that is already in another step stays there and folds again here: the other way than
- * in the step before (or, when there is none, than in the step after). `lineAngle` = the angle of the line in the fold setup.
+ * Add a line to a step it is not in. A line that is already in another step stays there and folds again here, with the angle and
+ * direction it has in the step before (or, when there is none, in the step after); the admin turns it round when that is wanted.
+ * A flat step has no direction, so it is passed over. `lineAngle` = the angle of the line in the fold setup.
  */
 export function addToStep(queue: readonly QueuedLine[], id: string, step: number, lineAngle: number): QueuedLine[] {
   const mine = queue.filter((x) => x.id === id).sort(byStep);
   if (mine.some((x) => x.step === step)) return [...queue];
   const key = `${id}#${Math.max(0, ...mine.map((x) => Number(x.key.slice(x.key.lastIndexOf("#") + 1)))) + 1}`;
   if (!mine.length) return [...queue, { key, id, step }];
-  const near = mine.filter((x) => x.step < step).pop() ?? mine[0]!;
+  const bent = mine.map((x) => ({ step: x.step, angleDeg: x.angleDeg ?? lineAngle })).filter((x) => x.angleDeg !== 0);
+  const near = bent.filter((x) => x.step < step).pop() ?? bent[0];
   // From here on every chip of the line has its own angle.
   const angles = queue.map((x) => (x.id === id && x.angleDeg === undefined ? { ...x, angleDeg: lineAngle } : x));
-  return [...angles, { key, id, step, angleDeg: -((near.angleDeg ?? lineAngle) || lineAngle) }];
+  return [...angles, { key, id, step, angleDeg: near?.angleDeg ?? lineAngle }];
 }
 
 /** Take a chip out. The line stays in its other steps; the last one left can not be flat, so it takes the line's own angle again. */

@@ -515,8 +515,8 @@ export function FoldSetupEditor({
   };
   const liveQueue = queue.filter((it) => fold.hinges.some((h) => h.id === it.id));
   const stepsShown = Math.max(quickCount, quickStep, ...liveQueue.map((it) => it.step));
-  // A click on a line adds it to the chosen step, also when it is in another step already: its panel then folds in both (the other way
-  // in the new one, see addToStep). A click on a line that is in the chosen step takes it out of that step, or leaves it with `addOnly`.
+  // A click on a line adds it to the chosen step, also when it is in another step already: its panel then folds in both (with the
+  // same angle and direction, see addToStep). A click on a line that is in the chosen step takes it out of that step, or leaves it with `addOnly`.
   const toggleQueued = (id: string, addOnly = false) => {
     const h = fold.hinges.find((x) => x.id === id);
     if (!h) return;

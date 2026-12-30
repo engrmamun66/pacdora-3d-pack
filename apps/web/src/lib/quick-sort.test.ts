@@ -28,15 +28,18 @@ describe("a line in several steps", () => {
   it("adds a new line without an angle of its own", () => {
     expect(show(addToStep([], "a", 1, 90))).toBe("a1");
   });
-  it("stays where it was and folds the other way in the new step", () => {
+  it("stays where it was and keeps its angle and direction in the new step", () => {
     const twice = addToStep([chip("a", 1)], "a", 3, 90);
-    expect(show(twice)).toBe("a1(90) a3(-90)");
-    expect(show(addToStep(twice, "a", 5, 90))).toBe("a1(90) a3(-90) a5(90)");
+    expect(show(twice)).toBe("a1(90) a3(90)");
+    expect(show(addToStep([chip("a", 1)], "a", 2, -45))).toBe("a1(-45) a2(-45)");
+    expect(show(addToStep(twice, "a", 5, 90))).toBe("a1(90) a3(90) a5(90)");
     expect(new Set(addToStep(twice, "a", 5, 90).map((x) => x.key)).size).toBe(3);
   });
-  it("goes against the step after it when it is added in front, and against the line's own angle when that step is flat", () => {
-    expect(show(addToStep([chip("a", 3, -120)], "a", 1, -120))).toBe("a3(-120) a1(120)");
-    expect(show(addToStep([chip("a", 1, 90), chip("a", 2, 0, 2)], "a", 4, 90))).toBe("a1(90) a2(0) a4(-90)");
+  it("takes the step before it, the step after it when it is added in front, and passes over a flat step", () => {
+    expect(show(addToStep([chip("a", 3, -120)], "a", 1, -120))).toBe("a3(-120) a1(-120)");
+    expect(show(addToStep([chip("a", 1, 90), chip("a", 3, -45, 2)], "a", 4, 90))).toBe("a1(90) a3(-45) a4(-45)");
+    expect(show(addToStep([chip("a", 1, -45), chip("a", 2, 0, 2)], "a", 4, 90))).toBe("a1(-45) a2(0) a4(-45)");
+    expect(show(addToStep([chip("a", 1, 90), chip("a", 2, 0, 2)], "a", 4, 90))).toBe("a1(90) a2(0) a4(90)");
   });
   it("is in a step once", () => {
     expect(show(addToStep([chip("a", 1)], "a", 1, 90))).toBe("a1");
