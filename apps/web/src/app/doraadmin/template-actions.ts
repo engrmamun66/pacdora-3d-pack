@@ -23,12 +23,12 @@ import { storage } from "@/server/storage";
 import { TEMPLATES_TAG } from "@/server/templates-public";
 import type { ActionResult } from "./template-category-actions";
 
-function refresh(slug?: string) {
+function refresh(...slugs: string[]) {
   revalidatePath("/doraadmin/templates");
   revalidatePath("/doraadmin/template-categories");
   revalidatePath("/templates");
   updateTag(TEMPLATES_TAG);
-  if (slug) revalidatePath(`/template/dieline/${slug}`);
+  for (const slug of slugs) revalidatePath(`/template/dieline/${slug}`);
 }
 
 const slugParam = z.string().min(2).max(80);
@@ -51,6 +51,23 @@ export async function setTemplateStatus(slug: string, status: string): Promise<A
   if (r.count === 0) return { ok: false, message: "Template not found." };
   refresh(s.data);
   return { ok: true, message: `Status set to ${templateStatusLabel(status)}. Clients ${isPublicStatus(status) ? "see it on the site" : "do not see it"}.` };
+}
+
+/** The same for several templates at once. Those that already have the status are left alone, so their "updated" time stays. */
+export async function setTemplateStatuses(slugs: string[], status: string): Promise<ActionResult> {
+  await requireSuperAdmin();
+  const s = z.array(slugParam).min(1).max(200).safeParse(slugs);
+  if (!s.success || !isTemplateStatus(status)) return { ok: false, message: "Invalid request." };
+  const published = isPublicStatus(status);
+  const found = await db.template.findMany({ where: { id: { in: s.data } }, select: { id: true, status: true, published: true } });
+  if (found.length === 0) return { ok: false, message: "These templates are no longer there. Reload the page." };
+  const change = found.filter((t) => t.status !== status || t.published !== published).map((t) => t.id);
+  const label = templateStatusLabel(status);
+  if (change.length === 0) return { ok: true, message: `Already ${label}. Nothing was changed.` };
+  const { count } = await db.template.updateMany({ where: { id: { in: change } }, data: { status, published } });
+  refresh(...change);
+  const same = found.length - change.length;
+  return { ok: true, message: `${count} ${count === 1 ? "template" : "templates"} set to ${label}${same > 0 ? ` (${same} already ${same === 1 ? "was" : "were"})` : ""}. Clients ${published ? "see" : "do not see"} ${count === 1 ? "it" : "them"} on the site.` };
 }
 
 /**

@@ -32,7 +32,7 @@ Migrations run automatically. Take a backup first.
 
 ## Moving templates to production
 Templates are prepared on the local site and moved as a file. A deploy does not bring them.
-1. Local admin, Templates: filter (for example Status = Published) and use **Export matching**, or tick rows and use **Export selected**. The file holds the drawing, 3D fold, categories, status, source URL, starting 3D view, window holes and pictures.
+1. Local admin, Templates: filter (for example Status = Published) and use **Export matching**, or tick rows and use **Export selected**. **Set status** in the same bar publishes (or hides) all ticked rows at once. The file holds the drawing, 3D fold, categories, status, source URL, starting 3D view, window holes and pictures.
 2. Production admin, Templates: **Import**, choose the file, check the lists, confirm.
    - *New* and *Changed in the file* are ticked. *Changed here* (edited on production after the version in the file) is not: importing it replaces those edits.
    - Templates with any status but Draft and Hide are public at once. Missing categories are created.
