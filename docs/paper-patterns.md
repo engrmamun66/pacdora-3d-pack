@@ -23,6 +23,9 @@ owner compares the patterns and chooses. A new look is a new pattern.
    board under it is not seen. With a design on the box, give the pattern to `rigidPictures` as well.
 6. A pattern changes the surface only (grain, relief, shine). The board **colours** are in `components/dielines/units.ts`
    (outside) and `lib/board-look.ts` (inside, cut edge).
+   White boards are a neutral white, and their cut edge is a little darker than their faces: on a white backdrop that edge is what
+   shows a flat sheet or an envelope. The light is the same for every box (`STUDIO_LIGHT` in `components/viewer3d/carton-view.tsx`);
+   only the layout icons keep an older one (`iconLight`), because the saved icons were drawn in it.
 7. All textures are drawn by our own code. No pictures from other sites.
 
 ## Where things are

@@ -20,13 +20,13 @@ describe("board look", () => {
 
   it("the material saved with the project goes before the thickness", () => {
     expect(boardOf(thick(0.5), "kraft-paperboard")).toMatchObject({ thickness: 0.5, color: "#c6a47c", look: boardLookOf("kraft-paperboard") });
-    for (const unknown of [null, undefined, "no-such-board"]) expect(boardOf(thick(0.5), unknown)).toMatchObject({ color: "#f6f5f2", look: boardLookOf("white-paperboard") });
+    for (const unknown of [null, undefined, "no-such-board"]) expect(boardOf(thick(0.5), unknown)).toMatchObject({ color: "#fafafa", look: boardLookOf("white-paperboard") });
   });
 
   it("shows a picked colour, else the colours of the board", () => {
     const white = boardOf(thick(0.5));
-    expect(boardColors({}, white)).toEqual({ outside: "#f6f5f2", inside: "#eceae6" });
-    expect(boardColors({ insideColor: "#ff0000" }, white)).toEqual({ outside: "#f6f5f2", inside: "#ff0000" });
+    expect(boardColors({}, white)).toEqual({ outside: "#fafafa", inside: "#f3f3f3" });
+    expect(boardColors({ insideColor: "#ff0000" }, white)).toEqual({ outside: "#fafafa", inside: "#ff0000" });
   });
 
   it("a dieline without a thickness is paper-thin white card", () => {

@@ -14,11 +14,11 @@ export interface BoardLook {
 }
 
 const LOOKS: Readonly<Record<string, BoardLook>> = {
-  // White card: clay-coated white face with a silky shine, uncoated back; the cut edge shows the white core.
-  "white-paperboard": { inside: "#eceae6", edge: "#f3f1ec", flute: false },
+  // White card: clay-coated white face with a silky shine, uncoated back. The cut edge is darker than the faces, or a flat white sheet is lost on a white backdrop.
+  "white-paperboard": { inside: "#f3f3f3", edge: "#d6d6d6", flute: false },
   "kraft-paperboard": { inside: "#b8936a", edge: "#a98459", flute: false },
   // Coated art paper: smooth, white and glossy.
-  "art-paper": { inside: "#f4f3f0", edge: "#efeeea", flute: false },
+  "art-paper": { inside: "#f8f8f8", edge: "#d6d6d6", flute: false },
   corrugated: { inside: "#b8936a", edge: "#c09a6c", flute: true },
 };
 

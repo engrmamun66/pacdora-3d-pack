@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { RotateCcw } from "lucide-react";
 import { generateDieline } from "@packaging/dieline-engine";
 import { Button } from "@/components/ui/button";
+import { boardOf } from "@/lib/board-look";
 import { CartonView } from "@/components/viewer3d/carton-view";
 import { notify } from "@/lib/notify";
 import { SAMPLE_BOXES } from "@/lib/sample-boxes";
@@ -25,6 +26,7 @@ export function SceneBackdropForm({ initial }: { initial: SceneBackdrop }) {
   const [pending, start] = useTransition();
   const set = (patch: Partial<SceneBackdrop>) => setS((cur) => ({ ...cur, ...patch }));
   const box = useMemo(() => generateDieline(SAMPLE_BOXES[0]!.generatorId, SAMPLE_BOXES[0]!.params), []);
+  const white = useMemo(() => boardOf(box, "white-paperboard"), [box]);
   const two = s.style === "gradient";
 
   const save = () =>
@@ -74,7 +76,7 @@ export function SceneBackdropForm({ initial }: { initial: SceneBackdrop }) {
       {/* The view is see-through here, so the colours behind it follow the picker at once. */}
       <figure className="overflow-hidden rounded-xl border shadow-xs">
         <div style={{ ...backdropVars(s), background: SCENE_BACKDROP_CSS }}>
-          <CartonView transparent className="h-80 w-full" geo={box} texture={null} textureRect={null} progress={1} outsideColor="#f4f1ea" insideColor="#e6e0d2" thickness={0.5} shadowOn />
+          <CartonView transparent className="h-80 w-full" geo={box} texture={null} textureRect={null} progress={1} outsideColor={white.color} insideColor={white.look.inside} boardEdge={{ color: white.look.edge }} thickness={0.5} shadowOn />
         </div>
         <figcaption className="border-t bg-background px-3 py-2 text-xs text-muted-foreground">Preview. Drag to turn the box.</figcaption>
       </figure>

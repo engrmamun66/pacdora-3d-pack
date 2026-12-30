@@ -71,7 +71,7 @@ export const MATERIAL_TYPES: readonly MaterialType[] = [
   {
     id: "white-paperboard",
     label: "White paperboard",
-    color: "#f6f5f2",
+    color: "#fafafa",
     grades: [
       fixed("wp-210", "210g white paperboard", 0.27),
       fixed("wp-250", "250g white paperboard", 0.35),
@@ -95,7 +95,7 @@ export const MATERIAL_TYPES: readonly MaterialType[] = [
   {
     id: "art-paper",
     label: "Art paper",
-    color: "#fbfbf8",
+    color: "#fcfcfc",
     grades: [
       fixed("ap-200", "200g art paper", 0.2),
       fixed("ap-350", "350g art paper", 0.32),
