@@ -6,7 +6,7 @@ import { importedStartParams } from "@/lib/imported-start";
 import { MAX_PRODUCT_IMAGES } from "@/lib/product-images";
 import { isValidSlug } from "@/lib/slug";
 import { buildStoredGeometry, piecesSchema, type StoredGeometry } from "@/lib/template-geometry";
-import { TEMPLATE_STATUS_VALUES } from "@/lib/template-status";
+import { TEMPLATE_STATUS_VALUES, withoutRetired } from "@/lib/template-status";
 import { readTemplateWindows, templateWindowsSchema } from "@/lib/template-windows";
 import { windowsProblem } from "@/lib/template-windows-check";
 import { readViewSettings, viewSettingsSchema } from "@/lib/view-settings";
@@ -33,7 +33,7 @@ const itemSchema = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().max(500),
   sourceUrl: z.string().max(500).refine(isHttpUrl, "The source URL is not valid.").nullable(),
-  status: z.enum(TEMPLATE_STATUS_VALUES),
+  status: z.preprocess(withoutRetired, z.enum(TEMPLATE_STATUS_VALUES)),
   sortOrder: z.number().int().min(0).max(100_000),
   updatedAt: z.iso.datetime(),
   categories: z.array(z.object({ kind: z.enum(["use", "model"]), slug: z.string().refine(isValidSlug), name: z.string().trim().min(1).max(60) })).max(24),

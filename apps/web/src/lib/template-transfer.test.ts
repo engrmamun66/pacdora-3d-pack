@@ -70,6 +70,12 @@ describe("template item", () => {
     expect(r.item).toMatchObject({ id: "small-box", name: "Small box", status: "published", sourceUrl: "https://example.com/a", updatedAt: "2026-12-28T10:00:00.123Z", categories: row.categories, windows: [], background: null, productImage: { data: "iVBORw0=" }, moreImages: [{ data: "iVBORw0=" }], productArtworkId: "seed-bgimg-01" });
   });
 
+  it("takes a file with a status that no longer exists, but not a made-up one", () => {
+    const old = readTransferItem(travel({ status: "step-1" }));
+    expect(old.ok && old.item.status).toBe("published");
+    expect(readTransferItem(travel({ status: "step-9" })).ok).toBe(false);
+  });
+
   it("carries the pieces of a split template", () => {
     const part = (name: string, x: number) => `<g data-name="${name}"><path d="M${x} 0H${x + 80}V60H${x}Z" stroke="#ff0000" fill="none"/></g>`;
     const d = importSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">${part("Hard board of box", 0)}${part("Wrapping paper of box", 100)}</svg>`, { unit: "mm", scale: 1, pxPerInch: 96 });

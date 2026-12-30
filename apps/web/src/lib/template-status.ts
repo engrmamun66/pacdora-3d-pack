@@ -11,13 +11,20 @@ export function isTemplateStatus(v: unknown): v is TemplateStatus {
   return typeof v === "string" && (TEMPLATE_STATUS_VALUES as string[]).includes(v);
 }
 
+/** Statuses that no longer exist and what they became. A template file exported earlier (or by a site not updated yet) can still have them. */
+const RETIRED = new Map<unknown, TemplateStatus>([["step-1", "published"], ["step-2", "published"]]);
+
+/** A stored or imported value with a retired status replaced by the one it became; anything else is given back as it is. */
+export const withoutRetired = (v: unknown): unknown => RETIRED.get(v) ?? v;
+
 /** Unknown stored values read as draft, so a bad row is never shown to customers. */
 export function templateStatus(v: unknown): TemplateStatus {
-  return isTemplateStatus(v) ? v : "draft";
+  const now = withoutRetired(v);
+  return isTemplateStatus(now) ? now : "draft";
 }
 
 export function templateStatusLabel(v: unknown): string {
-  return TEMPLATE_STATUSES.find((s) => s.value === v)?.label ?? "Draft";
+  return TEMPLATE_STATUSES.find((s) => s.value === templateStatus(v))!.label;
 }
 
 /** Customers see a template when its status is marked public in config/template-statuses.ts (all but Draft and Hide). */

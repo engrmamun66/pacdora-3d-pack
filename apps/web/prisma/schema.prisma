@@ -130,7 +130,7 @@ model Template {
   schemaVersion     Int
   defaultParameters Json               @db.JsonB
   previewUrl        String?
-  /// Where the template is in the admin's workflow: draft, step-1, step-2, hide, published, sealed (see lib/template-status.ts).
+  /// Where the template is in the admin's workflow: draft, hide, published, sealed (see lib/template-status.ts).
   status            String             @default("published")
   /// Public on the site: true for every status marked public in config/template-statuses.ts (all but draft and hide). Kept as its own column so public queries stay simple and indexed.
   published         Boolean            @default(true)

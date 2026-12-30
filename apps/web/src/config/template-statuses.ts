@@ -10,8 +10,6 @@
  */
 export const templateStatusConfig = [
   { value: "draft", label: "Draft", public: false },
-  { value: "step-1", label: "Step 1", public: true },
-  { value: "step-2", label: "Step 2", public: true },
   { value: "hide", label: "Hide", public: false },
   { value: "published", label: "Published", public: true },
   { value: "sealed", label: "Sealed", public: true },
