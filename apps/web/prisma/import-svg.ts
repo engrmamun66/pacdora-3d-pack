@@ -1,7 +1,7 @@
 /**
- * Import one downloaded SVG template (assets/svg-templates) into the database of .env.local.
+ * Import one downloaded SVG template (assets/svg-templates, rigid boxes in its folder "split") into the database of .env.local.
  * It does what a super admin does on the Add template page: read the SVG, leave out the size arrows, give every line a role,
- * detect the 3D fold, choose the categories. The template starts as a Draft.
+ * detect the 3D fold (or the separate pieces of a rigid box), choose the categories. The template starts as a Draft.
  * Finished templates go to another site with Export and Import on the admin's Templates page.
  * Address, categories and "imported" come from docs/svg-templates-mapping.md.
  * A template that is not in the database is made again, also when the mapping says "imported".
@@ -13,7 +13,7 @@ import path from "node:path";
 import { config } from "dotenv";
 import { Client } from "pg";
 import { detectFoldSetup, type FlatDieline } from "@packaging/dieline-engine";
-import { excludePaths, importSvg, stripAppLayers, suggestRoles, toFlatDieline } from "@packaging/svg-import";
+import { excludePaths, findPieces, importSvg, looksSplit, stripAppLayers, suggestRoles, toFlatDieline } from "@packaging/svg-import";
 import { SEED_CATEGORIES } from "../src/lib/category-data";
 import { slugify } from "../src/lib/slug";
 import { colorRoles, parseSvgColors } from "../src/lib/svg-colors";
@@ -25,6 +25,8 @@ config();
 
 const ROOT = path.resolve(process.cwd(), "../..");
 const FILES = path.join(ROOT, "assets/svg-templates");
+/** Boxes made of several pieces (rigid boxes) are kept apart from the others. */
+const SPLIT_FILES = path.join(FILES, "split");
 const MAPPING = path.join(ROOT, "docs/svg-templates-mapping.md");
 
 /** Size arrows (purple) and the overall size lines around the sheet (grey). They are notes, not part of the box. */
@@ -75,8 +77,8 @@ async function main() {
   const mapping = readFileSync(MAPPING, "utf8");
   const row = parseMapping(mapping).get(file);
   if (!row) stop(`${file} is not in docs/svg-templates-mapping.md.`);
-  const source = path.join(FILES, file);
-  if (!existsSync(source)) stop(`assets/svg-templates/${file} does not exist.`);
+  const source = [FILES, SPLIT_FILES].map((dir) => path.join(dir, file)).find((f) => existsSync(f));
+  if (!source) stop(`${file} is not in assets/svg-templates or assets/svg-templates/split.`);
   const { name, slug, renamed } = templateNameAndSlug(file, row.url);
 
   const db = await connect();
@@ -92,14 +94,19 @@ async function main() {
     const colors = (await db.query(`SELECT "value" FROM "site_setting" WHERE "key" = 'svg-colors'`)).rows[0]?.value;
     const roles = { ...suggestRoles(dieline.styles), ...colorRoles(dieline.styles, parseSvgColors(colors)) };
     const input = { options: { ...OPTIONS }, excluded, roles, referenceStyles: [] };
+    // A drawing with named boards and papers next to each other is a split template: they are joined by hand. It has no fold.
+    const named = findPieces(dieline, roles);
+    const pieces = looksSplit(named) ? named : [];
     // A fold that cannot be detected or does not work is left for the super admin: the template is then flat only.
-    const flatOnly = buildStoredGeometry(full, input);
+    const flatOnly = buildStoredGeometry(full, { ...input, pieces });
     if (!flatOnly.ok) stop(flatOnly.message);
-    const detected = detectFoldSetup(toFlatDieline(dieline, roles) as FlatDieline);
+    const detected = pieces.length > 0 ? { setup: null, warnings: [] } : detectFoldSetup(toFlatDieline(dieline, roles) as FlatDieline);
     const withFold = detected.setup ? buildStoredGeometry(full, { ...input, fold: detected.setup }) : null;
     const built = withFold?.ok ? withFold : flatOnly;
     const { geometry, thumbnail } = built;
-    const foldNote = geometry.fold
+    const foldNote = geometry.pieces
+      ? "none, a split template"
+      : geometry.fold
       ? `${geometry.fold.panels.length} panels, ${geometry.fold.hinges.length} folds`
       : `none, flat only (${withFold && !withFold.ok ? withFold.message : "no panels found"})`;
 
@@ -107,9 +114,9 @@ async function main() {
     await db.query("BEGIN");
     try {
       await db.query(
-        `INSERT INTO "template" ("id", "generatorId", "name", "category", "description", "sourceUrl", "schemaVersion", "defaultParameters", "status", "published", "source", "geometry", "widthMm", "heightMm", "thumbnail", "hasFold", "updatedAt")
-         VALUES ($1, 'svg-import', $2, 'imported', '', $3, 1, '{}', 'draft', false, 'svg', $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)`,
-        [slug, name, row.url, JSON.stringify(geometry), geometry.dieline.widthMm, geometry.dieline.heightMm, thumbnail, geometry.fold !== null],
+        `INSERT INTO "template" ("id", "generatorId", "name", "category", "description", "sourceUrl", "schemaVersion", "defaultParameters", "status", "published", "source", "geometry", "widthMm", "heightMm", "thumbnail", "hasFold", "splitPieces", "updatedAt")
+         VALUES ($1, 'svg-import', $2, 'imported', '', $3, 1, '{}', 'draft', false, 'svg', $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)`,
+        [slug, name, row.url, JSON.stringify(geometry), geometry.dieline.widthMm, geometry.dieline.heightMm, thumbnail, geometry.fold !== null, geometry.pieces?.length ?? 0],
       );
       for (const c of row.categories) {
         const order = (SEED_CATEGORIES[c.kind].findIndex((n) => slugify(n) === c.slug) + 1) * 10;
@@ -127,7 +134,7 @@ async function main() {
 name        ${name}
 address     ${slug}${renamed ? "\nnote        The file carries the title of another page, so the name comes from its URL." : ""}
 ${row.imported ? "note        Made again: the mapping said imported, but the template was not in the database.\n" : ""}size        ${geometry.dieline.widthMm.toFixed(1)} x ${geometry.dieline.heightMm.toFixed(1)} mm (flat sheet)
-3D fold     ${foldNote}
+${geometry.pieces ? `pieces      ${geometry.pieces.length}, cut on their own: ${[...new Set(geometry.pieces.map((p) => p.group))].join(", ")}\n` : ""}3D fold     ${foldNote}
 categories  ${row.categories.map((c) => c.name).join(", ")}
 status      Draft
 source      ${row.url}

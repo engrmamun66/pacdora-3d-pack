@@ -160,6 +160,9 @@ model Template {
   windows           Json?              @db.JsonB
   /// Imported templates only: true when an admin has set up the 3D fold (stored in geometry.fold).
   hasFold           Boolean            @default(false)
+  /// Split template: a box made of separate pieces (hard boards and the papers glued on them), and how many there are. 0 = an ordinary template.
+  /// The pieces themselves are in geometry.pieces.
+  splitPieces       Int                @default(0)
   sortOrder         Int                @default(0)
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt

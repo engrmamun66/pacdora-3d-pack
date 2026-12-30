@@ -5,7 +5,7 @@ import { isHttpUrl } from "@/lib/http-url";
 import { importedStartParams } from "@/lib/imported-start";
 import { MAX_PRODUCT_IMAGES } from "@/lib/product-images";
 import { isValidSlug } from "@/lib/slug";
-import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometry";
+import { buildStoredGeometry, piecesSchema, type StoredGeometry } from "@/lib/template-geometry";
 import { TEMPLATE_STATUS_VALUES } from "@/lib/template-status";
 import { readTemplateWindows, templateWindowsSchema } from "@/lib/template-windows";
 import { windowsProblem } from "@/lib/template-windows-check";
@@ -45,6 +45,8 @@ const itemSchema = z.object({
     options: z.object({ unit: z.string().max(10), scale: z.number().finite(), pxPerInch: z.number().finite() }),
     fold: z.unknown(),
     referenceStyles: z.array(styleKey).max(60),
+    /** The pieces of a split template. Absent = an ordinary one, or an older file. */
+    pieces: piecesSchema.optional(),
   }),
   viewSettings: viewSettingsSchema.nullable(),
   windows: templateWindowsSchema,
@@ -92,7 +94,7 @@ export function transferItem(row: TransferRow, pictures: TransferPictures): Tran
     sourceUrl: row.sourceUrl,
     sortOrder: row.sortOrder,
     categories: row.categories as TransferItem["categories"],
-    geometry: { base: g.full ?? g.dieline, excluded: g.excluded ?? [], roles: g.roles, options: g.options, fold: g.fold, referenceStyles: g.referenceStyles ?? [] },
+    geometry: { base: g.full ?? g.dieline, excluded: g.excluded ?? [], roles: g.roles, options: g.options, fold: g.fold, referenceStyles: g.referenceStyles ?? [], ...(g.pieces ? { pieces: g.pieces } : {}) },
     viewSettings: readViewSettings(row.viewSettings),
     windows: readTemplateWindows(row.windows) as TransferItem["windows"],
     productArtworkId: row.productArtworkId,
@@ -110,7 +112,7 @@ export function readTransferItem(raw: unknown): { ok: true; item: CheckedItem } 
     return { ok: false, message: `Not valid (${issue.path.join(".") || "template"}): ${issue.message}` };
   }
   const { geometry: g, windows, ...rest } = p.data;
-  const built = buildStoredGeometry(g.base as ImportedDieline, { options: g.options, excluded: g.excluded, roles: g.roles, fold: g.fold, referenceStyles: g.referenceStyles });
+  const built = buildStoredGeometry(g.base as ImportedDieline, { options: g.options, excluded: g.excluded, roles: g.roles, fold: g.fold, referenceStyles: g.referenceStyles, pieces: g.pieces });
   if (!built.ok) return built;
   const { dieline, roles, fold } = built.geometry;
   const holes = fold ? (windows as WindowSpec[]) : [];

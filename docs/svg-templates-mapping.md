@@ -2,8 +2,8 @@
 
 The downloaded SVG template files, with the page each one came from and the categories it gets when it is imported. Read by the `/import-svg <name>` skill, which adds one template to the local database as a Draft and then sets `imported` to `yes`. `/import-svg-bulk 2 10` does the same for 10 rows, starting at `sr` 2. Finished templates go to production with Export and Import on the admin's Templates page (see [deploy.md](deploy.md)).
 
-- Files: `assets/svg-templates` (2060 files, git-ignored, so only on the machine that downloaded them).
-- URLs: `svg-urls-2026-12-28.csv`, the export of the Chrome extension. Its 89 URLs that are not downloaded are not listed here.
+- Files: `assets/svg-templates` (2060 files) and `assets/svg-templates/split` (58 files, from sr 2061: boxes of several separate pieces, see [split-templates.md](split-templates.md)). Both are git-ignored, so only on the machine that downloaded them.
+- URLs: `svg-urls-2026-12-28.csv`, the export of the Chrome extension. Of its 89 URLs that were not downloaded then, all rigid boxes, 58 came later (sr 2061 to 2118). The other 31 are not listed here.
 
 ## Columns
 
@@ -11,7 +11,7 @@ The downloaded SVG template files, with the page each one came from and the cate
 | --- | --- |
 | `sr` | Serial number in this file. It is not the Sr of the extension. |
 | `imported` | `no` until the template is in the local database, then `yes`. If that template is deleted later, importing the row again makes it again. |
-| `name` | File name in `svg-templates`. The number at the end is in letters (1 = a, 2 = b, ... 9 = i, 0 = j): `-322232` is `-cbbbcb`. Files the extension saves have digits: rename them the same way. |
+| `name` | File name in `svg-templates` or its folder `split`. The number at the end is in letters (1 = a, 2 = b, ... 9 = i, 0 = j): `-322232` is `-cbbbcb`. Files the extension saves have digits: rename them the same way. |
 | `url` | Source page. |
 | `categories` | Ids from the category table below, comma separated, 2 at most. The main one is first. |
 
@@ -20,13 +20,13 @@ The downloaded SVG template files, with the page each one came from and the cate
 - **Category ids are from the local dev database.** The seed gives every database its own random ids, so the skill never uses them: it finds each category by `kind` and `slug`.
 - **Four files have a misleading name** (sr 1, 2, 56, 84). They were all saved under the title of the double tray template. Their URLs here were matched by download order and by looking at the drawings, so trust `url`, not `name`. The skill takes the template name from `url`.
 - **Categories are a first guess.** They come from the template number (100-109 is tuck end, 120-129 is tray, 430 is pouch and so on) and from words in the URL. The drawings were not checked one by one.
-- **Some drawings repeat.** 392 files fall into 165 groups with identical content: the same dieline published under different names.
+- **Some drawings repeat.** 392 files fall into 165 groups with identical content: the same dieline published under different names. In `split` it is 10 files in 4 groups.
 
 ## Categories
 
 | id | kind | slug | name | templates |
 | --- | --- | --- | --- | ---: |
-| `cmw9fhc5x0000qht9x4e74fcz` | use | `gift-boxes` | Gift Boxes | 58 |
+| `cmw9fhc5x0000qht9x4e74fcz` | use | `gift-boxes` | Gift Boxes | 70 |
 | `cmw9fhc690001qht91ke1o6r3` | use | `diy-boxes` | DIY Boxes | 21 |
 | `cmw9fhc6e0002qht9pgvweoih` | use | `shipping-boxes` | Shipping Boxes | 98 |
 | `cmw9fhc6j0003qht9uev0t3vi` | use | `mailer-boxes` | Mailer Boxes | 36 |
@@ -34,7 +34,7 @@ The downloaded SVG template files, with the page each one came from and the cate
 | `cmw9fhc6q0005qht9npis9mxe` | use | `toys` | Toys | 37 |
 | `cmw9fhc6v0006qht9tz108mgt` | use | `coffee` | Coffee | 13 |
 | `cmw9fhc6y0007qht9iu4zc7mg` | use | `tobacco` | Tobacco | 1 |
-| `cmw9fhc740008qht9z6uoguka` | use | `personal-care` | Personal Care | 57 |
+| `cmw9fhc740008qht9z6uoguka` | use | `personal-care` | Personal Care | 72 |
 | `cmw9fhc780009qht9q2w64tq2` | use | `beverage` | Beverage | 4 |
 | `cmw9fhc7c000aqht94yvu8jmt` | use | `office` | Office | 70 |
 | `cmw9fhc7i000bqht96kh3bdk2` | use | `barbie-box` | Barbie Box | 16 |
@@ -49,13 +49,13 @@ The downloaded SVG template files, with the page each one came from and the cate
 | `cmw9fhc8k000kqht9oj3r8mtw` | model | `tuck-end-boxes` | Tuck End Boxes | 424 |
 | `cmw9fhc8o000lqht9alvp0r8o` | model | `box-inserts` | Box Inserts | 140 |
 | `cmw9fhc8s000mqht9vlu88fdt` | model | `paper-bags` | Paper Bags | 29 |
-| `cmw9fhc8x000nqht997jfly22` | model | `rigid-boxes` | Rigid Boxes | 0 |
+| `cmw9fhc8x000nqht997jfly22` | model | `rigid-boxes` | Rigid Boxes | 58 |
 | `cmw9fhc90000oqht9ihykmmav` | model | `window-boxes` | Window Boxes | 55 |
-| `cmw9fhc93000pqht98b406rjg` | model | `boxes-with-lid` | Boxes with Lid | 84 |
+| `cmw9fhc93000pqht98b406rjg` | model | `boxes-with-lid` | Boxes with Lid | 97 |
 | `cmw9fhc97000qqht9fjif3zm6` | model | `storage-boxes` | Storage Boxes | 17 |
 | `cmw9fhc9a000rqht9hnyw8bz6` | model | `tuck-end-box-variations` | Tuck End Box Variations | 343 |
-| `cmw9fhc9e000sqht9v689o3i4` | model | `envelopes` | Envelopes | 84 |
-| `cmw9fhc9h000tqht9o0dzuqrk` | model | `sleeves` | Sleeves | 23 |
+| `cmw9fhc9e000sqht9v689o3i4` | model | `envelopes` | Envelopes | 85 |
+| `cmw9fhc9h000tqht9o0dzuqrk` | model | `sleeves` | Sleeves | 26 |
 | `cmw9fhc9l000uqht9nw0uv7fp` | model | `folders` | Folders | 47 |
 | `cmw9fhc9o000vqht9cm01cjy2` | model | `cards-tags` | Cards & Tags | 152 |
 | `cmw9fhc9s000wqht9r03v8clx` | model | `polygonal-boxes` | Polygonal Boxes | 163 |
@@ -2128,3 +2128,61 @@ The downloaded SVG template files, with the page each one came from and the cate
 | 2058 | no | custom-dimensions-envelopes-dieline-dfajbec.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-envelopes-dieline-248031 | cmw9fhc9e000sqht9v689o3i4 |
 | 2059 | no | standing-envelope-dieline-dfgbeg.svg | https://www.pacdora.com/dielines-detail/standing-envelope-dieline-245035 | cmw9fhc9e000sqht9v689o3i4 |
 | 2060 | no | double-layer-christmas-tree-box-dieline-cajchcb.svg | https://www.pacdora.com/dielines-detail/double-layer-christmas-tree-box-dieline-181610 | cmw9fhc9s000wqht9r03v8clx,cmw9fhc5x0000qht9x4e74fcz |
+| 2061 | yes | custom-dimensions-book-box-luxury-box-dieline-ehcbcc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-book-box-luxury-box-dieline-361011 | cmw9fhc8x000nqht997jfly22 |
+| 2062 | no | custom-dimensions-double-door-open-luxury-box-dieline-ehdbajb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-double-door-open-luxury-box-dieline-362080 | cmw9fhc8x000nqht997jfly22 |
+| 2063 | no | custom-dimensions-double-door-open-luxury-box-dieline-ehdbajc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-double-door-open-luxury-box-dieline-362081 | cmw9fhc8x000nqht997jfly22 |
+| 2064 | no | magnetic-gift-box-dieline-ehcbccbd.svg | https://www.pacdora.com/dielines-detail/magnetic-gift-box-dieline-36101102 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2065 | no | custom-dimensions-box-with-lid-luxury-box-dieline-ehhbcb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-box-with-lid-luxury-box-dieline-366010 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2066 | no | square-double-opening-perfume-box-dieline-ehbbcbbf.svg | https://www.pacdora.com/dielines-detail/square-double-opening-perfume-box-dieline-36001004 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2067 | no | skincare-box-with-lid-dieline-ehhbcbbc.svg | https://www.pacdora.com/dielines-detail/skincare-box-with-lid-dieline-36601001 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2068 | no | square-gift-box-dieline-ehdbccbe.svg | https://www.pacdora.com/dielines-detail/square-gift-box-dieline-36201103 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2069 | no | custom-dimensions-luxury-box-gift-box-dieline-ehbcgb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-gift-box-dieline-360150 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2070 | no | surprise-gift-box-dieline-ehbbcd.svg | https://www.pacdora.com/dielines-detail/surprise-gift-box-dieline-360012 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2071 | no | cosmetics-box-with-lid-dieline-ehcbcccc.svg | https://www.pacdora.com/dielines-detail/cosmetics-box-with-lid-dieline-36101111 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2072 | no | custom-dimensions-drawer-box-double-door-open-dieline-ehdbeb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-drawer-box-double-door-open-dieline-362030 | cmw9fhc8x000nqht997jfly22 |
+| 2073 | no | deep-square-perfume-box-dieline-ehbcajbbi.svg | https://www.pacdora.com/dielines-detail/deep-square-perfume-box-dieline-36018007 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2074 | no | luxury-jewelry-gift-box-dieline-ehdbajbbc.svg | https://www.pacdora.com/dielines-detail/luxury-jewelry-gift-box-dieline-36208001 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2075 | no | custom-dimensions-luxury-box-rigid-box-dieline-ehbceb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-rigid-box-dieline-360130 | cmw9fhc8x000nqht997jfly22 |
+| 2076 | no | custom-dimensions-box-with-lid-luxury-box-dieline-ehhbcd.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-box-with-lid-luxury-box-dieline-366012 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2077 | no | custom-dimensions-sleeve-drawer-box-dieline-ehdbcc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-sleeve-drawer-box-dieline-362011 | cmw9fhc8x000nqht997jfly22,cmw9fhc9h000tqht9o0dzuqrk |
+| 2078 | no | jewelry-box-dieline-ehbcajbbh.svg | https://www.pacdora.com/dielines-detail/jewelry-box-dieline-36018006 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2079 | no | custom-dimensions-luxury-box-rigid-box-dieline-ehbbaab.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-rigid-box-dieline-360090 | cmw9fhc8x000nqht997jfly22 |
+| 2080 | no | custom-dimensions-luxury-box-rigid-box-dieline-ehbcgc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-rigid-box-dieline-360151 | cmw9fhc8x000nqht997jfly22 |
+| 2081 | no | custom-dimensions-book-box-luxury-box-dieline-ehbcbb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-book-box-luxury-box-dieline-360100 | cmw9fhc8x000nqht997jfly22 |
+| 2082 | no | custom-dimensions-square-gift-box-with-lid-luxury-box-dieline-ehhbcdbd.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-gift-box-with-lid-luxury-box-dieline-36601202 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2083 | no | drawer-gift-box-dieline-ehbdcbbc.svg | https://www.pacdora.com/dielines-detail/drawer-gift-box-dieline--36021001 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2084 | no | box-with-lid-face-wash-box-dieline-ehhbcbbh.svg | https://www.pacdora.com/dielines-detail/box-with-lid-face-wash-box-dieline-36601006 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2085 | no | custom-dimensions-shoulder-box-neck-box-dieline-ehbcdb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-shoulder-box-neck-box-dieline-360120 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2086 | no | box-with-lid-lotion-box-dieline-ehhbcbbg.svg | https://www.pacdora.com/dielines-detail/box-with-lid-lotion-box-dieline-36601005 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2087 | no | custom-dimensions-square-gift-box-with-lid-luxury-box-dieline-ehbcajbbd.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-gift-box-with-lid-luxury-box-dieline-36018002 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2088 | no | jewelry-luxury-gift-box-dieline-ehbcajbbe.svg | https://www.pacdora.com/dielines-detail/jewelry-luxury-gift-box-dieline-36018003 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2089 | no | box-with-lid-moisturizer-box-dieline-ehhbcbbi.svg | https://www.pacdora.com/dielines-detail/box-with-lid-moisturizer-box-dieline-36601007 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2090 | no | custom-dimensions-square-box-with-lid-luxury-box-dieline-ehbcajbbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-box-with-lid-luxury-box-dieline-36018001 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2091 | no | custom-dimensions-square-gift-box-square-box-with-lid-dieline-ehbbccbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-gift-box-square-box-with-lid-dieline-36001101 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2092 | no | custom-dimensions-magnetic-box-gift-box-dieline-ehbcdbbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-magnetic-box-gift-box-dieline-36012001 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2093 | no | custom-dimensions-box-with-lid-luxury-box-dieline-ehbbcc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-box-with-lid-luxury-box-dieline-360011 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2094 | no | custom-dimensions-tall-box-bottle-box-dieline-ehdccc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-tall-box-bottle-box-dieline-362111 | cmw9fhc8x000nqht997jfly22 |
+| 2095 | no | custom-dimensions-box-with-lid-luxury-box-dieline-ehhbcc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-box-with-lid-luxury-box-dieline-366011 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2096 | no | custom-dimensions-envelopes-letter-dieline-ehcccb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-envelopes-letter-dieline-361110 | cmw9fhc8x000nqht997jfly22,cmw9fhc9e000sqht9v689o3i4 |
+| 2097 | no | flip-top-magnetic-perfume-box-dieline-ehcbccbaa.svg | https://www.pacdora.com/dielines-detail/flip-top-magnetic-perfume-box-dieline-36101109 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2098 | no | custom-dimensions-sleeve-drawer-box-dieline-ehdbcb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-sleeve-drawer-box-dieline-362010 | cmw9fhc8x000nqht997jfly22,cmw9fhc9h000tqht9o0dzuqrk |
+| 2099 | no | custom-dimensions-luxury-box-rigid-box-dieline-ehcbcb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-rigid-box-dieline-361010 | cmw9fhc8x000nqht997jfly22 |
+| 2100 | no | custom-dimensions-square-gift-box-sliding-square-box-dieline-ehdbccbd.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-gift-box-sliding-square-box-dieline-36201102 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2101 | no | box-with-lid-body-lotion-box-dieline-ehhbcbbaa.svg | https://www.pacdora.com/dielines-detail/box-with-lid-body-lotion-box-dieline-36601009 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2102 | no | flip-top-body-lotion-box-dieline-ehcbccbaj.svg | https://www.pacdora.com/dielines-detail/flip-top-body-lotion-box-dieline-36101108 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2103 | no | custom-dimensions-book-box-with-handle-box-case-luxury-box-dieline-ehcbeb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-book-box-with-handle-box-case-luxury-box-dieline-361030 | cmw9fhc8x000nqht997jfly22 |
+| 2104 | no | jewelry-gift-box-dieline-ehbcajbbf.svg | https://www.pacdora.com/dielines-detail/jewelry-gift-box-dieline-36018004 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2105 | no | hand-cream-box-with-lid-dieline-ehhbcbbaj.svg | https://www.pacdora.com/dielines-detail/hand-cream-box-with-lid-dieline-36601008 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2106 | no | custom-dimensions-box-with-lid-book-box-dieline-ehbcajb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-box-with-lid-book-box-dieline-360180 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2107 | no | sunscreen-box-dieline-ehhbcbbe.svg | https://www.pacdora.com/dielines-detail/sunscreen-box-dieline-36601003 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2108 | no | sleeve-drawer-perfume-box-dieline-ehdbccbg.svg | https://www.pacdora.com/dielines-detail/sleeve-drawer-perfume-box-dieline-36201105 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2109 | no | custom-dimensions-long-box-sleeve-dieline-ehbdcb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-long-box-sleeve-dieline-360210 | cmw9fhc8x000nqht997jfly22,cmw9fhc9h000tqht9o0dzuqrk |
+| 2110 | no | hinged-flip-lid-rigid-box-dieline-ehbbaad.svg | https://www.pacdora.com/dielines-detail/hinged-flip-lid-rigid-box-dieline-360092 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2111 | no | serum-box-with-lid-dieline-ehhbcbbd.svg | https://www.pacdora.com/dielines-detail/serum-box-with-lid-dieline-36601002 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2112 | no | gift-box-dieline-ehbccbbc.svg | https://www.pacdora.com/dielines-detail/gift-box-dieline-36011001 | cmw9fhc8x000nqht997jfly22,cmw9fhc5x0000qht9x4e74fcz |
+| 2113 | no | flip-top-lotion-box-dieline-ehcbccbi.svg | https://www.pacdora.com/dielines-detail/flip-top-lotion-box-dieline-36101107 | cmw9fhc8x000nqht997jfly22,cmw9fhc740008qht9z6uoguka |
+| 2114 | no | custom-dimensions-box-with-lid-luxury-box-dieline-ehbbcb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-box-with-lid-luxury-box-dieline-360010 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |
+| 2115 | no | custom-dimensions-luxury-box-rigid-box-dieline-ehbccb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-rigid-box-dieline-360110 | cmw9fhc8x000nqht997jfly22 |
+| 2116 | no | custom-dimensions-luxury-box-rigid-box-dieline-ehbcbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-rigid-box-dieline-360101 | cmw9fhc8x000nqht997jfly22 |
+| 2117 | no | custom-dimensions-book-box-luxury-box-dieline-ehbbaac.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-book-box-luxury-box-dieline-360091 | cmw9fhc8x000nqht997jfly22 |
+| 2118 | no | custom-dimensions-tall-box-bottle-box-with-snap-cover-dieline-ehdccb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-tall-box-bottle-box-with-snap-cover-dieline-362110 | cmw9fhc8x000nqht997jfly22,cmw9fhc93000pqht98b406rjg |

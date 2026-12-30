@@ -81,6 +81,7 @@ export async function importTemplateItem(item: CheckedItem, update: boolean): Pr
     heightMm: item.geometry.dieline.heightMm,
     thumbnail: item.thumbnail,
     hasFold: item.geometry.fold !== null,
+    splitPieces: item.geometry.pieces?.length ?? 0,
     viewSettings: item.viewSettings ?? Prisma.DbNull,
     windows: item.windows.length > 0 ? (item.windows as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
     ...(background.picture === undefined ? {} : { backgroundKey: background.picture?.key ?? null, backgroundMime: background.picture?.mime ?? null }),

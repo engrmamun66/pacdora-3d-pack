@@ -1,6 +1,6 @@
 import "server-only";
 import { type FlatDieline, type FoldSetup, type GeneratorDefinition, IMPORTED_GENERATOR_ID, createImportedGenerator, getGenerator } from "@packaging/dieline-engine";
-import { type FlatDielineData, type ImportedDieline, type Role, toFlatDieline } from "@packaging/svg-import";
+import { type DielinePiece, type FlatDielineData, type ImportedDieline, type Role, type SheetPiece, sheetPieces, toFlatDieline } from "@packaging/svg-import";
 import { db } from "./db";
 
 /** The shape the browser needs to rebuild an imported template's generator (plain JSON). */
@@ -10,6 +10,8 @@ export interface ImportedSource {
   flat: FlatDielineData;
   /** How it folds in 3D, or null for a flat-only dieline. */
   fold: FoldSetup | null;
+  /** The separate pieces of a split template, or null for an ordinary one. */
+  pieces: SheetPiece[] | null;
   /** Camera the 3D preview starts with (admin-set), or null. */
   viewSettings: unknown;
 }
@@ -30,9 +32,9 @@ export async function loadImportedSource(templateId: string): Promise<ImportedSo
   if (hit && hit.stamp === stamp) return hit.source;
 
   const row = await db.template.findUnique({ where: { id: templateId }, select: { name: true, geometry: true, viewSettings: true } });
-  const g = row?.geometry as unknown as { dieline?: ImportedDieline; roles?: Record<string, Role>; fold?: FoldSetup | null; referenceStyles?: string[] } | null | undefined;
+  const g = row?.geometry as unknown as { dieline?: ImportedDieline; roles?: Record<string, Role>; fold?: FoldSetup | null; referenceStyles?: string[]; pieces?: DielinePiece[] } | null | undefined;
   if (!row || !g?.dieline || !g.roles) return null;
-  const source: ImportedSource = { templateId, name: row.name, flat: toFlatDieline(g.dieline, g.roles, g.referenceStyles ?? []), fold: g.fold ?? null, viewSettings: row.viewSettings };
+  const source: ImportedSource = { templateId, name: row.name, flat: toFlatDieline(g.dieline, g.roles, g.referenceStyles ?? []), fold: g.fold ?? null, pieces: g.pieces ? sheetPieces(g.dieline, g.roles, g.pieces) : null, viewSettings: row.viewSettings };
   if (cache.size >= 24) cache.delete(cache.keys().next().value!);
   cache.set(templateId, { stamp, source });
   return source;

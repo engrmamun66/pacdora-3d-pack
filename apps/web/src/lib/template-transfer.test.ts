@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excludePaths, importSvg, suggestRoles } from "@packaging/svg-import";
+import { excludePaths, findPieces, importSvg, suggestRoles } from "@packaging/svg-import";
 import { buildStoredGeometry } from "./template-geometry";
 import { endLine, headerLine, readLines, readTransfer, transferState } from "./template-transfer";
 import { readTransferItem, transferItem } from "./template-transfer-item";
@@ -68,6 +68,17 @@ describe("template item", () => {
     expect(r.item.geometry).toEqual(built.geometry);
     expect(r.item.thumbnail).toBe(built.thumbnail);
     expect(r.item).toMatchObject({ id: "small-box", name: "Small box", status: "published", sourceUrl: "https://example.com/a", updatedAt: "2026-12-28T10:00:00.123Z", categories: row.categories, windows: [], background: null, productImage: { data: "iVBORw0=" }, moreImages: [{ data: "iVBORw0=" }], productArtworkId: "seed-bgimg-01" });
+  });
+
+  it("carries the pieces of a split template", () => {
+    const part = (name: string, x: number) => `<g data-name="${name}"><path d="M${x} 0H${x + 80}V60H${x}Z" stroke="#ff0000" fill="none"/></g>`;
+    const d = importSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">${part("Hard board of box", 0)}${part("Wrapping paper of box", 100)}</svg>`, { unit: "mm", scale: 1, pxPerInch: 96 });
+    const roles = suggestRoles(d.styles);
+    const split = buildStoredGeometry(d, { options: { unit: "mm", scale: 1, pxPerInch: 96 }, excluded: [], roles, referenceStyles: [], pieces: findPieces(d, roles) });
+    if (!split.ok) throw new Error(split.message);
+    const r = readTransferItem(JSON.parse(JSON.stringify(transferItem({ ...row, geometry: split.geometry }, { background: null, productImage: null, moreImages: [] }))));
+    expect(r.ok && r.item.geometry).toEqual(split.geometry);
+    expect(split.geometry.pieces).toHaveLength(2);
   });
 
   it("keeps the difference between no picture and a lost picture", () => {

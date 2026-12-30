@@ -4,3 +4,5 @@ export { suggestRoles } from "./roles";
 export { toCleanSvg, toDxf, toFlatDieline, type FlatDielineData } from "./output";
 export { excludePaths, groupPathIds, suggestExclusions, type ExclusionSuggestion } from "./exclude";
 export { applyLineEdits, type LineEdit } from "./line-edits";
+export { MAX_PIECES, PIECE_KINDS, findPieces, looksSplit, pieceDrawings, pieceGroup, pieceKind, sheetPieces, type Area, type DielinePiece, type PieceDrawing, type PieceKind, type SheetPiece } from "./pieces";
+export { stackPieces, type PieceStack, type PlacedPiece } from "./stacks";

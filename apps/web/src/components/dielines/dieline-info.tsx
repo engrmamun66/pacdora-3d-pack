@@ -27,6 +27,7 @@ export function DielineInfo({
   stats,
   sizes,
   overall,
+  pieces = 0,
   checks,
   unverified,
 }: {
@@ -38,6 +39,8 @@ export function DielineInfo({
   sizes: BoxSizes | null;
   /** Overall sheet size without bleed, mm. */
   overall: { w: number; h: number } | null;
+  /** A split template: how many separate pieces it has. The size of the sheet they are drawn on means nothing then. */
+  pieces?: number;
   checks: readonly { name: string; pass: boolean; detail?: string | undefined }[];
   unverified: readonly string[];
 }) {
@@ -59,6 +62,10 @@ export function DielineInfo({
             <Item label="Outer" value={fmtSize(sizes.outer, unit)} />
             <p className="text-xs text-muted-foreground">Width × depth × height. Inner and outer follow the thickness allowance rule; confirm them with your printer.</p>
           </Group>
+        ) : pieces > 0 ? (
+          <Group title="Made of">
+            <Item label="Separate pieces" value={String(pieces)} />
+          </Group>
         ) : overall ? (
           <Group title="Dimensions">
             <Item label="Overall" value={fmtSize([overall.w, overall.h], unit)} />
@@ -66,7 +73,7 @@ export function DielineInfo({
         ) : null}
         {stats ? (
           <Group title="Dieline statistics">
-            <Item label="Design area" value={fmtSize([stats.area.w, stats.area.h], unit)} />
+            {pieces > 0 ? null : <Item label="Design area" value={fmtSize([stats.area.w, stats.area.h], unit)} />}
             <Item label="Cut length" value={fmtLen(stats.cutLength, unit)} />
             <Item label="Crease length" value={fmtLen(stats.creaseLength, unit)} />
           </Group>

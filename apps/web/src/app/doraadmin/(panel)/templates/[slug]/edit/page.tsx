@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/admin/page-header";
 import { notFound } from "next/navigation";
 import { getGenerator, type FoldSetup } from "@packaging/dieline-engine";
-import type { ImportedDieline, Role } from "@packaging/svg-import";
+import type { DielinePiece, ImportedDieline, Role } from "@packaging/svg-import";
 import { TemplateEditor } from "@/components/templates-admin/template-wizard";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
@@ -21,7 +21,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
     db.templateCategory.findMany({ orderBy: [{ kind: "asc" }, { sortOrder: "asc" }, { name: "asc" }], select: { id: true, kind: true, name: true } }),
   ]);
   if (!t) notFound();
-  const g = t.source === "svg" ? (t.geometry as unknown as { dieline: ImportedDieline; full?: ImportedDieline; excluded?: number[]; roles: Record<string, Role>; options: { unit: "auto" | "mm" | "cm" | "in" | "pt" | "px"; scale: number; pxPerInch: number }; fold?: FoldSetup | null; referenceStyles?: string[] } | null) : null;
+  const g = t.source === "svg" ? (t.geometry as unknown as { dieline: ImportedDieline; full?: ImportedDieline; excluded?: number[]; roles: Record<string, Role>; options: { unit: "auto" | "mm" | "cm" | "in" | "pt" | "px"; scale: number; pxPerInch: number }; fold?: FoldSetup | null; referenceStyles?: string[]; pieces?: DielinePiece[] } | null) : null;
   // Built-in templates whose generator has a board thickness get a "Default material" field.
   const thicknessParam = t.source === "builtin" ? getGenerator(t.generatorId).params.find((q) => q.key === "thickness") : undefined;
   const material = thicknessParam && thicknessParam.kind === "number" ? { min: thicknessParam.min, max: thicknessParam.max, value: t.defaultThickness } : null;
@@ -53,6 +53,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
           options: g?.options ?? { unit: "px", scale: 1, pxPerInch: 96 },
           fold: g?.fold ?? null,
           referenceStyles: g?.referenceStyles ?? [],
+          pieces: g?.pieces ?? null,
           material,
           view: readViewSettings(t.viewSettings),
           windows: readTemplateWindows(t.windows),

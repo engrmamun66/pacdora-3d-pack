@@ -4,12 +4,12 @@ import { isTemplateStatus } from "@/lib/template-status";
 export function templateListWhere(get: (key: string) => string) {
   const q = get("q").trim().slice(0, 100);
   const cat = get("cat").slice(0, 60);
-  const source = ["builtin", "svg"].includes(get("source")) ? get("source") : "";
+  const source = ["builtin", "svg", "split"].includes(get("source")) ? get("source") : "";
   const status = isTemplateStatus(get("status")) ? get("status") : "";
   const where = {
     ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { id: { contains: q, mode: "insensitive" as const } }] } : {}),
     ...(cat ? { categories: { some: { id: cat } } } : {}),
-    ...(source ? { source } : {}),
+    ...(source === "split" ? { splitPieces: { gt: 0 } } : source ? { source } : {}),
     ...(status ? { status } : {}),
   };
   /** The filters that are on, for links that keep them. */

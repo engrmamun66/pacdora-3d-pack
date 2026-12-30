@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { flushSync } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, ExternalLink, FileUp, ImagePlus, RotateCcw, Trash2, Wand2 } from "lucide-react";
 import { applyWindows, createImportedGenerator, generateDieline, getPreset, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldSetup, type WindowSpec, type WatermarkSpec } from "@packaging/dieline-engine";
-import { SvgImportError, applyLineEdits, excludePaths, importSvg, stripAppLayers, suggestRoles, toFlatDieline, type ImportedDieline, type Role } from "@packaging/svg-import";
+import { SvgImportError, applyLineEdits, excludePaths, findPieces, importSvg, looksSplit, sheetPieces, stripAppLayers, suggestRoles, toFlatDieline, type DielinePiece, type ImportedDieline, type Role } from "@packaging/svg-import";
 import { Button } from "@/components/ui/button";
 import { saveTemplate } from "@/app/doraadmin/template-actions";
 import { notify } from "@/lib/notify";
@@ -22,6 +22,7 @@ import { ImportedPreview } from "./imported-preview";
 import { RoleSampleButton } from "./role-sample";
 import { SvgPreviewButton } from "./svg-preview";
 import { FoldSetupEditor } from "./fold-setup-editor";
+import { SplitPiecesEditor } from "./split-pieces-editor";
 import { FoldLinesDialog } from "./fold-lines-dialog";
 import { ViewSettingsInline } from "./view-settings-dialog";
 import { TemplateWindowsField } from "./template-windows-field";
@@ -65,6 +66,8 @@ export interface WizardInitial {
   fold: FoldSetup | null;
   /** Ignored line styles kept as an optional "Reference" picture for clients. */
   referenceStyles: string[];
+  /** The separate pieces of a split template, or null for an ordinary one. */
+  pieces: DielinePiece[] | null;
   /** Built-in templates with a board thickness: the generator's limits (mm) and the saved default (null = the template's own). */
   material: { min: number; max: number; value: number | null } | null;
   /** The saved starting 3D view (null = standard). The fold preview starts from it and follows it when it is saved. */
@@ -126,8 +129,6 @@ export function TemplateEditor({ version, ...props }: Pick<WizardProps, "categor
 export function TemplateWizard({ mode, categories, initial, svgColors, watermark = null, onCreated, openSections = NONE, onOpenSections }: WizardProps) {
   const router = useRouter();
   const builtin = initial.source === "builtin";
-  const steps = builtin ? ["Categories", "Details"] : ["Categories", "SVG file", "Clean up", "Customize", "3D fold", "Details & publish"];
-
   const [step, setStep] = useState(0);
   const [categoryIds, setCategoryIds] = useState<string[]>(initial.categoryIds);
   const [text, setText] = useState<string | null>(null);
@@ -225,7 +226,18 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const [foldKey, setFoldKey] = useState(() => (initialFinal && initial.fold ? linesKey(toFlatDieline(initialFinal, initial.roles)) : ""));
   const foldStale = fold !== null && foldKey !== flatKey;
   const foldProblems = fold && !foldStale ? validateFoldSetup(fold) : [];
-  const foldOk = !foldStale && foldProblems.length === 0;
+
+  // Split template: the file names two or more pieces that are cut on their own. On by itself for a new file with boards and papers;
+  // a saved template keeps what was saved. Kind and part come from the names and can be changed.
+  const found = useMemo(() => (dieline ? findPieces(dieline, roles) : []), [dieline, roles]);
+  const [splitChoice, setSplitChoice] = useState<boolean | null>(initial.dieline ? initial.pieces !== null : null);
+  const [pieceEdits, setPieceEdits] = useState<Record<number, Partial<Pick<DielinePiece, "kind" | "group">>>>(() => Object.fromEntries((initial.pieces ?? []).map((p) => [p.from, { kind: p.kind, group: p.group }])));
+  const namedPieces = useMemo(() => found.map((p) => ({ ...p, ...pieceEdits[p.from] })), [found, pieceEdits]);
+  const split = namedPieces.length > 0 && (splitChoice ?? looksSplit(found));
+  const pieces = split ? namedPieces : null;
+  const piecesOk = !pieces || pieces.every((p) => p.group.trim() !== "");
+  const steps = builtin ? ["Categories", "Details"] : ["Categories", "SVG file", "Clean up", "Customize", ...(found.length > 0 ? ["Pieces"] : []), ...(split ? [] : ["3D fold"]), "Details & publish"];
+  const foldOk = split || (!foldStale && foldProblems.length === 0);
 
   // The dieline at the size new projects start with: window holes are placed on it (they need panels, so a built-in template or a 3D fold).
   const windowGeo = useMemo<{ geo: DielineGeometry | null; thickness: number }>(() => {
@@ -236,27 +248,29 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         const params = { ...preset.defaults, ...(defaultThickness ? { thickness: defaultThickness } : {}) } as Record<string, unknown>;
         return { geo: generateDieline(preset.generatorId, params), thickness: typeof params.thickness === "number" ? params.thickness : 0 };
       }
-      if (!flat || !fold || !foldOk) return { geo: null, thickness: 0 };
+      if (!flat || !fold || !foldOk || split) return { geo: null, thickness: 0 };
       const params = importedStartParams(flat, fold);
       return { geo: createImportedGenerator("template", flat as FlatDieline, fold).generate(params), thickness: params.thickness };
     } catch {
       return { geo: null, thickness: 0 };
     }
-  }, [builtin, initial.slug, defaultThickness, flat, fold, foldOk]);
+  }, [builtin, initial.slug, defaultThickness, flat, fold, foldOk, split]);
   const windowProblems = windowGeo.geo && windows.length > 0 ? applyWindows(windowGeo.geo, windows).problems : [];
 
   // Edit mode: has anything changed since the page loaded? (Compared as plain data.)
   const sortedRoles = (r: Record<string, Role>) => Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
+  // The database gives the fields of a stored piece back in another order.
+  const plainPieces = (list: readonly DielinePiece[] | null) => list?.map((p) => [p.name, p.kind, p.group, p.from, p.to]) ?? null;
   const snapshot = JSON.stringify({
     name: name.trim(), slug, description: description.trim(), src: sourceUrl.trim(), status, sortOrder,
     cats: [...categoryIds].sort(), roles: sortedRoles(roles), opts, dt: defaultThickness, win: windows,
-    newSvg: text !== null, ex: [...excluded].sort((a, b) => a - b), bg: bgFile ? "new" : bgRemoved ? "removed" : "same", fold, refs: [...refStyles].sort(), le: lineEdits,
+    newSvg: text !== null, ex: [...excluded].sort((a, b) => a - b), bg: bgFile ? "new" : bgRemoved ? "removed" : "same", fold, refs: [...refStyles].sort(), le: lineEdits, pcs: plainPieces(pieces),
   });
   const [baseline] = useState(() =>
     JSON.stringify({
       name: initial.name.trim(), slug: initial.slug, description: initial.description.trim(), src: initial.sourceUrl.trim(), status: initial.status, sortOrder: initial.sortOrder,
       cats: [...initial.categoryIds].sort(), roles: sortedRoles(initial.roles), opts: initial.options, dt: initial.material?.value ?? null, win: initial.windows,
-      newSvg: false, ex: [...initial.excluded].sort((a, b) => a - b), bg: "same", fold: initial.fold, refs: [...initial.referenceStyles].sort(), le: {},
+      newSvg: false, ex: [...initial.excluded].sort((a, b) => a - b), bg: "same", fold: initial.fold, refs: [...initial.referenceStyles].sort(), le: {}, pcs: plainPieces(initial.pieces),
     }),
   );
   const dirty = mode === "create" || snapshot !== baseline;
@@ -268,7 +282,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const toggleNav = () => navPref.write(navShut ? "open" : "shut");
   useEffect(() => {
     if (mode !== "edit") return;
-    const ids = ["sec-details", "sec-categories", "sec-lines", "sec-fold", "sec-windows", "sec-view"];
+    const ids = ["sec-details", "sec-categories", "sec-lines", "sec-pieces", "sec-fold", "sec-windows", "sec-view"];
     const els = ids.map((id) => document.getElementById(id)).filter((e): e is HTMLElement => e !== null);
     // The section crossing the upper third of the screen is the current one.
     const io = new IntersectionObserver(
@@ -295,6 +309,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     stepName === "SVG file" ? dieline !== null :
     stepName === "Clean up" ? dieline !== null && cleaned.error === null :
     stepName === "Customize" ? dieline !== null && cleaned.error === null && hasCut && hasClosedCut :
+    stepName === "Pieces" ? piecesOk :
     stepName === "3D fold" ? foldOk && windowProblems.length === 0 :
     true;
   const blocker =
@@ -303,6 +318,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     stepName === "Clean up" && cleaned.error ? cleaned.error :
     stepName === "Customize" && !hasCut ? "Mark at least one line style as Cut." :
     stepName === "Customize" && !hasClosedCut ? "The Cut lines must include a closed outline." :
+    stepName === "Pieces" && !piecesOk ? "Name the part of the box for every piece." :
     stepName === "3D fold" && windowProblems.length > 0 ? "A window hole does not fit the dieline. Open Window holes and fix it." :
     stepName === "3D fold" && !foldOk ? (foldStale ? "Detect the panels again, or make the template flat only." : "Fix the problems in the 3D fold.") : null;
 
@@ -319,6 +335,8 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     setNoRef([]);
     setExcluded([]);
     setLineEdits({});
+    setSplitChoice(null);
+    setPieceEdits({});
     if (!name.trim() && mode === "create") {
       const guess = templateNameFromFile(file.name);
       setName(guess);
@@ -367,7 +385,8 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         excluded,
         lineEdits: Object.entries(lineEdits).map(([id, pts]) => ({ id: Number(id), pts })),
         roles,
-        fold: foldOk ? fold : null,
+        fold: foldOk && !split ? fold : null,
+        pieces,
         referenceStyles: refStyles,
         // Without a usable dieline (no 3D fold yet) there is nothing to send: the server keeps or clears them itself.
         ...(windowGeo.geo || windows.length === 0 ? { windows } : {}),
@@ -395,7 +414,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   }
 
   const saveShortcut = useEffectEvent(() => {
-    if (!saving && dirty && nameOk && slugOk && sourceOk && categoryIds.length > 0 && (builtin || (hasCut && hasClosedCut && foldOk))) void save();
+    if (!saving && dirty && nameOk && slugOk && sourceOk && categoryIds.length > 0 && (builtin || (hasCut && hasClosedCut && foldOk && piecesOk))) void save();
   });
   useEffect(() => {
     if (mode !== "edit") return;
@@ -635,7 +654,21 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
           ) : null}
         </section>
   ) : null;
-  const foldSection = flat ? (
+  const piecesSection = flat && dieline && found.length > 0 ? (
+    <section aria-labelledby="s-pieces" className="flex flex-col gap-4">
+      <h2 id="s-pieces" className={`text-lg font-semibold ${mode === "edit" ? sectionBar : ""}`}>Pieces</h2>
+      <SplitPiecesEditor
+        on={split}
+        onToggle={setSplitChoice}
+        pieces={namedPieces}
+        sheet={sheetPieces(dieline, roles, namedPieces)}
+        flat={flat}
+        onChange={(from, change) => setPieceEdits((cur) => ({ ...cur, [from]: { ...cur[from], ...change } }))}
+        watermark={watermark}
+      />
+    </section>
+  ) : null;
+  const foldSection = flat && !split ? (
     <section aria-label="3D fold" className="flex flex-col gap-4">
       <FoldSetupEditor flat={flat} fold={fold} stale={foldStale} startView={startView} watermark={watermark} windows={windows} onWindows={setWindows} {...(mode === "edit" ? { memoryKey: initial.slug } : {})} onQuickChange={setQuickOpen} {...(canClean ? { onEditLines: () => setLinesOpen(true) } : {})} onChange={(f) => { setFold(f); setFoldKey(flatKey); }} />
       {linesOpen && dieline ? (
@@ -810,8 +843,9 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       !builtin && cleaned.error ? cleaned.error : null,
       !builtin && !hasCut ? "Mark at least one line style as Cut." : null,
       !builtin && hasCut && !hasClosedCut ? "The Cut lines must include a closed outline." : null,
-      !builtin && foldStale ? "The lines changed: detect the 3D fold again, or make the template flat only." : null,
-      !builtin && !foldStale && foldProblems.length ? "Fix the problems in the 3D fold." : null,
+      !builtin && !piecesOk ? "Name the part of the box for every piece." : null,
+      !builtin && !split && foldStale ? "The lines changed: detect the 3D fold again, or make the template flat only." : null,
+      !builtin && !split && !foldStale && foldProblems.length ? "Fix the problems in the 3D fold." : null,
       windowProblems.length > 0 ? `A window hole does not fit: ${windowProblems[0]!.message}` : null,
     ].filter((x): x is string => x !== null);
     const canSave = dirty && problems.length === 0 && !saving;
@@ -819,9 +853,9 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     const sections = [
       { id: "sec-details", label: "Details" },
       { id: "sec-categories", label: "Categories" },
-      ...(builtin ? [] : [...(dieline ? [{ id: "sec-lines", label: "Line roles" }, { id: "sec-fold", label: "3D fold" }] : [])]),
+      ...(builtin ? [] : [...(dieline ? [{ id: "sec-lines", label: "Line roles" }, ...(piecesSection ? [{ id: "sec-pieces", label: "Pieces" }] : []), ...(foldSection ? [{ id: "sec-fold", label: "3D fold" }] : [])] : [])]),
       ...(builtin ? [{ id: "sec-windows", label: "Window holes" }] : []), // other templates set them from the 3D fold editor
-      ...(builtin || initial.fold ? [{ id: "sec-view", label: "Starting 3D view" }] : []),
+      ...(builtin || (initial.fold && !split) ? [{ id: "sec-view", label: "Starting 3D view" }] : []),
     ];
     const card = "scroll-mt-24 rounded-2xl border bg-card p-5 shadow-xs";
     return (
@@ -871,9 +905,10 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
             </section>
             <div id="sec-categories" className={card}>{categoriesSection}</div>
             {!builtin && customizeSection ? <div id="sec-lines" className={card}>{customizeSection}</div> : null}
+            {!builtin && piecesSection ? <div id="sec-pieces" className={card}>{piecesSection}</div> : null}
             {!builtin && foldSection ? <div id="sec-fold" className={card}>{foldSection}</div> : null}
             {builtin ? <div id="sec-windows" className={card}>{windowsSection}</div> : null}
-            {builtin || initial.fold ? (
+            {builtin || (initial.fold && !split) ? (
               <section id="sec-view" aria-labelledby="s-view" className={card}>
                 <div className={`mb-4 flex items-center gap-1.5 ${sectionBar}`}>
                   <h2 id="s-view" className="text-lg font-semibold">Starting 3D view</h2>
@@ -941,6 +976,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       {stepName === "SVG file" ? svgSection : null}
       {stepName === "Clean up" ? cleanupSection : null}
       {stepName === "Customize" ? customizeSection : null}
+      {stepName === "Pieces" ? piecesSection : null}
       {stepName === "3D fold" ? foldSection : null}
       {stepName === "Details" || stepName === "Details & publish" ? (
         <section aria-labelledby="s-det" className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">

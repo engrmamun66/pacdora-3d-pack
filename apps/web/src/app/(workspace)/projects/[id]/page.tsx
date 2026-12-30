@@ -9,7 +9,7 @@ import { getWatermark } from "@/server/site-settings";
 import { IMPORTED_GENERATOR_ID, type WindowSpec } from "@packaging/dieline-engine";
 import { loadImportedSource } from "@/server/imported-templates";
 import { readViewSettings } from "@/lib/view-settings";
-import { readViewTab } from "@/lib/view-tab";
+import { isMergedView, readViewTab } from "@/lib/view-tab";
 
 async function ProjectView({ params, searchParams }: { params: PageProps<"/projects/[id]">["params"]; searchParams: PageProps<"/projects/[id]">["searchParams"] }) {
   const { id } = await params;
@@ -31,7 +31,7 @@ async function ProjectView({ params, searchParams }: { params: PageProps<"/proje
     <DielineWorkspace
       mode={{ kind: "edit", projectId: project.id }}
       generatorId={project.doc.template.generatorId}
-      {...(imported ? { imported: { templateId: imported.templateId, flat: imported.flat, fold: imported.fold } } : {})}
+      {...(imported ? { imported: { templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces } } : {})}
       initialView={readViewSettings(project.template.viewSettings)}
       modelId={project.doc.template.presetId}
       title={project.name}
@@ -41,6 +41,7 @@ async function ProjectView({ params, searchParams }: { params: PageProps<"/proje
       initialMaterial={project.doc.template.material ?? null}
       initialWindows={(project.doc.windows ?? []) as WindowSpec[]}
       initialTab={initialTab}
+      initialMerged={isMergedView((await searchParams).view)}
       watermark={watermark}
       viewer={{ name: user.name, email: user.email, image: user.image ?? null }}
       saveOptions={await getSaveAsOptions(user.id, project.id)}

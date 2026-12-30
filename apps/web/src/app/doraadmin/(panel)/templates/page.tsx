@@ -31,7 +31,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
       select: {
-        id: true, name: true, source: true, status: true, published: true, updatedAt: true, generatorId: true, hasFold: true, defaultParameters: true, thumbnail: true, widthMm: true, heightMm: true,
+        id: true, name: true, source: true, status: true, published: true, updatedAt: true, generatorId: true, hasFold: true, splitPieces: true, defaultParameters: true, thumbnail: true, widthMm: true, heightMm: true,
         categories: { select: { id: true, name: true, kind: true }, orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
         _count: { select: { projects: true } },
       },
@@ -81,6 +81,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
           <option value="">Any source</option>
           <option value="builtin">Built-in (parametric)</option>
           <option value="svg">Imported SVG</option>
+          <option value="split">Split (separate pieces)</option>
         </select>
         <label className="sr-only" htmlFor="status">Status</label>
         <select id="status" name="status" defaultValue={status} className={select}>
@@ -100,6 +101,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
               <th scope="col" className="px-4 py-2.5 font-medium">Template</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Categories</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Source</th>
+              <th scope="col" className="px-4 py-2.5 font-medium" title="A box made of separate pieces, joined by hand">Split</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Updated</th>
               <th scope="col" className="px-4 py-2.5 text-right font-medium">Actions</th>
@@ -132,13 +134,14 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs">{t.source === "svg" ? "Imported SVG" : "Built-in"}</td>
+                  <td className="px-4 py-3 text-xs whitespace-nowrap">{t.splitPieces > 0 ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">{t.splitPieces} pieces</span> : <span className="text-muted-foreground">No</span>}</td>
                   <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs ${isPublicStatus(templateStatus(t.status)) ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>{templateStatusLabel(t.status)}</span></td>
                   <td className="px-4 py-3 whitespace-nowrap text-xs">{date(t.updatedAt)}</td>
                   <td className="px-4 py-3"><TemplateRowActions slug={t.id} name={t.name} source={t.source} status={templateStatus(t.status)} has3d={t.source === "builtin" || t.hasFold} dev={str("dev") === "true"} /></td>
                 </tr>
               );
             })}
-            {rows.length === 0 ? <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">No templates match.</td></tr> : null}
+            {rows.length === 0 ? <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">No templates match.</td></tr> : null}
           </tbody>
         </table>
       </div>

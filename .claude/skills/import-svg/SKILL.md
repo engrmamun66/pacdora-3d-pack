@@ -22,9 +22,11 @@ The script (`apps/web/prisma/import-svg.ts`) does everything:
 4. Saves the template with its categories in the database of `apps/web/.env.local`, all or nothing.
 5. Sets `imported` to `yes` in the mapping.
 
+A box of separate pieces (hard boards and wrapping papers) is a split template (`docs/split-templates.md`). Its file is in `assets/svg-templates/split`; the script finds it there by its name. It gets its pieces instead of a 3D fold.
+
 ## Report
 
-Tell the user, from the output: name, address, sheet size, 3D fold, categories and the edit page. Pass on every `note` and `fold note` line. The template is a Draft: a super admin compares it with the page behind Source URL on the edit page, then publishes it.
+Tell the user, from the output: name, address, sheet size, 3D fold (for a split template: the `pieces` line instead), categories and the edit page. Pass on every `note` and `fold note` line. The template is a Draft: a super admin compares it with the page behind Source URL on the edit page, then publishes it.
 
 If it prints `FAIL`, show the reason and stop. Nothing was imported.
 

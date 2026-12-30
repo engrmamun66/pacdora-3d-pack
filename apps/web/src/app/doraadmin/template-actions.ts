@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { createImportedGenerator, getGenerator, getPreset, type FlatDieline, type WindowSpec } from "@packaging/dieline-engine";
 import { SvgImportError, importSvg, toFlatDieline, type ImportedDieline } from "@packaging/svg-import";
-import { buildStoredGeometry, type StoredGeometry } from "@/lib/template-geometry";
+import { buildStoredGeometry, piecesSchema, type StoredGeometry } from "@/lib/template-geometry";
 import { MAX_SVG_CHARS } from "@/lib/template-import";
 import { viewAfterTurnChange } from "@/lib/front-view";
 import { isHttpUrl } from "@/lib/http-url";
@@ -143,6 +143,7 @@ export async function cloneTemplate(slug: string): Promise<SaveTemplateResult> {
         viewSettings: t.viewSettings === null ? Prisma.DbNull : (t.viewSettings as Prisma.InputJsonValue),
         windows: t.windows === null ? Prisma.DbNull : (t.windows as Prisma.InputJsonValue),
         hasFold: t.hasFold,
+        splitPieces: t.splitPieces,
         sortOrder: t.sortOrder,
         categories: { connect: t.categories },
       },
@@ -187,6 +188,8 @@ const saveSchema = z.object({
   fold: z.unknown().optional(),
   /** Ignored line styles kept as an optional faint "Reference" picture on the dieline page. */
   referenceStyles: z.array(z.string().max(80)).max(60).default([]),
+  /** Split template: its separate pieces. null = an ordinary template. Checked against the drawing here. */
+  pieces: piecesSchema.nullable().default(null),
   /** Built-in templates: board thickness (mm) new projects start with. null = the template's own default. */
   defaultThickness: z.number().finite().positive().max(100).nullable().optional(),
   /** Window holes new projects start with. Absent = keep what the template has; [] = none. */
@@ -271,7 +274,7 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
   } else {
     return { ok: false, message: "Upload an SVG file first." };
   }
-  const built = buildStoredGeometry(base, { options, lineEdits: v.lineEdits, excluded: v.excluded, roles: v.roles, fold: v.fold, referenceStyles: v.referenceStyles });
+  const built = buildStoredGeometry(base, { options, lineEdits: v.lineEdits, excluded: v.excluded, roles: v.roles, fold: v.fold, referenceStyles: v.referenceStyles, pieces: v.pieces });
   if (!built.ok) return built;
   const { geometry, thumbnail } = built;
   const { dieline, roles, fold } = geometry;
@@ -297,6 +300,7 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
     published: isPublicStatus(v.status),
     sortOrder: v.sortOrder,
     hasFold: fold !== null,
+    splitPieces: geometry.pieces?.length ?? 0,
     ...windowsData(windows),
     geometry: geometry as unknown as Prisma.InputJsonValue,
     widthMm: dieline.widthMm,

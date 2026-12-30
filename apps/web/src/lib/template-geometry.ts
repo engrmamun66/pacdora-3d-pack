@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ImportedDielineError, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
-import { SvgImportError, applyLineEdits, excludePaths, toFlatDieline, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
+import { MAX_PIECES, PIECE_KINDS, SvgImportError, applyLineEdits, excludePaths, sheetPieces, toFlatDieline, type DielinePiece, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
 import { thumbnailSvg } from "@/lib/template-import";
 
 /** What `template.geometry` holds for an imported (SVG) template. */
@@ -17,7 +17,14 @@ export interface StoredGeometry {
   fold: FoldSetup | null;
   /** Style keys of ignored lines offered as a reference picture. */
   referenceStyles: string[];
+  /** Split template: the separate pieces of the drawing, in its order. Absent = an ordinary template. */
+  pieces?: DielinePiece[];
 }
+
+/** The pieces of a split template as they come from the browser or an export file. */
+export const piecesSchema = z
+  .array(z.object({ name: z.string().trim().min(1).max(120), kind: z.enum(PIECE_KINDS), group: z.string().trim().min(1).max(60), from: z.number().int().min(0).max(1_000_000), to: z.number().int().min(1).max(1_000_001) }))
+  .max(MAX_PIECES);
 
 const dimName = z.enum(["width", "depth", "height"]);
 const sizeMm = z.number().finite().min(0.1).max(10000).optional();
@@ -113,6 +120,8 @@ export interface GeometryInput {
   /** 3D fold setup, unchecked. Null or absent = flat only. */
   fold?: unknown;
   referenceStyles: string[];
+  /** Split template: its pieces. Null, empty or absent = an ordinary template. */
+  pieces?: readonly DielinePiece[] | null | undefined;
 }
 
 /**
@@ -150,9 +159,13 @@ export function buildStoredGeometry(imported: ImportedDieline, input: GeometryIn
     throw e;
   }
 
+  // A split template is flat only: the fold setup knows one board, not boards with papers on them.
+  const pieces = input.pieces && input.pieces.length > 0 ? [...input.pieces] : null;
+  if (pieces && !sheetPieces(dieline, roles, pieces)) return { ok: false, message: "The pieces do not fit this drawing: each one needs its own closed cut outline, next to the others. Check the line roles, or turn Split template off." };
+
   // 3D fold: checked again here (shape, then the engine itself at the default, smallest and largest size).
   let fold: FoldSetup | null = null;
-  if (input.fold !== undefined && input.fold !== null) {
+  if (!pieces && input.fold !== undefined && input.fold !== null) {
     const f = foldSchema.safeParse(input.fold);
     if (!f.success) return { ok: false, message: "The 3D fold data is not valid. Detect the panels again." };
     const problems = validateFoldSetup(f.data);
@@ -175,7 +188,7 @@ export function buildStoredGeometry(imported: ImportedDieline, input: GeometryIn
   // Only styles that really are ignored can be kept as reference.
   const referenceStyles = [...new Set(input.referenceStyles)].filter((k) => roles[k] === "ignore");
 
-  const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options: input.options, fold, referenceStyles };
+  const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options: input.options, fold, referenceStyles, ...(pieces ? { pieces } : {}) };
   if (JSON.stringify(geometry).length > MAX_GEOMETRY_JSON) return { ok: false, message: "This dieline is too detailed to store. Simplify the SVG and try again." };
   return { ok: true, geometry, thumbnail: thumbnailSvg(dieline, roles) };
 }

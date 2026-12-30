@@ -160,6 +160,7 @@ export function FormatCard({
   onProfile,
   checks,
   unverified,
+  pieces = 0,
   result,
 }: {
   /** Formats offered (the 3D model is left out for flat-only dielines). */
@@ -170,6 +171,8 @@ export function FormatCard({
   onProfile: (p: string) => void;
   checks: { pass: number; total: number };
   unverified: readonly string[];
+  /** Number of separate pieces of a split template; 0 = one ordinary dieline. */
+  pieces?: number;
   result: { ok: boolean; title: string; notes: string[] } | null;
 }) {
   const meta = DOWNLOAD_FORMATS.find((f) => f.value === format)!;
@@ -241,8 +244,14 @@ export function FormatCard({
         <h3 className="mb-1 text-sm font-medium">You will get</h3>
         <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
           <li>True size in millimetres, die lines only (add artwork in the editor, then export from there).</li>
-          <li>Geometry checked by the engine: {checks.pass} of {checks.total} checks pass.</li>
-          <li>The view toggles (dimensions, bleed, safe area, glue) apply to the download where the format can show them.</li>
+          {pieces > 0 ? (
+            <li>All {pieces} pieces next to each other on one sheet, with their cut and crease lines. The bleed of the papers is not in the file.</li>
+          ) : (
+            <>
+              <li>Geometry checked by the engine: {checks.pass} of {checks.total} checks pass.</li>
+              <li>The view toggles (dimensions, bleed, safe area, glue) apply to the download where the format can show them.</li>
+            </>
+          )}
           {unverified.length ? <li>Built-in defaults for {unverified.join(", ")}: confirm with your printer.</li> : null}
         </ul>
       </div>

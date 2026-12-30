@@ -13,7 +13,7 @@ import { importedStartParams, loadImportedSource } from "@/server/imported-templ
 import { getSaveAsOptions } from "@/server/projects";
 import { readViewSettings } from "@/lib/view-settings";
 import { readTemplateWindows } from "@/lib/template-windows";
-import { readViewTab } from "@/lib/view-tab";
+import { isMergedView, readViewTab } from "@/lib/view-tab";
 
 /** Tab title "<site name> | Dieline": the site name is added by the root layout template. */
 export const metadata: Metadata = { title: "Dieline" };
@@ -59,10 +59,11 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
       <DielineWorkspace
         mode={{ kind: "create", presetId: row.id }}
         generatorId={IMPORTED_GENERATOR_ID}
-        imported={{ templateId: imported.templateId, flat: imported.flat, fold: imported.fold }}
+        imported={{ templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces }}
         initialView={readViewSettings(row.viewSettings)}
         initialWindows={readTemplateWindows(row.windows)}
         initialTab={initialTab}
+        initialMerged={isMergedView((await searchParams).view)}
         modelId={row.id}
         title={row.name}
         description={row.description}

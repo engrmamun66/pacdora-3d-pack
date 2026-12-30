@@ -60,10 +60,23 @@ export function SheetCanvas<T extends Record<string, boolean>>({
   highlight = null,
   highlights = [],
   onReady,
+  picture,
+  labels = [],
+  wheelZoom = true,
+  clearBottom = 0,
 }: {
   /** Size (mm) of the picture `src` shows, margins included. */
   bounds: { width: number; height: number; minX?: number; minY?: number };
-  src: string;
+  /** The sheet as a picture; absent when `picture` is given. */
+  src?: string;
+  /** Drawn instead of `src`, for a sheet that moves: it must fill its box and use `bounds` as its viewBox. */
+  picture?: React.ReactNode;
+  /** Names written over the sheet, each just above the point (x, y) in sheet mm and not wider than `w` mm. Their letters keep their size when zooming. */
+  labels?: readonly { x: number; y: number; w: number; text: string; color?: string; lit?: boolean }[];
+  /** false = the mouse wheel scrolls the page, as usual; the zoom buttons stay. */
+  wheelZoom?: boolean;
+  /** Pixels at the bottom that a fitted sheet leaves free, so the tool bar does not cover it. */
+  clearBottom?: number;
   toggles: T;
   toggleDefs: ToggleDef<Extract<keyof T, string>>[];
   onToggles: (t: T) => void;
@@ -107,15 +120,21 @@ export function SheetCanvas<T extends Record<string, boolean>>({
   const [view, setView] = useState<View | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; vx: number; vy: number } | null>(null);
   const vb = bounds;
+  const named = labels.length > 0;
 
   const fit = useCallback(() => {
     const el = box.current;
     if (!el) return;
     const w = el.clientWidth;
-    const h = el.clientHeight;
-    const k = Math.min(w / vb.width, h / vb.height) * 0.92;
-    setView({ k, x: (w - vb.width * k) / 2, y: (h - vb.height * k) / 2 });
-  }, [vb.width, vb.height]);
+    const place = (top: number): View => {
+      const h = Math.max(1, el.clientHeight - clearBottom - top);
+      const k = Math.min(w / vb.width, h / vb.height) * 0.92;
+      return { k, x: (w - vb.width * k) / 2, y: top + (h - vb.height * k) / 2 };
+    };
+    // On a narrow screen the sheet can reach under the legend, and the names over its top row would run into it.
+    const v = place(0);
+    setView(named && w < 640 && v.x < 100 ? place(84) : v);
+  }, [vb.width, vb.height, clearBottom, named]);
 
   // Fit once the container has a size; later edits keep the user's pan and zoom (Fit button resets).
   useLayoutEffect(() => {
@@ -139,7 +158,7 @@ export function SheetCanvas<T extends Record<string, boolean>>({
   // Wheel needs a non-passive listener so the page does not scroll while zooming.
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || !wheelZoom) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
@@ -147,7 +166,7 @@ export function SheetCanvas<T extends Record<string, boolean>>({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+  }, [zoomAt, wheelZoom]);
 
   const onKey = (e: React.KeyboardEvent) => {
     const step = 40;
@@ -205,7 +224,7 @@ export function SheetCanvas<T extends Record<string, boolean>>({
       <div
         ref={box}
         role="application"
-        aria-label="Dieline sheet. Drag to pan, scroll to zoom, arrow keys to move, plus and minus to zoom, 0 to fit."
+        aria-label={`Dieline sheet. Drag to pan, ${wheelZoom ? "scroll to zoom, " : ""}arrow keys to move, plus and minus to zoom, 0 to fit.`}
         tabIndex={0}
         onKeyDown={onKey}
         onPointerDown={(e) => {
@@ -235,8 +254,10 @@ export function SheetCanvas<T extends Record<string, boolean>>({
           >
             {/* Under the picture (its SVG has no white sheet when the watermark is on), so the dimensions and lines are drawn over it. */}
             <SheetWatermark bounds={vb} text={watermark} {...(watermarkStyle ? { style: watermarkStyle } : {})} {...(watermarkClip ? { clip: watermarkClip } : {})} />
-            {/* eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL */}
-            <img ref={(el) => { if (el?.complete) settle(el); }} onLoad={(e) => settle(e.currentTarget)} src={src} alt="Flat dieline" draggable={false} className="absolute inset-0 size-full max-w-none" />
+            {picture ?? (
+              // eslint-disable-next-line @next/next/no-img-element -- generated SVG data URL
+              <img ref={(el) => { if (el?.complete) settle(el); }} onLoad={(e) => settle(e.currentTarget)} src={src} alt="Flat dieline" draggable={false} className="absolute inset-0 size-full max-w-none" />
+            )}
             {(highlight && highlight.length >= 3) || highlights.length > 0 ? (
               <svg aria-hidden className="absolute inset-0 size-full" viewBox={`${vb.minX ?? 0} ${vb.minY ?? 0} ${vb.width} ${vb.height}`}>
                 {[...(highlight && highlight.length >= 3 ? [highlight] : []), ...highlights].map((poly, i) => (
@@ -244,6 +265,22 @@ export function SheetCanvas<T extends Record<string, boolean>>({
                 ))}
               </svg>
             ) : null}
+          </div>
+        ) : null}
+        {/* Not inside the sheet, which clips: on a small screen the names of the top row reach over its edge. */}
+        {view ? (
+          <div className="pointer-events-none absolute left-0 top-0 select-none" style={{ width: vb.width * view.k, height: vb.height * view.k, transform: `translate(${view.x}px, ${view.y}px)` }}>
+            {labels.map((l, i) => (
+              <span
+                key={i}
+                title={l.text}
+                className={`absolute flex -translate-y-full items-center gap-1.5 pb-1 text-[11px] leading-none ${l.lit ? "font-semibold text-primary" : "text-neutral-700"}`}
+                style={{ left: (l.x - (vb.minX ?? 0)) * view.k, top: (l.y - (vb.minY ?? 0)) * view.k, maxWidth: Math.max(l.w * view.k, 24) }}
+              >
+                {l.color ? <span className="size-2 shrink-0 rounded-full" style={{ background: l.color }} /> : null}
+                <span className="truncate pb-0.5">{l.text}</span>
+              </span>
+            ))}
           </div>
         ) : null}
       </div>
@@ -293,7 +330,7 @@ export function SheetCanvas<T extends Record<string, boolean>>({
             </button>
           </Tip>
         ) : null}
-        <div ref={menuRef} className="relative">
+        {toggleDefs.length > 0 ? <div ref={menuRef} className="relative">
           <Tip label="View options" hidden={menuOpen}>
           <button
             type="button"
@@ -311,7 +348,7 @@ export function SheetCanvas<T extends Record<string, boolean>>({
               {toggleDefs.map((d) => toggle(d.key, d.label))}
             </div>
           ) : null}
-        </div>
+        </div> : null}
       </div>
     </div>
   );
