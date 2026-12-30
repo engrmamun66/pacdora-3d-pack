@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { site } from "@/config/site";
 import { Toaster } from "@/components/ui/sonner";
@@ -14,19 +14,14 @@ import { env } from "@/server/env";
 import { withSite } from "@/lib/seo-settings";
 import { backdropVars } from "@/lib/scene-backdrop";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+/** The font of the whole app, headings too. What it falls back to is in globals.css (--font-sans). */
+const inter = Inter({
+  variable: "--font-inter",
   subsets: ["latin"],
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-/** The display face of the Client dashboard and the shared shop pages (headings and big numbers). */
-const display = Bricolage_Grotesque({
-  variable: "--font-display",
   subsets: ["latin"],
 });
 
@@ -58,7 +53,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} ${display.variable} h-full antialiased`}
+      className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
       // The background colour of every 3D view (Settings > 3D view).
       style={backdropVars(backdrop) as CSSProperties}
     >
