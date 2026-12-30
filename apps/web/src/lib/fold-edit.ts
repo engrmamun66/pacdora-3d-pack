@@ -33,7 +33,7 @@ const foldsOf = (h: FoldHingeSpec): FoldRow[] => {
 };
 
 /** The line with these folds, put in step order. Two folds in one step: the later one in the list stays. */
-function withFolds(h: FoldHingeSpec, folds: readonly FoldStop[]): FoldHingeSpec {
+export function withFolds(h: FoldHingeSpec, folds: readonly FoldStop[]): FoldHingeSpec {
   const byStep = [...new Map(folds.map((f) => [f.order, { order: f.order, angleDeg: f.angleDeg }])).values()].sort((a, b) => a.order - b.order);
   const last = byStep.pop();
   if (!last) return h;

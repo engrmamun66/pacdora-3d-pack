@@ -3,7 +3,7 @@
 import { InfoTip } from "./help-tip";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronUp, GripVertical, Plus, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, ChevronDown, ChevronUp, GripVertical, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createSize } from "@/lib/saved-size";
 
@@ -32,6 +32,10 @@ export interface QuickItem {
   note?: string | undefined;
   /** The step the line was given; lines with the same step fold together. */
   step: number;
+  /** It is not a fold: a part of the box goes to its place in this step. */
+  move?: boolean | undefined;
+  /** The part of the box it belongs to, and its colour on the drawing: parts often have panels with the same names. */
+  part?: { name: string; color: string } | undefined;
 }
 
 /**
@@ -59,6 +63,7 @@ export function QuickSortBar({
   activeId = null,
   lightIds = NONE,
   count,
+  parts = false,
   onSetStep,
   onMove,
   onMoveStep,
@@ -97,6 +102,8 @@ export function QuickSortBar({
   lightIds?: readonly string[];
   /** How many steps to show (empty ones too), at least. */
   count: number;
+  /** A box of several boards: next to folds there are parts that go to their place (`move` of an item). */
+  parts?: boolean;
   /** Give a line this step. */
   onSetStep: (id: string, step: number) => void;
   /** Put a line in a step just before another line of it (`beforeId`), or at the end of the step when `beforeId` is null. */
@@ -298,7 +305,7 @@ export function QuickSortBar({
               {partNames.length === 1 ? "Part" : "Parts"}: {partNames.join(", ")}
             </span>
           ) : null}
-          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}); click a line that is in the open step to take it out. A click on a panel in the 3D view only adds. A panel can be in several steps: open another step and click it again, and it folds there too, with the same angle and direction. Click the name on a chip to change the angle and direction of that step, for example to bend the panel back the other way, or to make it flat again. Add step makes a new empty step right after the open one. The arrows at the right of a step move it up or down with its lines. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
+          <InfoTip label="Quick sort">{parts ? "This box is made of several boards. A click on a wall adds its fold to the open step; a click on the base of a part adds the moment the part goes to its place (the chip with an arrow). Click the name on such a chip to change where it goes. " : null}Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}); click a line that is in the open step to take it out. A click on a panel in the 3D view only adds. A panel can be in several steps: open another step and click it again, and it folds there too, with the same angle and direction. Click the name on a chip to change the angle and direction of that step, for example to bend the panel back the other way, or to make it flat again. Add step makes a new empty step right after the open one. The arrows at the right of a step move it up or down with its lines. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
         </div>
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {`${picked} ${picked === 1 ? "panel" : "panels"} selected / ${total} ${total === 1 ? "panel" : "panels"}${items.length ? ` - in ${usedSteps} ${usedSteps === 1 ? "step" : "steps"}` : ""}`}
@@ -354,7 +361,7 @@ export function QuickSortBar({
               className={`flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border py-1.5 pr-2 pl-1.5 cursor-pointer transition-colors ${open ? "border-primary/50 bg-primary/5" : "bg-muted/30 hover:bg-muted/50"} ${g.items.some((x) => lightIds.includes(x.id)) ? "border-amber-400 ring-2 ring-amber-300/60" : ""} ${target ? "border-primary bg-primary/10 ring-2 ring-primary/30" : ""}`}
             >
               <button type="button" aria-pressed={open} aria-label={`Open step ${g.step}: the lines you click next join it`} className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${open ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground"}`}>Step {g.step}</button>
-              {g.items.length === 0 ? <span className="px-1 text-xs text-muted-foreground">Click fold lines to add them here</span> : null}
+              {g.items.length === 0 ? <span className="px-1 text-xs text-muted-foreground">{parts ? "Click a wall to fold it here, or the base of a part to put the part in its place" : "Click fold lines to add them here"}</span> : null}
               {g.items.map((it, at) => (
                 <div
                   key={it.id}
@@ -399,8 +406,8 @@ export function QuickSortBar({
                   <button
                     type="button"
                     className="max-w-56 truncate rounded px-1 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                    title={`Edit ${it.label}`}
-                    aria-label={`Step ${it.step}: ${it.label}${it.note ? `, ${it.note}` : ""}. Click to edit it. Alt plus left or right arrow moves it to another step.`}
+                    title={`Edit ${it.label}${it.part && !it.move ? ` (${it.part.name})` : ""}`}
+                    aria-label={`Step ${it.step}: ${it.label}${it.part && !it.move ? ` of ${it.part.name}` : ""}${it.note ? `, ${it.note}` : ""}. Click to edit it. Alt plus left or right arrow moves it to another step.`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onEdit(it.id);
@@ -416,6 +423,8 @@ export function QuickSortBar({
                       }
                     }}
                   >
+                    {it.part ? <span aria-hidden className="mr-1 inline-block size-2 rounded-full border border-black/25" style={{ background: it.part.color }} /> : null}
+                    {it.move ? <ArrowDownToLine className="mr-1 inline size-3 align-[-1px] text-blue-600" aria-hidden /> : null}
                     {it.label}
                     {it.note ? <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">{it.note}</span> : null}
                   </button>
@@ -435,7 +444,7 @@ export function QuickSortBar({
               {g.out.map((it) => (
                 <div key={`out-${it.id}`} aria-hidden className="chip-out flex shrink-0 items-center gap-1 rounded-lg border border-b-2 border-b-[#444444] bg-background dark:border-b-white/70 py-0.5 pr-0.5 pl-0.5 text-xs shadow-xs">
                   <GripVertical className="size-3 text-muted-foreground" aria-hidden />
-                  <span className="max-w-56 truncate px-1">{it.label}{it.note ? <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">{it.note}</span> : null}</span>
+                  <span className="max-w-56 truncate px-1">{it.part ? <span className="mr-1 inline-block size-2 rounded-full border border-black/25" style={{ background: it.part.color }} /> : null}{it.move ? <ArrowDownToLine className="mr-1 inline size-3 align-[-1px] text-blue-600" aria-hidden /> : null}{it.label}{it.note ? <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">{it.note}</span> : null}</span>
                   <span className="grid size-5 place-items-center"><X className="size-3" aria-hidden /></span>
                 </div>
               ))}

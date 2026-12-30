@@ -20,7 +20,7 @@ export interface FoldRowPatch {
  * A number field that applies each valid number as it is typed. While the box is empty (or being retyped) the
  * typed text stays on screen; leaving the field shows the real value again.
  */
-function LiveNumber({ value, min, max, label, hint, onValue }: { value: number; min: number; max: number; label: string; hint?: string; onValue: (n: number) => void }) {
+export function LiveNumber({ value, min, max, label, hint, onValue }: { value: number; min: number; max: number; label: string; hint?: string; onValue: (n: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="flex flex-col gap-0.5 text-xs font-medium">
@@ -71,6 +71,7 @@ export function FoldRowPanel({
   /** The panel that swings, and the panel it hangs from. */
   name: string;
   parentName: string;
+  /** The kinds a panel can have. None = the kind is not asked for (the boards of a split template). */
   kinds: readonly { value: string; label: string; hint?: string }[];
   kind: string;
   onChange: (patch: FoldRowPatch) => void;
@@ -116,14 +117,16 @@ export function FoldRowPanel({
             ))}
           </div>
         </div>
-        <div className="flex flex-col gap-0.5 text-xs font-medium">
-          <span id="fold-kind-label">Kind</span>
-          <div role="group" aria-labelledby="fold-kind-label" className="flex flex-wrap gap-1">
-            {kinds.map((k) => (
-              <button key={k.value} type="button" aria-pressed={kind === k.value} title={k.hint ?? k.label} onClick={() => onChange({ kind: k.value })} className={`h-7 rounded-md border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${kind === k.value ? "border-black bg-black text-white" : "bg-background hover:bg-muted"}`}>{k.label}</button>
-            ))}
+        {kinds.length > 0 ? (
+          <div className="flex flex-col gap-0.5 text-xs font-medium">
+            <span id="fold-kind-label">Kind</span>
+            <div role="group" aria-labelledby="fold-kind-label" className="flex flex-wrap gap-1">
+              {kinds.map((k) => (
+                <button key={k.value} type="button" aria-pressed={kind === k.value} title={k.hint ?? k.label} onClick={() => onChange({ kind: k.value })} className={`h-7 rounded-md border px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${kind === k.value ? "border-black bg-black text-white" : "bg-background hover:bg-muted"}`}>{k.label}</button>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
     </aside>,
     document.body,

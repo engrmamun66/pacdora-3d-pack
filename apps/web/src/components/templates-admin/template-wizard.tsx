@@ -703,7 +703,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         <h2 id="s-3d" className="text-lg font-semibold">3D setup</h2>
         <InfoTip label="3D setup">How the boards of this box fold and go together, step by step. Clients see it in 3D at every size of the box.</InfoTip>
       </div>
-      <SplitFoldEditor source={splitParts} assembly={assembly} onChange={setAssembly} watermark={watermark} />
+      <SplitFoldEditor source={splitParts} assembly={assembly} onChange={setAssembly} onQuickChange={setQuickOpen} startView={startView} watermark={watermark} {...(mode === "edit" ? { memoryKey: initial.slug } : {})} />
     </section>
   ) : null;
   const foldSection = flat && !split ? (

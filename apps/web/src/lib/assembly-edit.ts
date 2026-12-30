@@ -1,5 +1,6 @@
 import type { FoldPartSpec, FoldSetup, PartSeat, SeatAlign, SeatLevel } from "@packaging/dieline-engine";
-import { mapFolds, pieceMap, rootsOf, sortedFolds, type FoldRow } from "./fold-edit";
+import { mapFolds, pieceMap, rootAt, rootsOf, sortedFolds, withFolds, type FoldRow } from "./fold-edit";
+import type { QueuedLine } from "./quick-sort";
 
 /**
  * Pure edits of the 3D setup of a split template (boards that fold on their own and are put together), used by the admin's 3D setup screen.
@@ -17,11 +18,13 @@ export interface AssemblyItem {
   readonly fold: FoldRow | null;
 }
 
-const moveKey = (rootId: string) => `move:${rootId}`;
+/** The name of a move in the list of steps and in Quick sort, next to the ids of the fold lines. */
+export const moveKey = (rootId: string) => `move:${rootId}`;
 /** A part without a seat folds where the sheet has it. */
 export const seatOf = (setup: FoldSetup, part: FoldPartSpec): PartSeat => part.seat ?? { onId: setup.rootId, level: "stay", step: 1 };
 export const isHidden = (part: FoldPartSpec) => part.seat?.level === "hidden";
-const goes = (part: FoldPartSpec) => part.seat !== undefined && part.seat.level !== "stay" && part.seat.level !== "hidden";
+/** Does it go to a place in the box? */
+export const goes = (part: FoldPartSpec) => part.seat !== undefined && part.seat.level !== "stay" && part.seat.level !== "hidden";
 
 /** Everything that happens in the 3D box, step by step. Parts that are not in the box are left out. */
 export function assemblyItems(setup: FoldSetup): AssemblyItem[] {
@@ -88,25 +91,78 @@ export function placeItem(setup: FoldSetup, key: string, to: number): FoldSetup 
   return inOrder(next) ? withSteps(setup, next) : setup;
 }
 
-/** One place earlier (-1) or later (1): out of a step it shares into one of its own, and from there together with the next one. */
-export function nudgeItem(setup: FoldSetup, key: string, way: 1 | -1): FoldSetup {
+/**
+ * Drag a fold to another row of the table of its part (0 = the first row). Between two folds of one step it joins them, elsewhere it gets
+ * a step of its own there. What the other parts do keeps its order.
+ */
+export function moveFoldRow(setup: FoldSetup, key: string, toIndex: number): FoldSetup {
   const steps = assemblySteps(setup);
-  const at = steps.findIndex((items) => items.some((i) => i.key === key));
-  if (at < 0) return setup;
-  if (steps[at]!.length > 1) return placeItem(setup, key, at + 1 + way / 2);
-  return at + way < 0 || at + way >= steps.length ? setup : placeItem(setup, key, at + 1 + way);
+  const item = steps.flat().find((i) => i.key === key && i.fold !== null);
+  if (!item) return setup;
+  const rows = sortedFolds(setup, item.part);
+  const to = Math.min(rows.length - 1, Math.max(0, Math.round(toIndex)));
+  if (rows.findIndex((f) => f.key === key) === to) return setup;
+  const rest = rows.filter((f) => f.key !== key);
+  const [before, after] = [rest[to - 1], rest[to]];
+  const stepOf = (f: FoldRow) => steps.findIndex((items) => items.some((i) => i.key === f.key)) + 1;
+  if (before && after && before.order === after.order) return placeItem(setup, key, stepOf(before));
+  return placeItem(setup, key, before ? stepOf(before) + 0.5 : stepOf(after!) - 0.5);
 }
 
-/** A whole step (1 = the first) changes places with the one before (-1) or after it (1). */
-export function nudgeStep(setup: FoldSetup, step: number, way: 1 | -1): FoldSetup {
-  const steps = assemblySteps(setup);
-  const [a, b] = [step - 1, step - 1 + way];
-  if (!steps[a] || !steps[b]) return setup;
-  const next = steps.map((items, i) => (i === a ? steps[b]! : i === b ? steps[a]! : items));
-  return inOrder(next) ? withSteps(setup, next) : setup;
+/** The steps as Quick sort shows them: a chip for every fold and for every part that goes to its place. */
+export const assemblyQueue = (setup: FoldSetup): QueuedLine[] =>
+  assemblySteps(setup).flatMap((items, i) => items.map((item): QueuedLine => {
+    const f = item.fold;
+    if (!f) return { key: `${item.key}#1`, id: item.key, step: i + 1 };
+    return { key: `${f.id}#${f.at + 1}`, id: f.id, step: i + 1, ...(f.of > 1 ? { angleDeg: f.angleDeg } : {}) };
+  }));
+
+/**
+ * Quick sort: what is in the queue happens in the steps it was given there, numbered 1, 2, 3... Everything else comes after it, in the
+ * order it has now. A part that has no place in the box yet and is in the queue goes to the main part. The same setup comes back
+ * when nothing changes.
+ */
+export function applyAssemblySteps(given: FoldSetup, queue: readonly QueuedLine[]): FoldSetup {
+  const setup = (given.parts ?? []).filter((p) => !goes(p) && queue.some((q) => q.id === moveKey(p.rootId))).reduce((s, p) => setLevel(s, p.rootId, "floor"), given);
+  const items = assemblyItems(setup);
+  const idOf = (i: AssemblyItem) => i.fold?.id ?? i.key;
+  const known = new Set(items.map(idOf));
+  const chips = queue.filter((q, i) => known.has(q.id) && queue.findIndex((x) => x.id === q.id && x.step === q.step) === i);
+  if (chips.length === 0) return given;
+  const used = [...new Set(chips.map((q) => q.step))].sort((a, b) => a - b);
+  const listed = new Map<string, { order: number; angleDeg: number | undefined }[]>();
+  for (const q of chips) listed.set(q.id, [...(listed.get(q.id) ?? []), { order: used.indexOf(q.step) + 1, angleDeg: q.angleDeg }]);
+  const others = items.filter((i) => !listed.has(idOf(i)));
+  const later = [...new Set(others.map((i) => i.step))].sort((a, b) => a - b);
+  const order = new Map(others.map((i) => [i.key, used.length + later.indexOf(i.step) + 1]));
+
+  const lines = new Map(setup.hinges.map((h) => [h.id, h]));
+  const same = setup === given && items.every((i) => {
+    const now = listed.get(idOf(i));
+    if (!now) return order.get(i.key) === i.step;
+    return i.fold ? now.length === i.fold.of && now.some((f) => f.order === i.step && (f.angleDeg ?? lines.get(i.fold!.id)!.angleDeg) === i.fold!.angleDeg) : now[0]!.order === i.step;
+  });
+  if (same) return given;
+  const rest = mapFolds(setup, (f) => (order.has(f.key) ? { order: order.get(f.key)! } : undefined));
+  return {
+    ...rest,
+    hinges: rest.hinges.map((h) => (listed.has(h.id) ? withFolds(h, listed.get(h.id)!.map((f) => ({ order: f.order, angleDeg: f.angleDeg ?? h.angleDeg }))) : h)),
+    parts: (rest.parts ?? []).map((p) => (goes(p) ? { ...p, seat: { ...p.seat!, step: listed.get(moveKey(p.rootId))?.[0]!.order ?? order.get(moveKey(p.rootId))! } } : p)),
+  };
 }
 
 const changeSeat = (setup: FoldSetup, rootId: string, to: (seat: PartSeat) => PartSeat): FoldSetup => ({ ...setup, parts: (setup.parts ?? []).map((p) => (p.rootId === rootId ? { ...p, seat: to(seatOf(setup, p)) } : p)) });
+
+/** The step a part goes to its place in. */
+export const setSeatStep = (setup: FoldSetup, rootId: string, step: number): FoldSetup => changeSeat(setup, rootId, (seat) => ({ ...seat, step: Math.min(100, Math.max(1, Math.round(step))) }));
+
+/** Another panel of a part is the one that stays flat while the others fold. */
+export function setBase(setup: FoldSetup, panelId: string): FoldSetup {
+  const next = rootAt(setup, panelId);
+  if (next.rootId === setup.rootId || !next.parts) return next;
+  // What stays where the drawing has it hangs on nothing that moves.
+  return { ...next, parts: next.parts.map((p) => (p.seat && !goes(p) ? { ...p, seat: { ...p.seat, onId: next.rootId } } : p)) };
+}
 
 /** The parts that lie on this one, on those, and so on: it cannot go on them. */
 export function partsOn(setup: FoldSetup, rootId: string): Set<string> {
@@ -141,6 +197,23 @@ export function setLevel(setup: FoldSetup, rootId: string, level: SeatLevel): Fo
   return withSteps(next, steps);
 }
 
+/**
+ * setLevel, and the part is held and put the way that goes with it: a lid upside down, a tray in a box or a sleeve with its open side up,
+ * and what stands next to the panel past its right edge (not in the middle of it).
+ */
+export function setHow(setup: FoldSetup, rootId: string, level: SeatLevel): FoldSetup {
+  const was = setup.parts?.find((p) => p.rootId === rootId)?.seat;
+  if (was?.level === level) return setup;
+  const patch: Parameters<typeof setSeat>[2] = {};
+  const pose = was?.pose ?? "up";
+  if (level === "over" && pose === "up") patch.pose = "down";
+  if (pose === "down" && (level === "floor" || level === "around" || level === "beside")) patch.pose = "up";
+  const past = (at?: SeatAlign) => at === "before" || at === "after";
+  if (level === "beside" && !past(was?.x) && !past(was?.y)) Object.assign(patch, { x: "after", from: "right" });
+  if (was?.level === "beside") Object.assign(patch, past(was.x) ? { x: "middle", from: "above" } : {}, past(was.y) ? { y: "middle", from: "above" } : {});
+  return setSeat(setLevel(setup, rootId, level), rootId, patch);
+}
+
 /** Change the place of a part. Words that say nothing new (the middle, no shift, from above...) are not kept. */
 export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string; pose?: PartSeat["pose"]; turn?: PartSeat["turn"]; face?: PartSeat["face"]; x?: SeatAlign; y?: SeatAlign; from?: PartSeat["from"]; shift?: { x?: number; y?: number; z?: number } }): FoldSetup {
   return changeSeat(setup, rootId, (seat) => {
@@ -172,4 +245,30 @@ export function setMainPart(setup: FoldSetup, rootId: string): FoldSetup {
   const steps = assemblySteps(next);
   const mine = (i: AssemblyItem) => i.key === moveKey(old.rootId);
   return withSteps(next, loose ? steps : [...steps.map((items) => items.filter((i) => !mine(i))), steps.flat().filter(mine)]);
+}
+
+/**
+ * The lines of the boards as a setup has them, for the drawing of the 3D setup screen: the fold lines, and every other edge of a panel as
+ * a cut. (The boards lie next to each other there, not where the file has them.)
+ */
+export function boardLines(setup: FoldSetup): { cut: { pts: number[]; closed: boolean }[]; crease: { pts: number[]; closed: boolean }[] } {
+  const folds = setup.hinges.map((h) => h.line);
+  /** Distance (mm) from a point to a fold line. */
+  const off = (x: number, y: number, [x1, y1, x2, y2]: readonly number[]) => {
+    const [dx, dy] = [x2! - x1!, y2! - y1!];
+    const t = Math.min(1, Math.max(0, ((x - x1!) * dx + (y - y1!) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(x - x1! - t * dx, y - y1! - t * dy);
+  };
+  const cut = setup.panels.flatMap(({ polygon: p }) => {
+    const out: { pts: number[]; closed: boolean }[] = [];
+    for (let i = 0; i < p.length; i += 2) {
+      const [x1, y1, x2, y2] = [p[i]!, p[i + 1]!, p[(i + 2) % p.length]!, p[(i + 3) % p.length]!];
+      if (folds.some((l) => off(x1, y1, l) < 1 && off(x2, y2, l) < 1)) continue;
+      const last = out.at(-1);
+      if (last && last.pts.at(-2) === x1 && last.pts.at(-1) === y1) last.pts.push(x2, y2);
+      else out.push({ pts: [x1, y1, x2, y2], closed: false });
+    }
+    return out;
+  });
+  return { cut, crease: folds.map((l) => ({ pts: [...l], closed: false })) };
 }

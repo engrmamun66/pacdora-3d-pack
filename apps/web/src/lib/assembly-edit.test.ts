@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateFoldSetup, type FoldSetup, type PartSeat } from "@packaging/dieline-engine";
-import { assemblySteps, nudgeItem, nudgeStep, partsOn, placeItem, setLevel, setMainPart, setSeat } from "./assembly-edit";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, moveFoldRow, partsOn, placeItem, setBase, setHow, setLevel, setMainPart, setSeat, setSeatStep } from "./assembly-edit";
+import { addToStep, moveChip, removeChip } from "./quick-sort";
 
 const sq = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
 const panel = (id: string, x: number) => ({ id, label: id, role: "body" as const, printable: true, polygon: sq(x) });
@@ -29,23 +30,62 @@ describe("the steps of a split template", () => {
     expect(validateFoldSetup(placeItem(setup(), "ab", 1))).toEqual([]);
   });
 
-  it("goes one place at a time: into the next step, then out of it", () => {
-    const together = nudgeItem(setup(), "ab", 1);
-    expect(steps(together)).toEqual(["tu", "move:t", "ab bc", "move:l"]);
-    expect(steps(nudgeItem(together, "ab", 1))).toEqual(["tu", "move:t", "bc", "ab", "move:l"]);
-    expect(steps(nudgeItem(setup(), "tu", -1))).toEqual(steps(setup()));
-  });
-
-  it("swaps whole steps", () => {
-    expect(steps(nudgeStep(placeItem(setup(), "ab", 1), 1, 1))).toEqual(["move:t", "ab tu", "bc", "move:l"]);
-    expect(nudgeStep(setup(), 1, -1)).toEqual(setup());
-  });
-
   it("never bends a line twice at once or in the wrong order", () => {
     const twice: FoldSetup = { ...setup(), hinges: setup().hinges.map((h) => (h.id === "bc" ? { ...h, earlier: [{ order: 1, angleDeg: -90 }] } : h)) };
     expect(steps(twice)).toEqual(["bc@0 tu", "move:t", "ab", "bc", "move:l"]);
     expect(placeItem(twice, "bc", 1)).toBe(twice);
     expect(placeItem(twice, "bc@0", 5.5)).toBe(twice);
+  });
+});
+
+describe("Quick sort of a split template", () => {
+  it("opens with every fold and move in the step it has, and changes nothing by itself", () => {
+    const now = setup();
+    expect(assemblyQueue(now).map((q) => `${q.step} ${q.id}`)).toEqual(["1 tu", "2 move:t", "3 ab", "4 bc", "5 move:l"]);
+    expect(applyAssemblySteps(now, assemblyQueue(now))).toBe(now);
+    expect(applyAssemblySteps(now, [])).toBe(now);
+    const twice: FoldSetup = { ...now, hinges: now.hinges.map((h) => (h.id === "bc" ? { ...h, earlier: [{ order: 1, angleDeg: -90 }] } : h)) };
+    expect(assemblyQueue(twice).filter((q) => q.id === "bc").map((q) => [q.step, q.angleDeg])).toEqual([[1, -90], [4, 90]]);
+    expect(applyAssemblySteps(twice, assemblyQueue(twice))).toBe(twice);
+  });
+
+  it("puts what was clicked first, and the rest after it in the order it had", () => {
+    const next = applyAssemblySteps(setup(), [{ key: "ab#1", id: "ab", step: 1 }, { key: "move:t#1", id: "move:t", step: 3 }]);
+    expect(steps(next)).toEqual(["ab", "move:t", "tu", "bc", "move:l"]);
+    expect(assemblySteps(next).map((s) => s[0]!.step)).toEqual([1, 2, 3, 4, 5]);
+    expect(validateFoldSetup(next)).toEqual([]);
+  });
+
+  it("moves a chip, bends a line in two steps, and keeps every place", () => {
+    const now = setup();
+    const moved = applyAssemblySteps(now, moveChip(assemblyQueue(now), "move:t#1", 5)!);
+    expect(steps(moved)).toEqual(["tu", "ab", "bc", "move:t move:l"]);
+    const { step: _a, ...was } = now.parts![0]!.seat!;
+    const { step: _b, ...is } = moved.parts![0]!.seat!;
+    void _a;
+    void _b;
+    expect(is).toEqual(was);
+    const again = applyAssemblySteps(now, addToStep(assemblyQueue(now), "ab", 5, 90));
+    expect(steps(again)).toEqual(["tu", "move:t", "ab@0", "bc", "ab move:l"]);
+    expect(steps(applyAssemblySteps(again, removeChip(assemblyQueue(again), "ab#2")))).toEqual(steps(now));
+  });
+
+  it("brings a part that was not in the box in when it is clicked", () => {
+    const next = applyAssemblySteps(setup(), [...assemblyQueue(setup()), { key: "move:x#1", id: "move:x", step: 6 }]);
+    expect(steps(next)).toEqual(["tu", "move:t", "ab", "bc", "move:l", "move:x"]);
+    expect(next.parts![2]!.seat).toEqual({ onId: "a", level: "floor", step: 6 });
+  });
+
+  it("leaves out lines that are not in the box", () => {
+    const hidden = setLevel(setup(), "t", "hidden");
+    expect(applyAssemblySteps(hidden, [{ key: "tu#1", id: "tu", step: 1 }, { key: "zz#1", id: "zz", step: 2 }])).toBe(hidden);
+  });
+
+  it("drags a fold to another row of its part, past what the other parts do", () => {
+    expect(steps(moveFoldRow(setup(), "bc", 0))).toEqual(["tu", "move:t", "bc", "ab", "move:l"]);
+    expect(steps(moveFoldRow(setup(), "ab", 1))).toEqual(["tu", "move:t", "bc", "ab", "move:l"]);
+    expect(moveFoldRow(setup(), "ab", 0)).toEqual(setup());
+    expect(moveFoldRow(setup(), "move:t", 1)).toEqual(setup());
   });
 });
 
@@ -80,5 +120,24 @@ describe("the place of a part", () => {
     expect([next.rootId, next.mainName, next.parts!.map((p) => p.rootId)]).toEqual(["t", "t", ["a", "l", "x"]]);
     expect(steps(next).at(-1)).toBe("move:a");
     expect(validateFoldSetup(next)).toEqual([]);
+  });
+
+  it("holds a part the way that goes with its place, and leaves a place it has already as it is", () => {
+    const now = setup();
+    expect(setHow(now, "t", "floor")).toBe(now);
+    expect(setHow(now, "t", "over").parts![0]!.seat).toEqual({ onId: "a", level: "over", pose: "down", step: 2 });
+    expect(setHow(now, "l", "rim").parts![1]!.seat).toEqual({ onId: "t", level: "rim", pose: "down", step: 5 });
+    expect(setHow(now, "l", "floor").parts![1]!.seat).toEqual({ onId: "t", level: "floor", step: 5 });
+    const next = setHow(now, "t", "beside");
+    expect(next.parts![0]!.seat).toEqual({ onId: "a", level: "beside", x: "after", from: "right", step: 2 });
+    expect(setHow(next, "t", "floor")).toEqual(now);
+    expect(setSeatStep(now, "l", 1).parts![1]!.seat!.step).toBe(1);
+  });
+
+  it("makes another panel the base, and what stays in its place still hangs on the base", () => {
+    const next = setBase(setup(), "b");
+    expect([next.rootId, next.parts!.map((p) => p.seat!.onId)]).toEqual(["b", ["a", "t", "b"]]);
+    expect(validateFoldSetup(next)).toEqual([]);
+    expect(setBase(setup(), "u").parts![0]!.rootId).toBe("u");
   });
 });

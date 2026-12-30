@@ -1,32 +1,36 @@
 "use client";
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
+import { AppWindow, ArrowDownToLine, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
 import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
 import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
+import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeat, setSeatStep } from "@/lib/assembly-edit";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
+import { rigidStops, type RigidBox } from "@/lib/rigid-box";
 import { notify } from "@/lib/notify";
 import { ConstructionEditor, PieceLinksEditor } from "./construction-editor";
 import { HelpTip, InfoTip } from "./help-tip";
 import { PiecesEditor } from "./pieces-editor";
 import { HingeList } from "./hinge-list";
 import { FoldRowPanel } from "./fold-row-panel";
+import { PartPlacePanel } from "./part-place-panel";
 import { FoldSeamsDialog } from "./fold-seams-dialog";
 import { PanelKindHelp } from "./panel-kind-help";
 import { confirmAction } from "@/lib/confirm";
 import { QUICK_SLIDE_MS, QuickSortBar } from "./quick-sort-bar";
 import { addToStep, dropStep, foldNote, moveChip, openStepAfter, removeChip, swapSteps, type QueuedLine } from "@/lib/quick-sort";
 import type { ViewSettings } from "@/lib/view-settings";
+import { useFollowFold } from "@/components/viewer3d/follow-fold";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
 import { pathData } from "@/lib/template-import";
 import { importedStartParams } from "@/lib/imported-start";
-import { materialFor, materialsFor, MATERIAL_TYPES, type Unit } from "@/components/dielines/units";
+import { materialFor, materialsFor, MATERIAL_TYPES, WRAP_PAPERS, type Unit } from "@/components/dielines/units";
 import { boardLookOf } from "@/lib/board-look";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { WindowEditorModal } from "./window-editor-modal";
@@ -61,7 +65,21 @@ const openTabs = new Map<string, number>();
 
 
 const DEPTH_COLORS = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fbcfe8", "#ddd6fe", "#fed7aa", "#a5f3fc"];
+/** The parts of a split template, the one that lies still first. */
+const PART_COLORS = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fbcfe8", "#ddd6fe", "#fed7aa", "#a5f3fc", "#d9f99d"];
 const field = "h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+const NO_KINDS: { value: PanelRole; label: string; hint: string }[] = [];
+
+/**
+ * A split template: a box of several boards. They fold on their own, as here, and are then put together, so next to the folds there are
+ * parts that go to a place (their seat in the setup). In Quick sort a click on the base of a part adds that moment.
+ */
+export interface BoardsMode {
+  /** The box a setup makes, for the 3D view. */
+  build: (setup: FoldSetup) => RigidBox | null;
+  /** The setup the system works out. "Use automatic" goes back to it. */
+  automatic: FoldSetup;
+}
 
 type Sel = { kind: "panel"; id: string } | { kind: "hinge"; id: string } | null;
 
@@ -86,6 +104,7 @@ const centroid = (poly: readonly number[]): [number, number] => {
 /**
  * The admin's 3D fold screen for an imported dieline: pick the panels, say which one stays
  * flat, and for every fold line its order, direction and angle, with a live 3D preview.
+ * The same screen sets up a split template (`boards`, see split-fold-editor.tsx).
  */
 export function FoldSetupEditor({
   flat,
@@ -99,7 +118,10 @@ export function FoldSetupEditor({
   windows = [],
   onWindows,
   watermark = null,
+  boards = null,
 }: {
+  /** Given, this is a split template: `fold` is the setup of its boards, and `flat` their outlines. Keep it the same while the drawing is. */
+  boards?: BoardsMode | null;
   /** The watermark of the admin settings, shown on the 3D box; null = switched off. */
   watermark?: WatermarkSpec | null;
   /** Window holes new projects start with. They are cut into the 3D preview here. */
@@ -231,7 +253,11 @@ export function FoldSetupEditor({
   // How many steps the bar shows. Empty steps stay in the bar (they are dropped when the sort is applied), so a line can be added to any of them.
   const [quickCount, setQuickCount] = useState(1);
   // The fold line whose settings are open in the side panel (opened from a chip of the Quick sort bar), and which of its chips.
+  // For a part of a split template `id` is the name of its move (moveKey), and the panel says where the part goes.
   const [editHinge, setEditHinge] = useState<{ id: string; chip: string | null } | null>(null);
+  // Split template: the next panel that is clicked is the one the part of that side panel goes to.
+  const [picking, setPicking] = useState(false);
+  if (picking && !editHinge) setPicking(false);
   // "Preview 3D folding" in the Quick sort bar: while on, the 3D box folds in the order being sorted (steps of the clicked lines first).
   const [previewSort, setPreviewSort] = useState(true);
   // "Strict" next to it: while on, only the queued lines fold in that preview. The other panels stay flat, at every fold amount.
@@ -241,6 +267,8 @@ export function FoldSetupEditor({
   const sorting = useMemo(() => (quick && previewSort ? { queue, strict: strictSort } : null), [quick, previewSort, strictSort, queue]);
   const shownSort = useDeferredValue(sorting);
   const strictHinges = useMemo(() => (shownSort?.strict ? [...new Set(shownSort.queue.map((q) => q.id))] : null), [shownSort]);
+  // Split template: the parts that go to their place in that preview (by their base panel).
+  const strictParts = useMemo(() => (boards && fold && shownSort?.strict ? (fold.parts ?? []).filter((p) => shownSort.queue.some((q) => q.id === moveKey(p.rootId))).map((p) => p.rootId) : null), [boards, fold, shownSort]);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [progress, setProgress] = useState(startView?.progress ?? 1);
   const view = useRef<CartonViewHandle>(null);
@@ -263,11 +291,12 @@ export function FoldSetupEditor({
     if (startView) setProgress(startView.progress);
   }
   const cameraView = useRef(startView);
+  const followRef = useRef<Pick<ReturnType<typeof useFollowFold>, "show" | "frame">>({ show: () => {}, frame: () => {} });
   useEffect(() => {
     if (cameraView.current === startView) return;
     cameraView.current = startView;
-    if (startView) view.current?.setView(startView);
-    else view.current?.resetView();
+    if (startView) followRef.current.show(startView);
+    else followRef.current.frame();
   }, [startView]);
 
   // Rings of panels found by the last detection (petals around a corner, for example): one fold line of each stays open, and the admin may choose which.
@@ -300,10 +329,30 @@ export function FoldSetupEditor({
     if (ok) detect();
   };
 
+  /** Split template: back to the folds, places and names the system works out. */
+  const backToAutomatic = async () => {
+    if (!boards) return;
+    const ok = await confirmAction({
+      title: "Use the automatic 3D again?",
+      description: "The steps, angles, names and places set up here are removed. Undo brings them back until you leave this page.",
+      confirmLabel: "Use automatic",
+    });
+    if (!ok) return;
+    if (quick) stopQuick();
+    setEditHinge(null);
+    setSel(null);
+    onChange(boards.automatic);
+  };
+
   const problems = useMemo(() => (fold ? validateFoldSetup(fold) : []), [fold]);
-  const geo = useMemo<{ geo: DielineGeometry | null; error: string | null; thickness?: number }>(() => {
+  const geo = useMemo<{ geo: DielineGeometry | null; error: string | null; thickness?: number; stops?: { label: string; at: number }[] }>(() => {
     if (!fold || problems.length || stale) return { geo: null, error: null };
     try {
+      if (boards) {
+        const box = boards.build(shownSort ? applyAssemblySteps(fold, shownSort.queue) : fold);
+        // While only the lines being sorted fold, there is no moment at which the box stands open.
+        return box ? { geo: box.geo, error: null, thickness: box.thickness, stops: rigidStops(shownSort?.strict ? { ...box, openAt: 0 } : box) } : { geo: null, error: "The 3D box could not be built from these boards." };
+      }
       const f = flat as FlatDieline;
       const params = importedStartParams(flat, fold);
       const shown = shownSort && shownSort.queue.length > 0 ? applyFoldSteps(fold, shownSort.queue) : fold;
@@ -311,7 +360,7 @@ export function FoldSetupEditor({
     } catch (e) {
       return { geo: null, error: e instanceof Error ? e.message : "The 3D preview could not be built." };
     }
-  }, [fold, problems, stale, flat, shownSort]);
+  }, [fold, problems, stale, flat, shownSort, boards]);
   /** How far the chosen front and "Turn while folding" turn the open sheet about the vertical (degrees). */
   const sheetDeg = useMemo(() => Math.round((geo.geo ? modelTurnDeg(geo.geo, 0) : 0) * 100) / 100, [geo.geo]);
   /** Whether "Turn while folding" does anything for this box: its bottom is not the base and swings round while it folds. */
@@ -325,7 +374,7 @@ export function FoldSetupEditor({
   const turnedFrom = useRef<ViewSettings | null>(null);
   const lookFromBelow = (smooth: boolean) => {
     const h = view.current;
-    if (!h || h.isKeepView()) return;
+    if (boards || !h || h.isKeepView()) return; // the boards of a split template are seen from above, where they are put together
     const now = h.getView();
     if (!now || now.elevationDeg <= -60) return; // already below
     turnedFrom.current = now;
@@ -345,6 +394,7 @@ export function FoldSetupEditor({
   });
   // A sheet that is already open when the preview first appears (its start view or a fold amount of 0) is turned at once.
   const onViewReady = () => {
+    if (boards) followRef.current.frame();
     if (flatNow) lookFromBelow(false);
   };
   // Another front, or "Turn while folding" switched, turns the box: an open sheet seen from below turns the camera with it.
@@ -386,17 +436,23 @@ export function FoldSetupEditor({
   const shownGeo = windowResult ? windowResult.geo : geo.geo;
   // The board in the 3D preview: the picked family (or the one that fits the thickness), with its look and the real thickness.
   const boardThickness = geo.thickness ?? 0;
-  const boardTypeId = pickedMaterial ?? materialFor(boardThickness || 0.5, materialsFor(THICKNESS_RANGE.min, THICKNESS_RANGE.max)).typeId;
-  const boardLook = boardLookOf(boardTypeId);
+  const boardTypeId = boards ? WRAP_PAPERS[0]!.id : pickedMaterial ?? materialFor(boardThickness || 0.5, materialsFor(THICKNESS_RANGE.min, THICKNESS_RANGE.max)).typeId;
   const paper = usePaperPattern(boardTypeId);
-  const boardColor = MATERIAL_TYPES.find((t) => t.id === boardTypeId)?.color ?? "#c9a574";
+  const boardColor = [...MATERIAL_TYPES, ...WRAP_PAPERS].find((t) => t.id === boardTypeId)?.color ?? "#c9a574";
+  // Hard boards are wrapped in paper: no bare board is seen, not on the cut edges and not inside.
+  const boardLook = boards ? { inside: boardColor, edge: boardColor, flute: false } : boardLookOf(boardTypeId);
+  // Open, the boards lie apart and take more room than the closed box: the camera steps back for them.
+  const follow = useFollowFold(view, shownGeo, progress, boards !== null, shownSort);
+  useEffect(() => {
+    followRef.current = boards ? follow : { show: (v) => view.current?.setView(v), frame: () => view.current?.resetView() };
+  }, [boards, follow]);
   // Blink Mode: the panel under the mouse on the flat sheet blinks on the 3D box (the box keeps it across rebuilds).
   const sortLine = quick && sortHover ? queue.find((q) => q.key === sortHover)?.id : undefined;
   const sortHinge = sortLine ? fold?.hinges.find((h) => h.id === sortLine) ?? null : null;
-  const sortPanel = sortHinge?.childId ?? null;
+  const sortPanel = sortHinge?.childId ?? (boards && sortLine ? fold?.parts?.find((p) => moveKey(p.rootId) === sortLine)?.rootId : undefined) ?? null;
   // The panel under the pointer on the sheet or in the 3D view: its chips in the Quick sort bar blink, and the bar scrolls to its (first) step.
   const overPanel = hoverId ?? hover3d;
-  const overLine = quick && overPanel ? fold?.hinges.find((h) => h.childId === overPanel)?.id : undefined;
+  const overLine = quick && overPanel ? (fold?.hinges.find((h) => h.childId === overPanel)?.id ?? (boards ? moveKey(overPanel) : undefined)) : undefined;
   const overChips = overLine ? queue.filter((q) => q.id === overLine).map((q) => q.key) : [];
   const blinkTarget = blinkMode ? sortPanel ?? hoverId ?? hover3d : null;
   useEffect(() => {
@@ -481,13 +537,29 @@ export function FoldSetupEditor({
 
   const play = () => {
     if (anim.current) cancelAnimationFrame(anim.current);
-    const start = performance.now();
+    let start: number | null = null;
     // 1.2 s a step. While only the lines being sorted fold, their steps are all there is to show.
-    const count = strictHinges ? new Set(queue.map((q) => q.step)).size : fold ? stepCount(fold) : 1;
+    const count = strictHinges ? new Set(queue.map((q) => q.step)).size : !fold ? 1 : boards ? assemblySteps(fold).length : stepCount(fold);
     const total = Math.max(1500, 1200 * count);
     const step = (now: number) => {
+      start ??= now;
       const t = Math.min(1, (now - start) / total);
       setProgress(t);
+      anim.current = t < 1 ? requestAnimationFrame(step) : null;
+    };
+    anim.current = requestAnimationFrame(step);
+  };
+
+  /** Fold to a named moment of a split box (flat, open, closed), from where it is now. */
+  const foldTo = (at: number) => {
+    if (anim.current) cancelAnimationFrame(anim.current);
+    let start: number | null = null;
+    const from = progress;
+    const total = Math.max(500, 4200 * Math.abs(at - from));
+    const step = (now: number) => {
+      start ??= now;
+      const t = Math.min(1, (now - start) / total);
+      setProgress(from + (at - from) * (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2));
       anim.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     anim.current = requestAnimationFrame(step);
@@ -508,20 +580,38 @@ export function FoldSetupEditor({
   const pieceCount = (fold.parts?.length ?? 0) + 1;
   // The tabs under the pictures: one per piece, "Piece placement" and "Piece links" when there is more than one piece, then "Material & Paper".
   type TabKind = { k: "piece"; i: number } | { k: "placement" } | { k: "links" } | { k: "material" };
-  const tabKinds: TabKind[] = [...Array.from({ length: pieceCount }, (_, i): TabKind => ({ k: "piece", i })), ...(pieceCount > 1 ? [{ k: "placement" } as TabKind, { k: "links" } as TabKind] : []), { k: "material" }];
+  const tabKinds: TabKind[] = [...Array.from({ length: pieceCount }, (_, i): TabKind => ({ k: "piece", i })), ...(boards ? [] : [...(pieceCount > 1 ? [{ k: "placement" } as TabKind, { k: "links" } as TabKind] : []), { k: "material" } as TabKind])];
   const tabNow = Math.min(tab, tabKinds.length - 1);
   const curTab = tabKinds[tabNow]!;
+  /** Split template: the part a move is about. */
+  const movedPart = (id: string) => (boards ? fold.parts?.find((p) => moveKey(p.rootId) === id) : undefined);
   const hingeName = (id: string) => {
     const h = fold.hinges.find((x) => x.id === id);
-    return h ? label(h.childId) : id;
+    const part = h ? undefined : movedPart(id);
+    return h ? label(h.childId) : part ? pieceNameOf(fold, part.rootId) : id;
   };
-  const liveQueue = queue.filter((it) => fold.hinges.some((h) => h.id === it.id));
+  const liveQueue = queue.filter((it) => fold.hinges.some((h) => h.id === it.id) || movedPart(it.id) !== undefined);
   const stepsShown = Math.max(quickCount, quickStep, ...liveQueue.map((it) => it.step));
   // A click on a line adds it to the chosen step, also when it is in another step already: its panel then folds in both (with the
   // same angle and direction, see addToStep). A click on a line that is in the chosen step takes it out of that step, or leaves it with `addOnly`.
   const toggleQueued = (id: string, addOnly = false) => {
+    const part = movedPart(id);
+    if (part) {
+      // A part goes to its place once: a click with another step open brings that moment there.
+      const has = queue.find((x) => x.id === id);
+      const next = !has ? [...queue, { key: `${id}#1`, id, step: quickStep }] : has.step !== quickStep ? (moveChip(queue, has.key, quickStep) ?? queue) : addOnly ? queue : removeChip(queue, has.key);
+      if (editHinge) setEditHinge({ id, chip: next.some((x) => x.id === id) ? `${id}#1` : null });
+      setTab(rootsOf(fold).indexOf(part.rootId));
+      setQueue(next);
+      return;
+    }
     const h = fold.hinges.find((x) => x.id === id);
     if (!h) return;
+    const its = boards ? fold.parts?.[(pieceMap(fold).get(h.childId) ?? 0) - 1] : undefined;
+    if (its && isHidden(its) && !queue.some((x) => x.id === moveKey(its.rootId))) {
+      notify.info(`${pieceNameOf(fold, its.rootId)} is not in the 3D box. Click its base to bring it in.`, { id: "not-in-box" });
+      return;
+    }
     const here = queue.find((x) => x.id === id && x.step === quickStep);
     const next = !here ? addToStep(queue, id, quickStep, h.angleDeg) : addOnly ? queue : removeChip(queue, here.key);
     setPicked(id);
@@ -548,13 +638,32 @@ export function FoldSetupEditor({
   // Quick sort: a click on a panel in the 3D view adds its fold line to the open step. It only adds: a line that is already in that
   // step stays there (a click while turning the box must not undo the sorting). The flat sheet and the chips remove.
   const onPanel3dClick = (id: string) => {
+    if (picking) return putOn(id);
     if (!quick || quickClosing) return;
+    queuePanel(id, true);
+  };
+  /** Quick sort: add the fold line of a panel to the open step. The base of a part of a split template adds the moment that part goes to its place. */
+  const queuePanel = (id: string, addOnly = false) => {
     const h = fold.hinges.find((x) => x.childId === id);
-    if (h) toggleQueued(h.id, true);
+    if (h) toggleQueued(h.id, addOnly);
+    else if (boards && id === fold.rootId) notify.info(`${pieceNameOf(fold, id)} lies still. The other parts go to it.`, { id: "lies-still" });
+    else if (boards) toggleQueued(moveKey(id), addOnly);
+  };
+  /** Split template: the part whose place is being changed goes to this panel. */
+  const putOn = (id: string) => {
+    const part = editHinge ? movedPart(editHinge.id) : undefined;
+    if (!part) return;
+    const to = pieceMap(fold).get(id) ?? 0;
+    const target = rootsOf(fold)[to]!;
+    const [name, onto] = [pieceNameOf(fold, part.rootId), pieceNameOf(fold, target)];
+    const why = target === part.rootId ? `This panel belongs to ${name} itself. Click a panel of another part.` : to > 0 && isHidden(fold.parts![to - 1]!) ? `${onto} is not in the 3D box.` : partsOn(fold, part.rootId).has(target) ? `${onto} goes to ${name} itself. Click a panel of another part.` : null;
+    if (why) return void notify.error(why, { id: "no-place" });
+    setPicking(false);
+    onChange(setSeat(goes(part) ? fold : setLevel(fold, part.rootId, "floor"), part.rootId, { onId: id }));
   };
   // The part(s) being sorted: the pieces the clicked lines belong to; before any click, the piece of the open tab. Only for a sheet with several pieces.
   const sortingParts = (() => {
-    if (pieceCount < 2) return undefined;
+    if (pieceCount < 2 || boards) return undefined; // the parts of a split template share one list of steps
     const map = pieceMap(fold);
     const used = [...new Set(liveQueue.map((it) => map.get(fold.hinges.find((h) => h.id === it.id)?.childId ?? "") ?? 0))].sort((a, b) => a - b);
     const shown = used.length ? used : [curTab.k === "piece" ? curTab.i : 0];
@@ -608,6 +717,17 @@ export function FoldSetupEditor({
   const stopQuick = () => { setQuick(false); setSortHover(null); setPicked(null); setEditHinge(null); setQueue([]); setQuickStep(1); setQuickCount(1); setPreviewSort(true); setStrictSort(true); };
   // "Sort again": Quick sort opens with this piece's lines already grouped in the steps they have now, and an empty step after them.
   const sortAgain = () => {
+    if (boards) {
+      const now = assemblyQueue(fold);
+      const last = now.at(-1)?.step ?? 0;
+      setQueue(now);
+      setQuickCount(last + 1);
+      setQuickStep(last + 1);
+      setQuickClosing(false);
+      setQuick(true);
+      setSel(null);
+      return;
+    }
     const piece = curTab.k === "piece" ? curTab.i : 0;
     const orders = stepsOf(fold, piece);
     // A line that folds in several steps gets a chip in each, with its angle there.
@@ -655,12 +775,21 @@ export function FoldSetupEditor({
     setQuickStep((cur) => (cur === n ? to : cur === to ? n : cur));
   };
   const selHinge = sel?.kind === "hinge" ? fold.hinges.find((h) => h.id === sel.id) : undefined;
+  const steps = boards ? assemblySteps(fold) : stepsOf(fold);
   const setHinge = (key: string, patch: { angleDeg?: number; order?: number }) => onChange(updateHinge(fold, key, patch));
-  const steps = stepsOf(fold);
   const roots = rootsOf(fold);
   const parts = fold.parts ?? [];
   /** "Main body" or "Part 2" for the piece whose base panel is `rootId`. */
   const pieceName = (rootId: string) => pieceNameOf(fold, rootId);
+  const partOf = boards ? pieceMap(fold) : null;
+  /** The part a panel belongs to, as the chips of Quick sort show it. */
+  const partLook = (panelId: string) => (partOf ? { name: pieceNameOf(fold, rootsOf(fold)[partOf.get(panelId) ?? 0]!), color: PART_COLORS[(partOf.get(panelId) ?? 0) % PART_COLORS.length]! } : undefined);
+  const notInBox = (piece: number) => boards !== null && piece > 0 && isHidden(parts[piece - 1]!);
+  /** Open the settings of where a part goes. */
+  const openPlace = (rootId: string) => {
+    setSel(null);
+    setEditHinge({ id: moveKey(rootId), chip: null });
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -672,17 +801,18 @@ export function FoldSetupEditor({
               <Menu className="size-4" aria-hidden />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-60">
-              <DropdownMenuItem disabled={stale} onClick={() => pickTool("merge")}><Merge aria-hidden /> Merge panels{tool === "merge" ? <Check className="ml-auto" aria-label="On" /> : null}</DropdownMenuItem>
+              {boards ? null : <><DropdownMenuItem disabled={stale} onClick={() => pickTool("merge")}><Merge aria-hidden /> Merge panels{tool === "merge" ? <Check className="ml-auto" aria-label="On" /> : null}</DropdownMenuItem>
               <DropdownMenuItem disabled={stale} onClick={() => pickTool("split")}><Scissors aria-hidden /> Split panel{tool === "split" ? <Check className="ml-auto" aria-label="On" /> : null}</DropdownMenuItem>
-              <DropdownMenuSeparator />
+              <DropdownMenuSeparator /></>}
               <DropdownMenuItem disabled={history.past.length === 0} aria-keyshortcuts="Control+Z Meta+Z" onClick={undoEdit}><Undo2 aria-hidden /> Undo<DropdownMenuShortcut>Ctrl Z</DropdownMenuShortcut></DropdownMenuItem>
               <DropdownMenuItem disabled={history.future.length === 0} aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" onClick={redoEdit}><Redo2 aria-hidden /> Redo<DropdownMenuShortcut>Ctrl Y</DropdownMenuShortcut></DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void detectAgain()}><Wand2 aria-hidden /> Detect again</DropdownMenuItem>
-              {fold && !stale ? <DropdownMenuItem onClick={() => setSeamsOpen(true)}><Scissors aria-hidden /> Set the slits{rings.length > 0 ? <span className="ml-auto rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground" title="Circles of panels">{rings.length}</span> : null}</DropdownMenuItem> : null}
+              {boards ? <DropdownMenuItem disabled={fold === boards.automatic} onClick={() => void backToAutomatic()}><Wand2 aria-hidden /> Use automatic</DropdownMenuItem> : <DropdownMenuItem onClick={() => void detectAgain()}><Wand2 aria-hidden /> Detect again</DropdownMenuItem>}
+              {fold && !stale && !boards ? <DropdownMenuItem onClick={() => setSeamsOpen(true)}><Scissors aria-hidden /> Set the slits{rings.length > 0 ? <span className="ml-auto rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground" title="Circles of panels">{rings.length}</span> : null}</DropdownMenuItem> : null}
               {onEditLines ? <DropdownMenuItem onClick={onEditLines}><Pencil aria-hidden /> Edit fold lines</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu>
+          {boards ? <p className="text-sm text-muted-foreground">{fold === boards.automatic ? "Worked out automatically. Any change here makes it your own setup." : "Set up by hand. “Use automatic” in the menu goes back."}</p> : null}
           {onWindows ? (
             <Button type="button" variant="dark" size="sm" className="ml-auto" disabled={!geo.geo} title={geo.geo ? "Cut window holes that new projects start with" : "Set up the 3D fold first"} onClick={() => setWindowsOpen(true)}>
               <AppWindow className="size-4" aria-hidden /> Window holes{windows.length > 0 ? <span className="ml-0.5 rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground">{windows.length}</span> : null}
@@ -699,6 +829,9 @@ export function FoldSetupEditor({
               ? "Split: now click a second point. The cut runs through both points, from one edge of the panel to the other (nearly straight cuts snap to horizontal or vertical). Esc to start again."
               : "Split: click a point inside the panel you want to cut. Esc to stop."}
         </p>
+      ) : null}
+      {picking && editHinge ? (
+        <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">Click the panel {hingeName(editHinge.id)} goes to, on the drawing or on the 3D box. Esc to stop.</p>
       ) : null}
       {windowResult && windowResult.problems.length > 0 ? (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -742,10 +875,8 @@ export function FoldSetupEditor({
               <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.4)} className="px-2 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">+</button>
               <button type="button" aria-label="Fit the whole sheet" title="Fit the whole sheet" disabled={zoomed === null} onClick={() => setZoomed(null)} className="border-l px-2 py-1.5 font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40">Fit</button>
             </div>
-            {/* Next to the lines it sorts: the bar it opens comes up from the bottom of the window. */}
-            <Button type="button" variant="dark" size="sm" className="absolute right-2 bottom-2 z-10" aria-pressed={quick} onClick={() => (quick ? closeQuick() : (setTool(null), setCutFrom(null), setQuick(true), setSel(null)))}><ListOrdered className="size-4" aria-hidden /> Quick sort</Button>
             <HelpTip label="About the colours and numbers">
-              Colours show how deep a panel is from the base. Numbers on the fold lines are the fold steps; a line with several numbers folds in each of those steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
+              {boards ? <>Each part of the box has its own colour. The <span className="text-blue-600">blue</span> number on the base of a part is the step it goes to its place in. </> : "Colours show how deep a panel is from the base. "}Numbers on the fold lines are the fold steps; a line with several numbers folds in each of those steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
             </HelpTip>
             <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
               {fold.panels.map((p) => {
@@ -768,12 +899,14 @@ export function FoldSetupEditor({
                 const turnedFs = Math.min(fsMax, (ph * 0.92) / nameLen, pw * 0.8);
                 const turn = turnedFs > flatFs * 1.15;
                 const nameFs = (turn ? turnedFs : flatFs) * (labelSize === "sm" ? 0.6 : 1);
+                // The boards of a split template take less of the drawing than one sheet does, so the small print is larger there.
+                const noteFs = boards ? Math.min(size / 60, nameFs * 0.62) : Math.min(size / 55, nameFs * 0.45);
                 return (
                   <g key={p.id}>
                     <path
                       d={pathData(p.polygon, true)}
-                      fill={flash ? "#fbbf24" : DEPTH_COLORS[d % DEPTH_COLORS.length]}
-                      fillOpacity={on || lit3d ? 0.95 : 0.6}
+                      fill={flash ? "#fbbf24" : partOf ? PART_COLORS[(partOf.get(p.id) ?? 0) % PART_COLORS.length] : DEPTH_COLORS[d % DEPTH_COLORS.length]}
+                      fillOpacity={on || lit3d ? 0.95 : notInBox(partOf?.get(p.id) ?? 0) ? 0.2 : 0.6}
                       stroke={on || hot || flash ? "#2563eb" : "#ffffff"}
                       strokeWidth={size / (on || lit3d ? 120 : hot ? 220 : 400)}
                       className={flash ? "cursor-pointer panel-flash" : hover3d === p.id || litSort ? "cursor-pointer animate-pulse" : "cursor-pointer"}
@@ -783,15 +916,14 @@ export function FoldSetupEditor({
                         if (tool === "split") return; // the click goes on to the sheet: it is a point of the cut
                         e.stopPropagation();
                         if (tool === "merge") return;
-                        if (quick) {
-                          const h = fold.hinges.find((x) => x.childId === p.id);
-                          if (h) toggleQueued(h.id);
-                        } else setSel({ kind: "panel", id: p.id });
+                        if (picking) putOn(p.id);
+                        else if (quick) queuePanel(p.id);
+                        else setSel({ kind: "panel", id: p.id });
                       }}
                     />
                     <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle" fontSize={nameFs} fill="#18181b" pointerEvents="none" {...(turn ? { transform: `rotate(-90 ${cx} ${cy})` } : {})}>{p.label}</text>
-                    {roots.includes(p.id) ? <text x={cx} y={cy + nameFs * (turn ? 0 : 0.95)} {...(turn ? { dx: nameFs * 0.95 } : {})} textAnchor="middle" dominantBaseline="middle" fontSize={Math.min(size / 55, nameFs * 0.45)} fill="#2563eb" fontWeight="600" pointerEvents="none">{parts.length ? `BASE of ${pieceName(p.id).toLowerCase()}` : "BASE (stays flat)"}</text> : null}
-                    {fold.frontId === p.id ? <text x={cx} y={cy + nameFs * (turn ? 0 : roots.includes(p.id) ? 1.5 : 0.95)} {...(turn ? { dx: nameFs * (roots.includes(p.id) ? 1.5 : 0.95) } : {})} textAnchor="middle" dominantBaseline="middle" fontSize={Math.min(size / 55, nameFs * 0.45)} fill="#2563eb" fontWeight="600" pointerEvents="none">FRONT</text> : null}
+                    {roots.includes(p.id) ? <text x={cx} y={cy + nameFs * (turn ? 0 : 0.95)} {...(turn ? { dx: nameFs * 0.95 } : {})} textAnchor="middle" dominantBaseline="middle" fontSize={noteFs} fill="#2563eb" fontWeight="600" pointerEvents="none">{boards && p.id === fold.rootId ? "BASE (lies still)" : notInBox(partOf?.get(p.id) ?? 0) ? "not in the 3D box" : parts.length ? `BASE of ${pieceName(p.id).toLowerCase()}` : "BASE (stays flat)"}</text> : null}
+                    {fold.frontId === p.id ? <text x={cx} y={cy + nameFs * (turn ? 0 : roots.includes(p.id) ? 1.5 : 0.95)} {...(turn ? { dx: nameFs * (roots.includes(p.id) ? 1.5 : 0.95) } : {})} textAnchor="middle" dominantBaseline="middle" fontSize={noteFs} fill="#2563eb" fontWeight="600" pointerEvents="none">FRONT</text> : null}
                   </g>
                 );
               })}
@@ -801,7 +933,7 @@ export function FoldSetupEditor({
               </g>
               {fold.hinges.map((h) => {
                 // The step number badge: small, and a little smaller still when the sheet is zoomed in.
-                const dot = size / 120 / Math.sqrt(Math.max(1, base.w / (zoomed ?? base).w));
+                const dot = size / (boards ? 78 : 120) / Math.sqrt(Math.max(1, base.w / (zoomed ?? base).w));
                 // The steps this line folds in; more than one makes the badge longer ("1 3").
                 const inSteps = quick ? queue.filter((x) => x.id === h.id).map((x) => x.step).sort((a, b) => a - b) : [...(h.earlier ?? []).map((f) => f.order), h.order];
                 const queued = quick && inSteps.length > 0;
@@ -823,6 +955,26 @@ export function FoldSetupEditor({
                   </g>
                 );
               })}
+              {boards ? parts.map((part) => {
+                // Split template: the step a part goes to its place in, on its base.
+                const chip = quick ? queue.find((x) => x.id === moveKey(part.rootId)) : undefined;
+                const base0 = fold.panels.find((p) => p.id === part.rootId);
+                const step = quick ? chip?.step : goes(part) ? seatOf(fold, part).step : undefined;
+                if (!base0 || step === undefined) return null;
+                const dot = size / 72 / Math.sqrt(Math.max(1, base.w / (zoomed ?? base).w));
+                const { h } = panelSize(base0.polygon);
+                const [cx, cy] = centroid(base0.polygon);
+                const left = Math.min(...base0.polygon.filter((_, i) => i % 2 === 0));
+                const bottom = Math.max(...base0.polygon.filter((_, i) => i % 2 === 1));
+                // Above the name of the panel, or under the corner of a panel that is too low for both.
+                const [x, y] = h > dot * 9 ? [cx, cy - Math.min(h * 0.25, dot * 4)] : [left + dot * 1.9, bottom + dot * 1.4];
+                return (
+                  <g key={part.rootId} pointerEvents="none">
+                    <rect x={x - dot * 1.9} y={y - dot * 1.15} width={dot * 3.8} height={dot * 2.3} rx={dot * 1.15} fill="#2563eb" />
+                    <text x={x} y={y + dot * 0.42} textAnchor="middle" fontSize={dot * 1.25} fontWeight="600" fill="#ffffff">↓ {step}</text>
+                  </g>
+                );
+              }) : null}
               {cutFrom ? (
                 <g pointerEvents="none">
                   {chord ? <line x1={chord.p[0]} y1={chord.p[1]} x2={chord.q[0]} y2={chord.q[1]} stroke="#2563eb" strokeWidth={size / 200} strokeDasharray={`${size / 90} ${size / 180}`} /> : null}
@@ -831,9 +983,13 @@ export function FoldSetupEditor({
               ) : null}
             </svg>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {fold.panels.length} panels, {fold.hinges.length} fold lines, {steps.length} {steps.length === 1 ? "step" : "steps"}{parts.length ? `, ${parts.length + 1} pieces` : ""}.
-          </p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 text-sm text-muted-foreground">
+              {fold.panels.length} panels, {fold.hinges.length} fold lines, {steps.length} {steps.length === 1 ? "step" : "steps"}{parts.length ? `, ${parts.length + 1} ${boards ? "parts" : "pieces"}` : ""}.
+            </p>
+            {/* Under the sheet, not on it, so it never covers a panel. The bar it opens comes up from the bottom of the window. */}
+            <Button type="button" variant="dark" size="sm" className="shrink-0" aria-pressed={quick} onClick={() => (quick ? closeQuick() : (setTool(null), setCutFrom(null), setQuick(true), setSel(null)))}><ListOrdered className="size-4" aria-hidden /> Quick sort</Button>
+          </div>
           {SHOW_GROUND_PICKER ? (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
               <label htmlFor="ground-panel" className="font-medium">Bottom (on the ground)</label>
@@ -893,27 +1049,34 @@ export function FoldSetupEditor({
         <div className="flex min-w-0 flex-col gap-2 xl:min-w-0 xl:flex-1 xl:basis-0 xl:pl-2">
           <div className="relative overflow-hidden rounded-xl border bg-muted/40">
             {geo.geo ? (
-              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} paper={paper} boardEdge={{ color: boardLook.edge, flute: boardLook.flute }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
+              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} onlyParts={strictParts} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} paper={paper} boardEdge={{ color: boardLook.edge, flute: boardLook.flute, wrapped: boards !== null }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
             ) : (
               <p className="grid h-48 place-items-center px-4 text-center text-sm text-muted-foreground">{geo.error ?? "Fix the problems above to see the 3D preview."}</p>
             )}
             <div className="flex items-center gap-2 border-t bg-background px-3 py-2 text-xs">
+              {geo.stops ? (
+                <span role="group" aria-label="Show the box" className="flex rounded-md border p-0.5">
+                  {geo.stops.map((s) => (
+                    <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => foldTo(s.at)} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">{s.label}</button>
+                  ))}
+                </span>
+              ) : null}
               <label className="flex flex-1 items-center gap-2">
-                Open
+                {boards ? null : "Open"}
                 <RangeSlider min={0} max={100} value={Math.round(progress * 100)} className="flex-1" aria-label="Fold amount: open to closed" onChange={(e) => setProgress(Number(e.target.value) / 100)} />
-                Closed
+                {boards ? null : "Closed"}
               </label>
               <button type="button" aria-label="Play the fold step by step" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={play}><Play className="size-3.5" /></button>
-              <button type="button" aria-label="Reset camera" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={() => view.current?.resetView()}><RotateCcw className="size-3.5" /></button>
+              <button type="button" aria-label="Reset camera" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={() => followRef.current.frame()}><RotateCcw className="size-3.5" /></button>
               <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap select-none">
                 <input type="checkbox" className="size-3.5 accent-primary" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />
                 Show Labels
               </label>
             </div>
-            <div className="flex items-center gap-1.5 border-t bg-background px-3 py-2">
+            {boards ? null : <div className="flex items-center gap-1.5 border-t bg-background px-3 py-2">
               <Toggle label="Turn while folding" on={fold.turnWhileFolding !== false} disabled={!canTurn} onChange={(on) => onChange(setTurnWhileFolding(fold, on))} hint={canTurn ? undefined : fold.groundId ? "No effect: the bottom of this box does not turn while it folds." : "No effect: no panel is set as bottom of the 3D view."} />
               <InfoTip label="Turn while folding">On: the box turns around on the floor while it folds. Off: its bottom lies still and only the other panels move. The closed box looks the same either way.</InfoTip>
-            </div>
+            </div>}
             {geo.geo ? <><GridToggle viewRef={view} keepViewByDefault /><RotationControls viewRef={view} /></> : null}
           </div>
         </div>
@@ -977,7 +1140,7 @@ export function FoldSetupEditor({
           <label className="flex w-full flex-col gap-1 text-sm font-medium sm:w-56">Name
             <input ref={panelName} className={field} value={shownPanel.label} maxLength={40} onChange={(e) => onChange(updatePanel(fold, shownPanel.id, { label: e.target.value }))} />
           </label>
-          <div className="flex w-full flex-col gap-1 text-sm font-medium sm:w-64">
+          {boards ? null : <><div className="flex w-full flex-col gap-1 text-sm font-medium sm:w-64">
             <div className="flex items-center gap-1.5">
               <label htmlFor="panel-kind">Kind</label>
               <PanelKindHelp />
@@ -993,16 +1156,17 @@ export function FoldSetupEditor({
               <input type="checkbox" className="size-4 shrink-0" checked={shownPanel.printable} onChange={(e) => onChange(updatePanel(fold, shownPanel.id, { printable: e.target.checked }))} />
               Artwork can be printed here
             </label>
-          </div>
+          </div></>}
           <p className="basis-full text-sm text-muted-foreground">
             Size: <strong className="text-foreground tabular-nums">{panelSize(shownPanel.polygon).w.toFixed(1)} × {panelSize(shownPanel.polygon).h.toFixed(1)} mm</strong> at the imported size, {shownPanel.polygon.length / 2} corners.
           </p>
           <div className="flex basis-full flex-wrap items-center gap-2">
-            <Button type="button" variant="dark" size="sm" aria-pressed={fold.groundId === shownPanel.id} onClick={() => onChange(setGround(fold, fold.groundId === shownPanel.id ? null : shownPanel.id))} title="In the 3D view the box stands on this panel, with its printed side down.">{fold.groundId === shownPanel.id ? "Bottom of the 3D View ✓ (click to undo)" : "Set as bottom of the 3D View"}</Button>
-            <Button type="button" variant="dark" size="sm" aria-pressed={fold.frontId === shownPanel.id} disabled={!isFront && !canFront} onClick={() => onChange(setFront(fold, isFront ? null : shownPanel.id))} title={isFront || canFront ? "In the 3D view this panel faces the viewer when the box is closed." : "This panel faces up or down in the closed box, so it cannot be the front. Pick a side wall, or set the bottom first."}>{isFront ? "Front of the 3D View ✓ (click to undo)" : "Set as front of the 3D View"}</Button>
-            <Button type="button" variant="dark" size="sm" disabled={roots.includes(shownPanel.id)} onClick={() => onChange(makeBase(fold, shownPanel.id))}>
+            {boards ? null : <Button type="button" variant="dark" size="sm" aria-pressed={fold.groundId === shownPanel.id} onClick={() => onChange(setGround(fold, fold.groundId === shownPanel.id ? null : shownPanel.id))} title="In the 3D view the box stands on this panel, with its printed side down.">{fold.groundId === shownPanel.id ? "Bottom of the 3D View ✓ (click to undo)" : "Set as bottom of the 3D View"}</Button>}
+            <Button type="button" variant="dark" size="sm" aria-pressed={fold.frontId === shownPanel.id} disabled={!isFront && !canFront} onClick={() => onChange(setFront(fold, isFront ? null : shownPanel.id))} title={isFront || canFront ? "In the 3D view this panel faces the viewer when the box is closed." : "This panel faces up or down in the closed box, so it cannot be the front. Pick a side wall" + (boards ? "." : ", or set the bottom first.")}>{isFront ? "Front of the 3D View ✓ (click to undo)" : "Set as front of the 3D View"}</Button>
+            <Button type="button" variant="dark" size="sm" disabled={roots.includes(shownPanel.id)} onClick={() => onChange(boards ? setBase(fold, shownPanel.id) : makeBase(fold, shownPanel.id))}>
               {roots.includes(shownPanel.id) ? "Already made as base ✓" : parts.length ? `Make this the base of its piece (${pieceName(roots[Math.max(0, pieceOf(fold, shownPanel.id))]!).toLowerCase()})` : "Make this the base (stays flat)"}
             </Button>
+            {boards && (partOf?.get(shownPanel.id) ?? 0) > 0 ? <Button type="button" variant="dark" size="sm" onClick={() => openPlace(roots[partOf!.get(shownPanel.id)!]!)}><ArrowDownToLine className="size-4" aria-hidden /> Where {pieceName(roots[partOf!.get(shownPanel.id)!]!).toLowerCase()} goes</Button> : null}
           </div>
             </div>
             <div className="flex justify-end border-t px-5 py-3">
@@ -1021,12 +1185,12 @@ export function FoldSetupEditor({
         return (
           <FoldRowPanel
             rowKey={own?.key ?? h.id}
-            order={own ? own.step : h.order}
+            order={own ? own.step : boards && chip ? chip.step : h.order}
             angleDeg={own ? own.angleDeg! : h.angleDeg}
             times={own && chips.length > 1 ? { at: chips.indexOf(own) + 1, of: chips.length } : null}
             name={label(h.childId)}
             parentName={label(h.parentId)}
-            kinds={ROLE_OPTIONS}
+            kinds={boards ? NO_KINDS : ROLE_OPTIONS}
             kind={fold.panels.find((p) => p.id === h.childId)?.role ?? "body"}
             onClose={() => setEditHinge(null)}
             onChange={(v) => {
@@ -1038,10 +1202,32 @@ export function FoldSetupEditor({
                 return;
               }
               if (v.order === undefined && v.angleDeg === undefined) return;
+              if (boards && chip) {
+                // One list of steps for all the parts: the step is the one in the bar, used on Apply.
+                if (v.order !== undefined) moveQueued(chip.key, v.order);
+                if (v.angleDeg !== undefined) onChange(updateHinge(fold, h.id, { angleDeg: v.angleDeg }));
+                return;
+              }
               onChange(updateHinge(fold, h.id, { ...(v.order !== undefined ? { order: v.order } : {}), ...(v.angleDeg !== undefined ? { angleDeg: v.angleDeg } : {}) }));
               // The chip follows its new step. (The bar counts from 1, the list from the step this piece starts at.)
               if (v.order !== undefined && chip) moveQueued(chip.key, Math.max(1, v.order - stepsOf(fold, pieceOf(fold, h.childId))[0]! + 1));
             }}
+          />
+        );
+      })() : null}
+      {editHinge && movedPart(editHinge.id) ? (() => {
+        const part = movedPart(editHinge.id)!;
+        const chip = quick ? queue.find((x) => x.id === editHinge.id) : undefined;
+        return (
+          <PartPlacePanel
+            setup={fold}
+            rootId={part.rootId}
+            step={chip?.step ?? seatOf(fold, part).step}
+            picking={picking}
+            onPicking={setPicking}
+            onStep={(n) => (chip ? moveQueued(chip.key, n) : onChange(setSeatStep(fold, part.rootId, n)))}
+            onChange={onChange}
+            onClose={() => setEditHinge(null)}
           />
         );
       })() : null}
@@ -1079,7 +1265,7 @@ export function FoldSetupEditor({
               {t.k === "piece" ? (
                 <>
                   {pieceName(roots[t.i]!)}
-                  <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">{sortedHinges(fold, t.i).length} folds</span>
+                  <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">{notInBox(t.i) ? "not in 3D" : `${sortedHinges(fold, t.i).length} ${boards && sortedHinges(fold, t.i).length === 1 ? "fold" : "folds"}`}</span>
                 </>
               ) : t.k === "placement" ? "Piece placement" : t.k === "links" ? "Piece links" : "Material & Paper"}
             </button>
@@ -1094,28 +1280,44 @@ export function FoldSetupEditor({
             stale ? <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">Detect the panels again first: the lines changed after the fold was set up.</p> : <ConstructionEditor fold={fold} onChange={onChange} onMaterial={setPickedMaterial} />
           ) : (
             <>
+              {boards ? (() => {
+                const root = roots[curTab.i]!;
+                const part = curTab.i > 0 ? parts[curTab.i - 1]! : null;
+                const seat = part ? seatOf(fold, part) : null;
+                return (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                    <input key={`${root} ${pieceName(root)}`} aria-label="Name of the part" title="Name of the part" className={`${field} h-8 w-44 font-medium`} maxLength={40} defaultValue={pieceName(root)} onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== pieceName(root)) onChange(part ? updatePartMeta(fold, root, { name }) : setMainName(fold, name)); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                    <p className="mr-auto text-muted-foreground">
+                      {!part || !seat ? "Lies still. The other parts go to it." : isHidden(part) ? "Not in the 3D box." : !goes(part) ? "Stays where the drawing has it." : <>Goes to <strong className="font-medium text-foreground">{label(seat.onId)}</strong> ({pieceName(roots[partOf?.get(seat.onId) ?? 0]!)}) in step {seat.step}.</>}
+                    </p>
+                    {part && isHidden(part) ? <Button type="button" variant="dark" size="xs" onClick={() => onChange(setLevel(fold, root, "floor"))}>Bring it in</Button> : null}
+                    {part && !isHidden(part) ? <Button type="button" variant="dark" size="xs" onClick={() => openPlace(root)}><ArrowDownToLine className="size-3.5" aria-hidden /> Change its place</Button> : null}
+                    {part && !isHidden(part) ? <Button type="button" variant="dark" size="xs" title="The other parts go to the part that lies still" onClick={() => { onChange(setMainPart(fold, root)); setTab(0); }}>Let it lie still</Button> : null}
+                  </div>
+                );
+              })() : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   {pieceCount > 1 ? `${stepsOf(fold, curTab.i).length} ${stepsOf(fold, curTab.i).length === 1 ? "step" : "steps"}` : "Steps"}
                   <InfoTip label="Steps">
-                    Lines with the same step number fold together{pieceCount > 1 ? ", also in another part. To fold a part after another one, let its steps go on where the other one ends (Step + moves them all)" : ""}. Drag a row by its handle (or focus it and press the up / down arrow keys) to change which fold happens first. Type a step number to fold several lines together: give them the same number. A panel that folds in several steps (add it to more than one step in Quick sort) has a row for each.
+                    Lines with the same step number fold together{pieceCount > 1 ? ", also in another part. To fold a part after another one, let its steps go on where the other one ends (Step + moves them all)" : ""}. Drag a row by its handle (or focus it and press the up / down arrow keys) to change which fold happens first. Type a step number to fold several lines together: give them the same number. A panel that folds in several steps (add it to more than one step in Quick sort) has a row for each.{boards ? " The steps count across all the parts of the box, and a part goes to its place in a step too." : ""}
                   </InfoTip>
                 </p>
                 <div className="flex items-center gap-2">
-                  {sortedHinges(fold, curTab.i).length ? (
+                  {sortedHinges(fold, curTab.i).length && !boards ? (
                     <div role="group" aria-label="Move every step of this part" className="flex items-center gap-px">
                       <Button type="button" variant="dark" size="xs" className="rounded-r-none" disabled={stale || sortedFolds(fold, curTab.i).some((f) => f.order <= 1)} title="Every row of this part folds one step earlier" onClick={() => onChange(shiftSteps(fold, curTab.i, -1))}><Minus className="size-3.5" aria-hidden /> Step</Button>
                       <Button type="button" variant="dark" size="xs" className="rounded-l-none" disabled={stale || sortedFolds(fold, curTab.i).some((f) => f.order >= 100)} title="Every row of this part folds one step later" onClick={() => onChange(shiftSteps(fold, curTab.i, 1))}><Plus className="size-3.5" aria-hidden /> Step</Button>
                     </div>
                   ) : null}
-                  {sortedHinges(fold, curTab.i).length ? <Button type="button" variant="dark" size="xs" disabled={stale} aria-pressed={quick} title="Open Quick sort with the lines already grouped in their steps" onClick={sortAgain}><ListOrdered className="size-3.5" aria-hidden /> Sort again</Button> : null}
-                  {curTab.i > 0 ? <Button type="button" variant="dark" size="xs" onClick={() => onChange(makeMain(fold, roots[curTab.i]!))}>Make main body</Button> : null}
+                  {boards || sortedHinges(fold, curTab.i).length ? <Button type="button" variant="dark" size="xs" disabled={stale} aria-pressed={quick} title="Open Quick sort with the lines already grouped in their steps" onClick={sortAgain}><ListOrdered className="size-3.5" aria-hidden /> Sort again</Button> : null}
+                  {curTab.i > 0 && !boards ? <Button type="button" variant="dark" size="xs" onClick={() => onChange(makeMain(fold, roots[curTab.i]!))}>Make main body</Button> : null}
                 </div>
               </div>
-              {sortedHinges(fold, curTab.i).length ? (
-                <HingeList hinges={sortedFolds(fold, curTab.i)} label={label} selectedId={quick ? picked : sel?.kind === "hinge" ? sel.id : null} onSelect={(id) => setSel({ kind: "hinge", id })} onSetHinge={setHinge} onMove={(key, to) => onChange(moveHinge(fold, key, to))} kinds={ROLE_OPTIONS} kindOf={(id) => fold.panels.find((p) => p.id === id)?.role ?? "body"} onKind={(id, role) => onChange(updatePanel(fold, id, { role: role as PanelRole }))} />
+              {sortedHinges(fold, curTab.i).length && !notInBox(curTab.i) ? (
+                <HingeList hinges={sortedFolds(fold, curTab.i)} label={label} selectedId={quick ? picked : sel?.kind === "hinge" ? sel.id : null} onSelect={(id) => setSel({ kind: "hinge", id })} onSetHinge={setHinge} onMove={(key, to) => onChange(boards ? moveFoldRow(fold, key, to) : moveHinge(fold, key, to))} kinds={boards ? NO_KINDS : ROLE_OPTIONS} kindOf={(id) => fold.panels.find((p) => p.id === id)?.role ?? "body"} onKind={(id, role) => onChange(updatePanel(fold, id, { role: role as PanelRole }))} />
               ) : (
-                <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">This piece has no fold lines.</p>
+                <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">{notInBox(curTab.i) ? "Bring this part in to set up how it folds." : `This ${boards ? "part" : "piece"} has no fold lines.`}</p>
               )}
             </>
           )}
@@ -1125,9 +1327,10 @@ export function FoldSetupEditor({
         <QuickSortBar
           bottom="0px"
           closing={quickClosing}
-          items={liveQueue.map((it) => ({ id: it.key, line: it.id, label: hingeName(it.id), step: it.step, note: it.angleDeg === undefined ? undefined : foldNote(it.angleDeg) }))}
+          parts={boards !== null}
+          items={liveQueue.map((it) => movedPart(it.id) ? { id: it.key, line: it.id, label: hingeName(it.id), step: it.step, note: `to ${label(seatOf(fold, movedPart(it.id)!).onId)}`, move: true, part: partLook(movedPart(it.id)!.rootId) } : ({ id: it.key, line: it.id, label: hingeName(it.id), step: it.step, part: partLook(fold.hinges.find((h) => h.id === it.id)!.childId), note: it.angleDeg === undefined ? undefined : foldNote(it.angleDeg) }))}
           step={quickStep}
-          total={fold.hinges.length}
+          total={boards ? new Set(assemblyQueue(applyAssemblySteps(fold, liveQueue)).map((q) => q.id)).size : fold.hinges.length}
           count={stepsShown}
           onSelectStep={setQuickStep}
           onEdit={(key) => setEditHinge({ id: queue.find((x) => x.key === key)?.id ?? "", chip: key })}
@@ -1147,7 +1350,7 @@ export function FoldSetupEditor({
           onRemove={(key) => setQueue((q) => removeChip(q, key))}
           onClear={() => { setQueue([]); setQuickStep(1); setQuickCount(1); }}
           onCancel={closeQuick}
-          onApply={() => { onChange(applyFoldSteps(fold, liveQueue)); closeQuick(); }}
+          onApply={() => { onChange(boards ? applyAssemblySteps(fold, liveQueue) : applyFoldSteps(fold, liveQueue)); closeQuick(); }}
         />
       ) : null}
       {onWindows && geo.geo ? (

@@ -46,8 +46,9 @@ export interface FollowFold {
  * For boxes of several boards. Open, the boards lie next to each other and take much more room than the closed box, so the camera steps
  * back and looks at their middle, and comes closer again while the box closes. A zoom or a shift the person chose is kept on top of it.
  * Off, the camera is left alone and `own` and `show` take the view as it is.
+ * `held` = what else decides how far the boards lie apart (the folds and parts of `onlyHinges` and `onlyParts`): the camera looks again when it changes.
  */
-export function useFollowFold(viewRef: React.RefObject<CartonViewHandle | null>, geo: DielineGeometry | null, progress: number, on: boolean): FollowFold {
+export function useFollowFold(viewRef: React.RefObject<CartonViewHandle | null>, geo: DielineGeometry | null, progress: number, on: boolean, held: unknown = null): FollowFold {
   const closed = useMemo(() => (on && geo ? closedSize(geo) : null), [on, geo]);
   /** What was added to the view last time. */
   const added = useRef(NO_STEP);
@@ -66,7 +67,7 @@ export function useFollowFold(viewRef: React.RefObject<CartonViewHandle | null>,
   }, [viewRef, closed]);
   useEffect(() => {
     if (on) follow();
-  }, [on, follow, progress]);
+  }, [on, follow, progress, held]);
   const frame = useCallback(() => {
     viewRef.current?.resetView();
     added.current = NO_STEP;

@@ -168,6 +168,21 @@ describe("a part with an exact place", () => {
     close(at(90, 340, 45), { x: 50, y: 50, z: 45 });
   });
 
+  it("stays where the sheet has it while it is held back, and takes the whole fold when it is alone", () => {
+    const at = (opts: Parameters<typeof foldTree>[1]) => transformPoint(foldTree(tree, opts).get("plate")!, { x: 320, y: 45, z: 0 });
+    const top = (opts: Parameters<typeof foldTree>[1]) => transformPoint(foldTree(tree, opts).get("top")!, { x: 50, y: 120, z: 0 });
+    for (const progress of [0, 0.5, 1]) {
+      close(at({ progress, onlyHinges: ["h"], onlyParts: [] }), { x: 320, y: 45, z: 0 });
+      close(at({ progress, onlyHinges: [] }), { x: 320, y: 45, z: 0 });
+      close(top({ progress, onlyHinges: [], onlyParts: ["plate"] }), { x: 50, y: 120, z: 0 });
+    }
+    close(at({ progress: 1, onlyHinges: [], onlyParts: ["plate"] }), { x: 50, y: 30, z: 5 });
+    close(top({ progress: 1, onlyHinges: ["h"], onlyParts: [] }), { x: 50, y: 60, z: 60 });
+    // Alone it has the whole fold for its move; with the hinge the two share it as always.
+    expect(at({ progress: 0.25, onlyHinges: [], onlyParts: ["plate"] })).toEqual(at({ progress: 0.125 }));
+    expect([...foldTree(tree, { progress: 0.4, onlyHinges: ["h"], onlyParts: ["plate"] })]).toEqual([...foldTree(tree, { progress: 0.4 })]);
+  });
+
   it("folds where it lies when it has no way to go", () => {
     const stays: FoldTree = { ...tree, parts: [{ rootId: "plate", placement: { mode: "inside" }, rest: { onId: "floor", at: { x: 320, y: 45, z: 0 }, step: 1, from: { z: 0 } } }] };
     for (const progress of [0, 0.2, 0.5, 1]) close(transformPoint(foldTree(stays, { progress }).get("plate")!, { x: 320, y: 45, z: 0 }), { x: 320, y: 45, z: 0 });

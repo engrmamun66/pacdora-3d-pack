@@ -90,12 +90,16 @@ Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another siz
 - **Light**: the same as for every other box (`STUDIO_LIGHT` in `carton-view.tsx`): soft, with little from above, so a white top shows on a white backdrop. The backdrop itself is Settings > 3D view.
 
 ### 3D setup (admin)
-Step "3D setup" of the template wizard (`split-fold-editor.tsx`). It starts with the plan of the system. The first change makes it the admin's own setup; "Use automatic" goes back.
+Section "3D setup" of the edit page and step "3D setup" of the wizard. It is the fold editor of ordinary templates (`fold-setup-editor.tsx`) with `boards` given by `split-fold-editor.tsx`: the same drawing, 3D view, Quick sort, steps tables, Undo and Redo. It starts with the plan of the system. The first change makes it the admin's own setup; "Use automatic" in the menu goes back. Opening it, or pressing Apply in Quick sort without a change, changes nothing.
 
-- **Order**: one list of steps with all the folds and moves. A row can be dragged onto a step (at the same time) or between two (a step of its own); whole steps change places with the arrows; the play button shows one step on the box.
-- **Panel**: name, angle, direction, step, front of the box, base of its part.
-- **Part**: name, how it goes (in it, over it, on top, around, next to it, where the drawing has it, not in the 3D box), to which panel, how it is held and turned, where on the panel plus a shift in mm, the side it comes from, its step. Another part can be the one that lies still.
-- The edits are pure functions in `assembly-edit.ts`.
+What is different from one sheet of cardboard: the boards are parts, and next to the folds each part goes to its place in a step.
+
+- **Drawing**: every part has a colour. The black numbers are the steps of the folds, the blue number on the base of a part is the step it goes to its place in.
+- **Quick sort**: a click on a wall (drawing or 3D) adds its fold to the open step, a click on the base of a part adds the moment it goes to its place (a chip with an arrow; one per part). The steps count across all parts. What is in no step comes after them, in the order it had. "Quick sort" starts empty, "Sort again" with the steps as they are. "Strict" also holds back the parts that are in no step (`onlyParts`).
+- **Place** (`part-place-panel.tsx`, from the chip, or "Change its place" in the tab of the part): click the panel it goes to, choose a picture (in it, lid, on top, around, next to it), turn it by 90°, turn it upside down. Under "More": standing on an edge, where along the panel, a shift in mm, the side it comes from, leave it where the drawing has it, leave it out of the 3D box, let it be the part that lies still.
+- **Tabs**: one per part, with its name, where it goes, and the table of its folds. A part that is not in the 3D box has "Bring it in".
+- **Panel** (click it on the drawing): name, front of the box, base of its part.
+- The edits are pure functions in `assembly-edit.ts`; `assemblyQueue` and `applyAssemblySteps` turn a setup into the chips of Quick sort and back.
 
 The setup is stored in `StoredGeometry.assembly`, at the size of the file. Absent = automatic, so a better recogniser reaches every template that was not set up by hand. It belongs to the panels and fold lines of these boards (`setupFits`): when the lines, line roles or kinds of the pieces change so that the boards are others, the page asks to use the automatic 3D again and does not save. If the recogniser itself ever reads the boards of a saved template in another way, its page shows the automatic 3D.
 
@@ -129,7 +133,7 @@ The online design page shows the merged dieline: the papers, with the outline of
 | Papers and boards of the online design page | `apps/web/src/lib/design-sheet.ts` (tests: `design-sheet.test.ts`), drawn by `components/editor/editor-controller.ts` |
 | Artwork on the 3D box | `apps/web/src/lib/rigid-art.ts` |
 | Admin step "Pieces" | `apps/web/src/components/templates-admin/split-pieces-editor.tsx` |
-| Admin step "3D setup" | `apps/web/src/components/templates-admin/split-fold-editor.tsx`, `apps/web/src/lib/assembly-edit.ts` |
+| Admin step "3D setup" | `apps/web/src/components/templates-admin/split-fold-editor.tsx` (the boards), `fold-setup-editor.tsx` (the screen), `part-place-panel.tsx`, `apps/web/src/lib/assembly-edit.ts` |
 | Export / Import between servers | `apps/web/src/lib/template-transfer-item.ts` (the pieces and the 3D setup travel with the geometry) |
 
 ## Not there yet
