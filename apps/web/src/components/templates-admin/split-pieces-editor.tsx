@@ -1,13 +1,10 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo } from "react";
 import type { WatermarkSpec } from "@packaging/dieline-engine";
 import { PIECE_KINDS, pieceDrawings, type DielinePiece, type FlatDielineData, type PieceKind, type SheetPiece } from "@packaging/svg-import";
-import { FoldPreview } from "@/components/dielines/side-cards";
 import { MergedView } from "@/components/dielines/split-views";
-import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { fmtSize } from "@/components/dielines/info-math";
-import { rigidBox, rigidStops, WRAP_COLOR } from "@/lib/rigid-box";
 import { PIECE_LOOK } from "@/lib/split-view";
 import { InfoTip } from "./help-tip";
 
@@ -31,16 +28,12 @@ export function SplitPiecesEditor({ on, onToggle, pieces, sheet, flat, onChange,
   const listId = useId();
   const drawings = useMemo(() => (sheet ? pieceDrawings(flat, sheet) : []), [flat, sheet]);
   const groups = [...new Set(pieces.map((p) => p.group))];
-  const [show, setShow] = useState<"merged" | "3d">("merged");
-  const [progress, setProgress] = useState(1);
-  const viewRef = useRef<CartonViewHandle>(null);
-  const box = useMemo(() => (show === "3d" && drawings.length > 0 ? rigidBox(drawings) : null), [show, drawings]);
   return (
     <div className="flex flex-col gap-4">
       <label className="flex w-fit items-center gap-2 text-sm font-medium">
         <input type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} />
         Split template: {pieces.length} separate pieces
-        <InfoTip label="Split template">A box made of pieces that are cut on their own and joined by hand, such as a rigid box with hard boards and papers. Clients see the pieces next to each other and laid on each other. When the boards make a box the system knows (a lid on a base, a tray in a cover), they see it in 3D too. Turn it off for an ordinary carton whose parts only have names.</InfoTip>
+        <InfoTip label="Split template">A box made of pieces that are cut on their own and joined by hand, such as a rigid box with hard boards and papers. Clients see the pieces next to each other, laid on each other, and put together in 3D (see 3D setup). Turn it off for an ordinary carton whose parts only have names.</InfoTip>
       </label>
       {on ? (
         <div className="grid gap-5 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
@@ -65,25 +58,13 @@ export function SplitPiecesEditor({ on, onToggle, pieces, sheet, flat, onChange,
           </ol>
           <datalist id={listId}>{groups.map((g) => <option key={g} value={g} />)}</datalist>
           <div className="flex min-w-0 flex-col gap-2">
-            <div role="tablist" aria-label="What to show" className="flex w-fit rounded-lg border p-0.5 text-xs">
-              {([["merged", "Merged"], ["3d", "3D"]] as const).map(([id, text]) => (
-                <button key={id} type="button" role="tab" aria-selected={show === id} onClick={() => setShow(id)} className="rounded-md px-3 py-1 font-medium text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-selected:bg-primary aria-selected:text-primary-foreground">
-                  {text}
-                </button>
-              ))}
-            </div>
-            <div className={`flex h-[34rem] min-w-0 overflow-hidden rounded-xl ${box ? "" : "border"}`}>
+            <div className="flex h-[34rem] min-w-0 overflow-hidden rounded-xl border">
               {drawings.length === 0 ? (
                 <p className="m-auto p-6 text-sm text-muted-foreground">The pieces do not fit the drawing any more. Check the line roles.</p>
-              ) : show === "merged" ? (
-                <MergedView pieces={drawings} watermark={watermark} wheelZoom={false} />
-              ) : box ? (
-                <FoldPreview large wrapped geo={box.geo} thickness={box.thickness} color={WRAP_COLOR} stops={rigidStops(box)} progress={progress} onProgress={setProgress} watermark={watermark} viewRef={viewRef} />
               ) : (
-                <p className="m-auto max-w-sm p-6 text-center text-sm text-muted-foreground">These boards cannot be put together in 3D yet. It works for two trays named as a bottom and a top box, and for a tray with a cover box. Check what each hard board is and the name of its part.</p>
+                <MergedView pieces={drawings} watermark={watermark} wheelZoom={false} />
               )}
             </div>
-            {box && box.left.length > 0 ? <p className="text-xs text-muted-foreground">Not in the 3D view: {box.left.map((i) => `${i + 1}. ${drawings[i]!.name}`).join(", ")}</p> : null}
           </div>
         </div>
       ) : null}

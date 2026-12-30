@@ -23,6 +23,7 @@ import { ImportedPreview } from "./imported-preview";
 import { RoleSampleButton } from "./role-sample";
 import { SvgPreviewButton } from "./svg-preview";
 import { FoldSetupEditor } from "./fold-setup-editor";
+import { SplitFoldEditor } from "./split-fold-editor";
 import { SplitPiecesEditor } from "./split-pieces-editor";
 import { FoldLinesDialog } from "./fold-lines-dialog";
 import { ViewSettingsInline } from "./view-settings-dialog";
@@ -31,6 +32,8 @@ import { importedStartParams } from "@/lib/imported-start";
 import { PageHeader } from "@/components/admin/page-header";
 import { CleanupEditor } from "./cleanup-editor";
 import { linesKey } from "@/lib/fold-edit";
+import { drawnBoxOf, setupFits } from "@/lib/rigid-box";
+import { splitSource } from "@/lib/split-sheet";
 import { colorRoles, type SvgColorSettings } from "@/lib/svg-colors";
 import type { ViewSettings } from "@/lib/view-settings";
 import { TEMPLATE_STATUSES, isPublicStatus, type TemplateStatus } from "@/lib/template-status";
@@ -69,6 +72,8 @@ export interface WizardInitial {
   referenceStyles: string[];
   /** The separate pieces of a split template, or null for an ordinary one. */
   pieces: DielinePiece[] | null;
+  /** Split template: how its boards go together in 3D, set up by the admin; null = worked out by the system. */
+  assembly: FoldSetup | null;
   /** Built-in templates with a board thickness: the generator's limits (mm) and the saved default (null = the template's own). */
   material: { min: number; max: number; value: number | null } | null;
   /** The saved starting 3D view (null = standard). The fold preview starts from it and follows it when it is saved. */
@@ -238,7 +243,19 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const split = namedPieces.length > 0 && (splitChoice ?? looksSplit(found));
   const pieces = split ? namedPieces : null;
   const piecesOk = !pieces || pieces.every((p) => p.group.trim() !== "");
-  const steps = builtin ? ["Categories", "Details"] : ["Categories", "SVG file", "Clean up", "Customize", ...(found.length > 0 ? ["Pieces"] : []), ...(split ? [] : ["3D fold"]), "Details & publish"];
+  // The 3D of a split template. What the admin set up must still be for the boards of this drawing.
+  const [assembly, setAssembly] = useState<FoldSetup | null>(initial.assembly);
+  const splitParts = useMemo(() => {
+    if (!split || !dieline || !full) return null;
+    const s = splitSource(dieline, full, roles, namedPieces, refStyles);
+    return s.pieces ? { flat: s.flat, pieces: s.pieces } : null;
+  }, [split, dieline, full, roles, namedPieces, refStyles]);
+  const assemblyOk = useMemo(() => {
+    if (!split || !assembly) return true;
+    const plan = splitParts ? drawnBoxOf(splitParts).plan : null;
+    return plan !== null && setupFits(assembly, plan.setup) && validateFoldSetup(assembly).length === 0;
+  }, [split, assembly, splitParts]);
+  const steps = builtin ? ["Categories", "Details"] : ["Categories", "SVG file", "Clean up", "Customize", ...(found.length > 0 ? ["Pieces"] : []), split ? "3D setup" : "3D fold", "Details & publish"];
   const foldOk = split || (!foldStale && foldProblems.length === 0);
 
   // The dieline at the size new projects start with: window holes are placed on it (they need panels, so a built-in template or a 3D fold).
@@ -266,13 +283,13 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const snapshot = JSON.stringify({
     name: name.trim(), slug, description: description.trim(), src: sourceUrl.trim(), status, sortOrder,
     cats: [...categoryIds].sort(), roles: sortedRoles(roles), opts, dt: defaultThickness, win: windows,
-    newSvg: text !== null, ex: [...excluded].sort((a, b) => a - b), bg: bgFile ? "new" : bgRemoved ? "removed" : "same", fold, refs: [...refStyles].sort(), le: lineEdits, pcs: plainPieces(pieces),
+    newSvg: text !== null, ex: [...excluded].sort((a, b) => a - b), bg: bgFile ? "new" : bgRemoved ? "removed" : "same", fold, refs: [...refStyles].sort(), le: lineEdits, pcs: plainPieces(pieces), asm: split ? assembly : null,
   });
   const [baseline] = useState(() =>
     JSON.stringify({
       name: initial.name.trim(), slug: initial.slug, description: initial.description.trim(), src: initial.sourceUrl.trim(), status: initial.status, sortOrder: initial.sortOrder,
       cats: [...initial.categoryIds].sort(), roles: sortedRoles(initial.roles), opts: initial.options, dt: initial.material?.value ?? null, win: initial.windows,
-      newSvg: false, ex: [...initial.excluded].sort((a, b) => a - b), bg: "same", fold: initial.fold, refs: [...initial.referenceStyles].sort(), le: {}, pcs: plainPieces(initial.pieces),
+      newSvg: false, ex: [...initial.excluded].sort((a, b) => a - b), bg: "same", fold: initial.fold, refs: [...initial.referenceStyles].sort(), le: {}, pcs: plainPieces(initial.pieces), asm: initial.assembly,
     }),
   );
   const dirty = mode === "create" || snapshot !== baseline;
@@ -284,7 +301,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const toggleNav = () => navPref.write(navShut ? "open" : "shut");
   useEffect(() => {
     if (mode !== "edit") return;
-    const ids = ["sec-details", "sec-categories", "sec-lines", "sec-pieces", "sec-fold", "sec-windows", "sec-view"];
+    const ids = ["sec-details", "sec-categories", "sec-lines", "sec-pieces", "sec-3d", "sec-fold", "sec-windows", "sec-view"];
     const els = ids.map((id) => document.getElementById(id)).filter((e): e is HTMLElement => e !== null);
     // The section crossing the upper third of the screen is the current one.
     const io = new IntersectionObserver(
@@ -313,6 +330,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     stepName === "Customize" ? dieline !== null && cleaned.error === null && hasCut && hasClosedCut :
     stepName === "Pieces" ? piecesOk :
     stepName === "3D fold" ? foldOk && windowProblems.length === 0 :
+    stepName === "3D setup" ? assemblyOk :
     true;
   const blocker =
     stepName === "Categories" && categoryIds.length === 0 ? "Choose at least one category." :
@@ -321,6 +339,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     stepName === "Customize" && !hasCut ? "Mark at least one line style as Cut." :
     stepName === "Customize" && !hasClosedCut ? "The Cut lines must include a closed outline." :
     stepName === "Pieces" && !piecesOk ? "Name the part of the box for every piece." :
+    stepName === "3D setup" && !assemblyOk ? "The 3D setup is not for these boards. Use the automatic 3D again." :
     stepName === "3D fold" && windowProblems.length > 0 ? "A window hole does not fit the dieline. Open Window holes and fix it." :
     stepName === "3D fold" && !foldOk ? (foldStale ? "Detect the panels again, or make the template flat only." : "Fix the problems in the 3D fold.") : null;
 
@@ -396,6 +415,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         roles,
         fold: foldOk && !split ? fold : null,
         pieces,
+        assembly: split ? assembly : null,
         referenceStyles: refStyles,
         // Without a usable dieline (no 3D fold yet) there is nothing to send: the server keeps or clears them itself.
         ...(windowGeo.geo || windows.length === 0 ? { windows } : {}),
@@ -423,7 +443,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   }
 
   const saveShortcut = useEffectEvent(() => {
-    if (!saving && dirty && nameOk && slugOk && sourceOk && categoryIds.length > 0 && (builtin || (hasCut && hasClosedCut && foldOk && piecesOk))) void save();
+    if (!saving && dirty && nameOk && slugOk && sourceOk && categoryIds.length > 0 && (builtin || (hasCut && hasClosedCut && foldOk && piecesOk && assemblyOk))) void save();
   });
   useEffect(() => {
     if (mode !== "edit") return;
@@ -677,6 +697,15 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       />
     </section>
   ) : null;
+  const assemblySection = split && splitParts ? (
+    <section aria-labelledby="s-3d" className="flex flex-col gap-4">
+      <div className={`flex items-center gap-1.5 ${mode === "edit" ? sectionBar : ""}`}>
+        <h2 id="s-3d" className="text-lg font-semibold">3D setup</h2>
+        <InfoTip label="3D setup">How the boards of this box fold and go together, step by step. Clients see it in 3D at every size of the box.</InfoTip>
+      </div>
+      <SplitFoldEditor source={splitParts} assembly={assembly} onChange={setAssembly} watermark={watermark} />
+    </section>
+  ) : null;
   const foldSection = flat && !split ? (
     <section aria-label="3D fold" className="flex flex-col gap-4">
       <FoldSetupEditor flat={flat} fold={fold} stale={foldStale} startView={startView} watermark={watermark} windows={windows} onWindows={setWindows} {...(mode === "edit" ? { memoryKey: initial.slug } : {})} onQuickChange={setQuickOpen} {...(canClean ? { onEditLines: () => setLinesOpen(true) } : {})} onChange={(f) => { setFold(f); setFoldKey(flatKey); }} />
@@ -853,6 +882,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       !builtin && !hasCut ? "Mark at least one line style as Cut." : null,
       !builtin && hasCut && !hasClosedCut ? "The Cut lines must include a closed outline." : null,
       !builtin && !piecesOk ? "Name the part of the box for every piece." : null,
+      !builtin && !assemblyOk ? "The 3D setup is not for these boards: use the automatic 3D again." : null,
       !builtin && !split && foldStale ? "The lines changed: detect the 3D fold again, or make the template flat only." : null,
       !builtin && !split && !foldStale && foldProblems.length ? "Fix the problems in the 3D fold." : null,
       windowProblems.length > 0 ? `A window hole does not fit: ${windowProblems[0]!.message}` : null,
@@ -862,7 +892,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     const sections = [
       { id: "sec-details", label: "Details" },
       { id: "sec-categories", label: "Categories" },
-      ...(builtin ? [] : [...(dieline ? [{ id: "sec-lines", label: "Line roles" }, ...(piecesSection ? [{ id: "sec-pieces", label: "Pieces" }] : []), ...(foldSection ? [{ id: "sec-fold", label: "3D fold" }] : [])] : [])]),
+      ...(builtin ? [] : [...(dieline ? [{ id: "sec-lines", label: "Line roles" }, ...(piecesSection ? [{ id: "sec-pieces", label: "Pieces" }] : []), ...(assemblySection ? [{ id: "sec-3d", label: "3D setup" }] : []), ...(foldSection ? [{ id: "sec-fold", label: "3D fold" }] : [])] : [])]),
       ...(builtin ? [{ id: "sec-windows", label: "Window holes" }] : []), // other templates set them from the 3D fold editor
       ...(builtin || (initial.fold && !split) ? [{ id: "sec-view", label: "Starting 3D view" }] : []),
     ];
@@ -915,6 +945,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
             <div id="sec-categories" className={card}>{categoriesSection}</div>
             {!builtin && customizeSection ? <div id="sec-lines" className={card}>{customizeSection}</div> : null}
             {!builtin && piecesSection ? <div id="sec-pieces" className={card}>{piecesSection}</div> : null}
+            {!builtin && assemblySection ? <div id="sec-3d" className={card}>{assemblySection}</div> : null}
             {!builtin && foldSection ? <div id="sec-fold" className={card}>{foldSection}</div> : null}
             {builtin ? <div id="sec-windows" className={card}>{windowsSection}</div> : null}
             {builtin || (initial.fold && !split) ? (
@@ -986,6 +1017,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       {stepName === "Clean up" ? cleanupSection : null}
       {stepName === "Customize" ? customizeSection : null}
       {stepName === "Pieces" ? piecesSection : null}
+      {stepName === "3D setup" ? assemblySection : null}
       {stepName === "3D fold" ? foldSection : null}
       {stepName === "Details" || stepName === "Details & publish" ? (
         <section aria-labelledby="s-det" className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">

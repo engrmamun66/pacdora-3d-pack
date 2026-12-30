@@ -38,7 +38,7 @@ export async function getPublicCatalogue(): Promise<{ templates: PublicTemplate[
         where: { published: true },
         orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
         select: {
-          id: true, name: true, description: true, source: true, generatorId: true, defaultParameters: true, thumbnail: true, hasFold: true, productImageKey: true, productImageKeys: true,
+          id: true, name: true, description: true, source: true, generatorId: true, defaultParameters: true, thumbnail: true, hasFold: true, splitPieces: true, productImageKey: true, productImageKeys: true,
           categories: { where: { active: true }, select: { kind: true, slug: true } },
         },
       }),
@@ -50,7 +50,7 @@ export async function getPublicCatalogue(): Promise<{ templates: PublicTemplate[
       description: t.description,
       source: t.source === "svg" ? "svg" : "builtin",
       thumbnail: t.source === "svg" ? (t.thumbnail ? svgDataUrl(t.thumbnail) : null) : tryThumbnail(t.generatorId, t.defaultParameters),
-      has3d: t.source !== "svg" || t.hasFold,
+      has3d: t.source !== "svg" || t.hasFold || t.splitPieces > 0,
       productImages: shownProductImages(t).map((key) => productImageUrl(t.id, key)),
       categoryKeys: t.categories.map((c) => `${c.kind}:${c.slug}`),
     }));

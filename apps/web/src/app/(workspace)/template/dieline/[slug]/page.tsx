@@ -59,7 +59,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
       <DielineWorkspace
         mode={{ kind: "create", presetId: row.id }}
         generatorId={IMPORTED_GENERATOR_ID}
-        imported={{ templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces }}
+        imported={{ templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces, assembly: imported.assembly }}
         initialView={readViewSettings(row.viewSettings)}
         initialWindows={readTemplateWindows(row.windows)}
         initialTab={initialTab}

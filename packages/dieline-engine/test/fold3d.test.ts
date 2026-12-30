@@ -159,4 +159,17 @@ describe("a part with an exact place", () => {
     close(transformPoint(world, { x: 320, y: 45, z: 0 }), { x: 50, y: 55, z: 30 });
     expect(transformDirection(world, PRINTED_NORMAL).y).toBeCloseTo(-1, 6); // its printed side looks away from the panel it lies on
   });
+
+  it("stands on its lower edge and turns about the upright", () => {
+    const stand = (spin: number): FoldTree => ({ ...tree, parts: [{ rootId: "plate", placement: { mode: "inside" }, rest: { onId: "floor", at: { x: 50, y: 30, z: 45 }, turn: { x: -90, spin }, step: 1 } }] });
+    const at = (spin: number, x: number, y: number) => transformPoint(foldTree(stand(spin), { progress: 1 }).get("plate")!, { x, y, z: 0 });
+    close(at(0, 320, 90), { x: 50, y: 30, z: 0 }); // its lower edge on the sheet is down
+    close(at(0, 340, 45), { x: 70, y: 30, z: 45 });
+    close(at(90, 340, 45), { x: 50, y: 50, z: 45 });
+  });
+
+  it("folds where it lies when it has no way to go", () => {
+    const stays: FoldTree = { ...tree, parts: [{ rootId: "plate", placement: { mode: "inside" }, rest: { onId: "floor", at: { x: 320, y: 45, z: 0 }, step: 1, from: { z: 0 } } }] };
+    for (const progress of [0, 0.2, 0.5, 1]) close(transformPoint(foldTree(stays, { progress }).get("plate")!, { x: 320, y: 45, z: 0 }), { x: 320, y: 45, z: 0 });
+  });
 });

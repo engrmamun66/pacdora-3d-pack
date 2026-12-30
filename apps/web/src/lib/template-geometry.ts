@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { ImportedDielineError, MAX_FOLDS_PER_LINE, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
-import { MAX_PIECES, PIECE_KINDS, SvgImportError, applyLineEdits, excludePaths, sheetPieces, toFlatDieline, type DielinePiece, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
+import { ImportedDielineError, MAX_FOLDS_PER_LINE, MAX_FOLD_PARTS, SEAT_ALIGNS, SEAT_LEVELS, SEAT_POSES, SEAT_SIDES, SEAT_TURNS, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
+import { MAX_PIECES, PIECE_KINDS, SvgImportError, applyLineEdits, excludePaths, pieceDrawings, sheetPieces, toFlatDieline, type DielinePiece, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
+import { drawnBoxOf, rigidBox } from "@/lib/rigid-box";
+import { splitSource } from "@/lib/split-sheet";
 import { thumbnailSvg } from "@/lib/template-import";
 
 /** What `template.geometry` holds for an imported (SVG) template. */
@@ -19,6 +21,8 @@ export interface StoredGeometry {
   referenceStyles: string[];
   /** Split template: the separate pieces of the drawing, in its order. Absent = an ordinary template. */
   pieces?: DielinePiece[];
+  /** Split template: how its boards fold and go together in 3D, set up by the admin at the size of the drawing. Absent = the system works it out. */
+  assembly?: FoldSetup;
 }
 
 /** The pieces of a split template as they come from the browser or an export file. */
@@ -41,6 +45,20 @@ const constructionSchema = z.object({
 
 /** A distance or shift of an extra part, in mm. */
 const partShift = z.number().finite().min(-5000).max(5000);
+
+/** Where a board of a split template goes in its 3D box (see engine PartSeat). */
+const seatSchema = z.object({
+  onId: z.string().min(1).max(40),
+  level: z.enum(SEAT_LEVELS),
+  pose: z.enum(SEAT_POSES).optional(),
+  turn: z.literal(SEAT_TURNS).optional(),
+  face: z.literal(SEAT_TURNS).optional(),
+  x: z.enum(SEAT_ALIGNS).optional(),
+  y: z.enum(SEAT_ALIGNS).optional(),
+  shift: z.object({ x: partShift.optional(), y: partShift.optional(), z: partShift.optional() }).optional(),
+  from: z.enum(SEAT_SIDES).optional(),
+  step: z.number().int().min(1).max(100),
+});
 
 const foldSchema = z.object({
   rootId: z.string().min(1).max(40),
@@ -68,9 +86,10 @@ const foldSchema = z.object({
         name: z.string().trim().min(1).max(40).optional(),
         timing: z.enum(["together", "after"]).optional(),
         link: z.object({ mode: z.enum(["follow", "own", "fixed"]).optional(), swap: z.boolean().optional() }).optional(),
+        seat: seatSchema.optional(),
       }),
     )
-    .max(8)
+    .max(MAX_FOLD_PARTS)
     .optional(),
   mainName: z.string().trim().min(1).max(40).optional(),
   panels: z
@@ -101,6 +120,9 @@ const foldSchema = z.object({
     .max(400),
 });
 
+/** The admin's 3D setup of a split template was made for other boards. */
+export const OTHER_BOARDS = "The boards changed after the 3D was set up. Use the automatic 3D again, then set it up for these boards.";
+
 const MAX_GEOMETRY_JSON = 6_000_000;
 
 /** Merge the admin's choices over the heuristic suggestions; every style gets a role, and one must be Cut. */
@@ -124,6 +146,8 @@ export interface GeometryInput {
   referenceStyles: string[];
   /** Split template: its pieces. Null, empty or absent = an ordinary template. */
   pieces?: readonly DielinePiece[] | null | undefined;
+  /** Split template: the admin's 3D setup of its boards, unchecked. Null or absent = the system works it out. */
+  assembly?: unknown;
 }
 
 /**
@@ -161,7 +185,7 @@ export function buildStoredGeometry(imported: ImportedDieline, input: GeometryIn
     throw e;
   }
 
-  // A split template is flat only: the fold setup knows one board, not boards with papers on them.
+  // A split template has no fold of its sheet: its boards fold on their own and are put together (`assembly`).
   const pieces = input.pieces && input.pieces.length > 0 ? [...input.pieces] : null;
   if (pieces && !sheetPieces(dieline, roles, pieces)) return { ok: false, message: "The pieces do not fit this drawing: each one needs its own closed cut outline, next to the others. Check the line roles, or turn Split template off." };
 
@@ -187,10 +211,22 @@ export function buildStoredGeometry(imported: ImportedDieline, input: GeometryIn
     fold = f.data;
   }
 
+  let assembly: FoldSetup | null = null;
+  if (pieces && input.assembly !== undefined && input.assembly !== null) {
+    const a = foldSchema.safeParse(input.assembly);
+    if (!a.success) return { ok: false, message: "The 3D setup data is not valid. Use the automatic 3D again." };
+    const problems = validateFoldSetup(a.data);
+    if (problems.length) return { ok: false, message: problems[0]! };
+    const source = splitSource(dieline, base, roles, pieces);
+    const box = drawnBoxOf(source);
+    if (rigidBox(pieceDrawings(source.flat, source.pieces!), box.thickness, { setup: a.data, drawn: { box } })?.by !== "admin") return { ok: false, message: OTHER_BOARDS };
+    assembly = a.data;
+  }
+
   // Only styles that really are ignored can be kept as reference.
   const referenceStyles = [...new Set(input.referenceStyles)].filter((k) => roles[k] === "ignore");
 
-  const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options: input.options, fold, referenceStyles, ...(pieces ? { pieces } : {}) };
+  const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options: input.options, fold, referenceStyles, ...(pieces ? { pieces } : {}), ...(assembly ? { assembly } : {}) };
   if (JSON.stringify(geometry).length > MAX_GEOMETRY_JSON) return { ok: false, message: "This dieline is too detailed to store. Simplify the SVG and try again." };
   return { ok: true, geometry, thumbnail: thumbnailSvg(dieline, roles) };
 }

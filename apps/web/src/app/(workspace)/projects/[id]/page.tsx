@@ -31,7 +31,7 @@ async function ProjectView({ params, searchParams }: { params: PageProps<"/proje
     <DielineWorkspace
       mode={{ kind: "edit", projectId: project.id }}
       generatorId={project.doc.template.generatorId}
-      {...(imported ? { imported: { templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces } } : {})}
+      {...(imported ? { imported: { templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces, assembly: imported.assembly } } : {})}
       initialView={readViewSettings(project.template.viewSettings)}
       modelId={project.doc.template.presetId}
       title={project.name}

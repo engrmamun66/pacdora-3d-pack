@@ -111,11 +111,14 @@ export interface PartRest {
   readonly onId: string;
   /** Where the middle of the part's base panel goes, in the flat frame of that panel: x and y on the sheet, z above its inside face (mm). */
   readonly at: { readonly x: number; readonly y: number; readonly z: number };
-  /** Turn about that middle in degrees: first in the plane of the sheet (z), then about the x axis (180 = upside down, a lid). */
-  readonly turn?: { readonly x?: number; readonly z?: number };
+  /**
+   * Turn about that middle in degrees: first in the plane of the sheet (z), then about the x axis (180 = upside down, a lid;
+   * -90 = standing on its lower edge), then about the upright axis of the panel it goes to (spin).
+   */
+  readonly turn?: { readonly x?: number; readonly z?: number; readonly spin?: number };
   /** The fold step it moves in. Numbered together with the steps of the hinges. */
   readonly step: number;
-  /** It comes straight to its place from this far (mm, same frame as `at`). Absent = from above. */
+  /** It comes straight to its place from this far (mm, same frame as `at`). Absent = from above; all 0 = it has no way to go. */
   readonly from?: { readonly x?: number; readonly y?: number; readonly z?: number };
 }
 

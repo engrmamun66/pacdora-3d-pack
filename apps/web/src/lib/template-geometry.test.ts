@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { detectFoldSetup, type FlatDieline } from "@packaging/dieline-engine";
-import { importSvg, suggestRoles, toFlatDieline } from "@packaging/svg-import";
+import { findPieces, importSvg, suggestRoles, toFlatDieline } from "@packaging/svg-import";
+import { placeItem, setSeat } from "./assembly-edit";
 import { applyFoldSteps } from "./fold-edit";
-import { buildStoredGeometry } from "./template-geometry";
+import { drawnBoxOf } from "./rigid-box";
+import { splitSource } from "./split-sheet";
+import { buildStoredGeometry, OTHER_BOARDS } from "./template-geometry";
+import { readTransferItem, transferItem } from "./template-transfer-item";
 
 describe("the fold setup of a saved template", () => {
   // Three panels in a row, two fold lines.
@@ -25,5 +29,54 @@ describe("the fold setup of a saved template", () => {
   it("refuses folds of a line that are not one after the other", () => {
     const wrong = { ...setup, hinges: setup.hinges.map((h) => (h.id === line ? { ...h, order: 1, earlier: [{ order: 2, angleDeg: 90 }] } : h)) };
     expect(save(wrong)).toMatchObject({ ok: false });
+  });
+});
+
+describe("the 3D setup of a saved split template", () => {
+  const options = { unit: "mm", scale: 1, pxPerInch: 96 } as const;
+  /** A board with a floor of w x h and walls of height z, its corners cut out. */
+  const tray = (name: string, x: number, w: number, h: number, z: number) => {
+    const [X, H] = [x + w + 2 * z, h + 2 * z];
+    const cut = `M${x} 0H${X}V${H}H${x}Z` + [z, H - z].map((y) => `M${x} ${y}H${x + z}M${X - z} ${y}H${X}`).join("") + [x + z, X - z].map((v) => `M${v} 0V${z}M${v} ${H - z}V${H}`).join("");
+    const folds = [z, H - z].map((y) => `M${x + z} ${y}H${X - z}`).join("") + [x + z, X - z].map((v) => `M${v} ${z}V${H - z}`).join("");
+    return `<g data-name="Hard board paper of ${name}"><path d="${cut}" stroke="#ff0000" fill="none"/><path d="${folds}" stroke="#0000ff" stroke-dasharray="2 2" fill="none"/></g>`;
+  };
+  const d = importSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 250">${tray("bottom box", 0, 184, 104, 42)}${tray("top box", 300, 190, 110, 44)}</svg>`, options);
+  const roles = suggestRoles(d.styles);
+  const pieces = findPieces(d, roles);
+  const save = (assembly: unknown, kinds = pieces) => buildStoredGeometry(d, { options, excluded: [], roles, referenceStyles: [], pieces: kinds, assembly });
+  const { setup } = drawnBoxOf(splitSource(d, d, roles, pieces)).plan!;
+  const lid = setup.parts![0]!.rootId;
+  const own = setSeat(placeItem(setup, setup.hinges[0]!.id, 9), lid, { x: "after", shift: { z: 5 } });
+
+  it("is kept as the admin made it", () => {
+    const r = save(own);
+    if (!r.ok) throw new Error(r.message);
+    expect(r.geometry.assembly).toEqual(own);
+    expect(r.geometry.fold).toBeNull();
+  });
+
+  it("is not stored when the automatic one is used", () => {
+    for (const none of [null, undefined]) {
+      const r = save(none);
+      expect(r.ok && "assembly" in r.geometry).toBe(false);
+    }
+  });
+
+  it("is refused for other boards and for a place that is not known", () => {
+    const { panels, hinges } = own;
+    expect(save({ ...own, panels: panels.map((p) => ({ ...p, id: `x${p.id}` })), hinges: hinges.map((h) => ({ ...h, parentId: `x${h.parentId}`, childId: `x${h.childId}` })), rootId: `x${own.rootId}`, parts: [] })).toEqual({ ok: false, message: expect.any(String) });
+    expect(save(own, pieces.map((p, i) => (i === 1 ? { ...p, kind: "outside" as const } : p)))).toEqual({ ok: false, message: OTHER_BOARDS });
+    expect(save({ ...own, parts: [{ ...own.parts![0]!, seat: { ...own.parts![0]!.seat!, level: "somewhere" } }] }).ok).toBe(false);
+    expect(save({ ...own, parts: [{ ...own.parts![0]!, seat: { ...own.parts![0]!.seat!, onId: lid } }] }).ok).toBe(false);
+  });
+
+  it("travels to another server", () => {
+    const r = save(own);
+    if (!r.ok) throw new Error(r.message);
+    const row = { id: "lid-box", name: "Lid box", description: "", sourceUrl: null, status: "draft", sortOrder: 1, updatedAt: new Date("2026-12-30T10:00:00Z"), geometry: r.geometry, viewSettings: null, windows: null, productArtworkId: null, productArtworkScale: 0.4, categories: [] };
+    const there = readTransferItem(JSON.parse(JSON.stringify(transferItem(row, { background: null, productImage: null, moreImages: [] }))));
+    if (!there.ok) throw new Error(there.message);
+    expect(there.item.geometry.assembly).toEqual(own);
   });
 });

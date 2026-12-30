@@ -61,7 +61,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
       viewer={{ name: user.name, email: user.email, image: user.image ?? null }}
       name={project.name}
       generatorId={project.doc.template.generatorId}
-      {...(imported ? { imported: { templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces } } : {})}
+      {...(imported ? { imported: { templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces, assembly: imported.assembly } } : {})}
       initialView={readViewSettings(project.template.viewSettings)}
       params={project.doc.template.params}
       windows={(project.doc.windows ?? []) as WindowSpec[]}

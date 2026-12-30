@@ -1,5 +1,5 @@
 import { ParamValidationError, createImportedGenerator, importedCutSize, importedDefaults, type DielineGeometry, type FlatDieline, type FoldSetup, type GeneratorDefinition, type ParamDescriptor } from "@packaging/dieline-engine";
-import { planSplit, resizeSplit, type BoxSize, type FlatDielineData, type ResizedSplit, type SheetPiece, type SplitPlan } from "@packaging/svg-import";
+import { arrowSizes, planSplit, resizeSplit, sheetPieces, toFlatDieline, type BoxSize, type DielinePiece, type FlatDielineData, type ImportedDieline, type ResizedSplit, type Role, type SheetPiece, type SplitPlan } from "@packaging/svg-import";
 
 /**
  * A split template (a rigid box in separate pieces) in the size the customer asks for. The generator of an imported dieline scales or folds
@@ -12,7 +12,15 @@ export interface ImportedLike {
   templateId?: string;
   flat: unknown;
   fold?: FoldSetup | null;
+  /** How the boards of a split template fold and go together in 3D, when the admin set it up. */
+  assembly?: FoldSetup | null;
   pieces?: readonly SheetPiece[] | null;
+}
+
+/** The lines of a stored split template and its pieces on the sheet. `full` = the drawing with its size arrows. `pieces` is null when they do not fit the drawing. */
+export function splitSource(dieline: ImportedDieline, full: ImportedDieline, roles: Record<string, Role>, pieces: readonly DielinePiece[], reference: readonly string[] = []): { flat: FlatDielineData; pieces: SheetPiece[] | null } {
+  const sizes = arrowSizes(full);
+  return { flat: { ...toFlatDieline(dieline, roles, [...reference]), ...(sizes ? { sizes } : {}) }, pieces: sheetPieces(dieline, roles, pieces) };
 }
 
 /** Hard board of rigid boxes, mm. */
@@ -69,6 +77,8 @@ function sizeOf(plan: SplitPlan, params: Record<string, unknown>): BoxSize {
 interface Made extends Pick<ResizedSplit, "arrows"> {
   flat: FlatDielineData;
   pieces: readonly SheetPiece[];
+  /** Where the points of each piece went, from its own corner. Null = the sheet is as the file has it (or scaled as a whole). */
+  moves: ResizedSplit["moves"] | null;
 }
 const made = new WeakMap<SplitPlan, Map<string, Made>>();
 
@@ -82,7 +92,7 @@ function makeSheet(src: ImportedLike, plan: SplitPlan, size: BoxSize): Made {
     const drawn = size.length === plan.size.length && size.width === plan.size.width && size.height === plan.size.height && size.thickness === plan.size.thickness;
     const next = resizeSplit(plan, size);
     // The size of the file is the file itself. Its other lines (reference, safe area) belong to no piece, so they do not move with one.
-    sheet = drawn ? { flat, pieces: src.pieces!, arrows: next.arrows } : { flat: { cut: next.cut, crease: next.crease, bleed: next.bleed, guide: [] }, pieces: next.pieces, arrows: next.arrows };
+    sheet = drawn ? { flat, pieces: src.pieces!, arrows: next.arrows, moves: null } : { flat: { cut: next.cut, crease: next.crease, bleed: next.bleed, guide: [] }, pieces: next.pieces, arrows: next.arrows, moves: next.moves };
     if (known.size >= 6) known.delete(known.keys().next().value!);
     known.set(key, sheet);
   }
@@ -92,7 +102,7 @@ function makeSheet(src: ImportedLike, plan: SplitPlan, size: BoxSize): Made {
 /** The lines and pieces of a split template at the size a sheet was generated with (`params` of that sheet), and the thickness of its boards. */
 export function splitSheet(src: ImportedLike, params: Record<string, unknown>): Made & { thickness: number } {
   const plan = splitPlanOf(src);
-  if (!plan) return { flat: src.flat as FlatDielineData, pieces: src.pieces ?? [], arrows: null, thickness: 2 };
+  if (!plan) return { flat: src.flat as FlatDielineData, pieces: src.pieces ?? [], arrows: null, moves: null, thickness: 2 };
   const size = sizeOf(plan, params);
   return { ...makeSheet(src, plan, size), thickness: size.thickness };
 }

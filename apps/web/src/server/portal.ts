@@ -240,7 +240,7 @@ export interface PortalScene {
   generatorId: string;
   params: Record<string, number | string | boolean>;
   windows: WindowSpec[];
-  imported: { templateId: string; flat: FlatDieline; fold: FoldSetup | null; pieces: SheetPiece[] | null } | null;
+  imported: { templateId: string; flat: FlatDieline; fold: FoldSetup | null; pieces: SheetPiece[] | null; assembly: FoldSetup | null } | null;
   artwork: Artwork;
   threeD: ProjectDoc["threeD"];
   /** The board family saved with the design; null = read it from the thickness. */
@@ -282,7 +282,7 @@ export async function loadPortalScene(owner: PortalOwner, projectId: string): Pr
   if (doc.template.generatorId === IMPORTED_GENERATOR_ID) {
     const src = await loadImportedSource(doc.template.presetId);
     if (!src) return null;
-    imported = { templateId: src.templateId, flat: src.flat as FlatDieline, fold: (src.fold ?? null) as FoldSetup | null, pieces: src.pieces ?? null };
+    imported = { templateId: src.templateId, flat: src.flat as FlatDieline, fold: (src.fold ?? null) as FoldSetup | null, pieces: src.pieces ?? null, assembly: src.assembly ?? null };
   }
   const scene: PortalScene = {
     generatorId: doc.template.generatorId,

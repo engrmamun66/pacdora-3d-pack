@@ -301,6 +301,7 @@ export function planSplit(flat: FlatDielineData, sheet: readonly SheetPiece[]): 
   const readings = new Map<PieceDrawing, [Span[], Span[]][]>();
   // Trays first: a wall as high as the box follows its height, a lower one (a shallow lid) keeps its own.
   let minHeight = 5;
+  const lids: number[] = [];
   const sums: { value: number; grow: Growth }[] = [];
   for (const { p, x, y } of trays) {
     const low = Math.max(x[1]!, y[1]!);
@@ -310,7 +311,10 @@ export function planSplit(flat: FlatDielineData, sheet: readonly SheetPiece[]): 
     const spans = ([[x, turned ? "width" : "length"], [y, turned ? "length" : "width"]] as const).map(([at, floor]) =>
       at.slice(1).map((to, i): Span => ({ from: at[i]!, to, of: i === 1 ? floor : deep ? "height" : null, grow: i === 1 ? only(floor) : deep ? only("height") : FIXED }))) as [Span[], Span[]];
     readings.set(p.drawing, [spans]);
-    if (!deep) minHeight = Math.max(minHeight, low);
+    if (!deep) {
+      minHeight = Math.max(minHeight, low);
+      lids.push(low);
+    }
     if (base && p !== base.p && /top|lid/i.test(p.drawing.group)) sums.push({ value: size.height + low, grow: only("height", deep ? 2 : 1) });
   }
   for (const p of pieces) if (p.drawing.kind === "board" && !readings.has(p.drawing)) readings.set(p.drawing, p.parts.map((q) => readPart(q, size, true, sums, [[], []])));
@@ -371,7 +375,9 @@ export function planSplit(flat: FlatDielineData, sheet: readonly SheetPiece[]): 
   }
 
   // A long stretch that is none of the sizes: this box is built in a way that is not understood, so it stays as it is.
-  if ([...readings.values()].flat(2).some((list) => list.some((s) => s.of === null && s.grow.thickness === 0 && s.to - s.from > 45))) return null;
+  // The wall of a shallow lid, and the paper on it, keep their own height on purpose.
+  const lidWall = (v: number) => lids.some((low) => v > low - 1 && v < low + thickness + 1);
+  if ([...readings.values()].flat(2).some((list) => list.some((s) => s.of === null && s.grow.thickness === 0 && s.to - s.from > 45 && !lidWall(s.to - s.from)))) return null;
 
   // The floor of the paper around the tray: as long as the floor of the tray, or two boards longer.
   const wrap = base && [...under].find(([paper, on]) => paper.kind === "outside" && on.some((b) => b.board === base.p.drawing))?.[0];
@@ -469,6 +475,8 @@ export interface ResizedSplit {
   crease: Lines;
   bleed: Lines;
   pieces: SheetPiece[];
+  /** For every piece: where points of the drawing go (x, y, x, y..., from the corner of the piece before and after). Points of one shape belong together. */
+  moves: ((pts: readonly number[]) => number[])[];
   /** Where the three sizes can be read on the tray. */
   arrows: { length: Arrow; width: Arrow; height: Arrow } | null;
 }
@@ -489,12 +497,20 @@ export function resizeSplit(plan: SplitPlan, size: BoxSize): ResizedSplit {
         return { closed: l.closed, pts: l.pts.map((v, i) => (i % 2 ? y : x).move(v)) };
       });
       const [cut, crease, bleed] = [move(part.cut), move(part.crease), move(part.bleed)];
-      return { cut, crease, bleed, area: areaOf([...cut, ...crease, ...bleed]), folds: [x, y].map(({ move: to }, axis) => part.spans[axis]!.map((q) => to(q.to))) };
+      return { to: [x.move, y.move] as const, cut, crease, bleed, area: areaOf([...cut, ...crease, ...bleed]), folds: [x, y].map(({ move: to }, axis) => part.spans[axis]!.map((q) => to(q.to))) };
     });
     const places = arrange(parts.map((p) => ({ x: p.x + p.area.x, y: p.y + p.area.y, w: p.area.w, h: p.area.h })), parted.map((p) => p.area));
     const put = (key: "cut" | "crease" | "bleed") => parted.flatMap((p, i) => p[key].map((l) => ({ closed: l.closed, pts: l.pts.map((v, k) => v + (k % 2 ? places[i]!.y - p.area.y : places[i]!.x - p.area.x)) })));
     const [cut, crease, bleed] = [put("cut"), put("crease"), put("bleed")];
-    return { cut, crease, bleed, area: areaOf([...cut, ...crease, ...bleed]), folds: parted[0]!.folds };
+    const area = areaOf([...cut, ...crease, ...bleed]);
+    const move = (pts: readonly number[]): number[] => {
+      const o = areaOf([{ closed: false, pts: [...pts] }]);
+      const far = (p: Part) => Math.hypot(Math.max(0, p.x - o.x - o.w / 2, o.x + o.w / 2 - p.x - p.w), Math.max(0, p.y - o.y - o.h / 2, o.y + o.h / 2 - p.y - p.h));
+      const i = parts.reduce((best, p, k) => (far(p) < far(parts[best]!) ? k : best), 0);
+      const [part, next, place] = [parts[i]!, parted[i]!, places[i]!];
+      return pts.map((v, k) => (k % 2 ? next.to[1](v - part.y) + place.y - next.area.y - area.y : next.to[0](v - part.x) + place.x - next.area.x - area.x));
+    };
+    return { cut, crease, bleed, area, move, folds: parted[0]!.folds };
   });
   const places = arrange(plan.pieces.map((p) => p.piece.area), made.map((m) => m.area));
   const put = (key: "cut" | "crease" | "bleed") => made.flatMap((m, i) => m[key].map((l) => ({ closed: l.closed, pts: l.pts.map((v, k) => v + (k % 2 ? places[i]!.y - m.area.y : places[i]!.x - m.area.x)) })));
@@ -507,5 +523,5 @@ export function resizeSplit(plan: SplitPlan, size: BoxSize): ResizedSplit {
     const down = x1 + (x2 - x1) * 0.3;
     arrows = { length: [x1, low, x2, low], width: [down, y1, down, y2], height: [x, high, x1, high] };
   }
-  return { cut: put("cut"), crease: put("crease"), bleed: put("bleed"), pieces: plan.pieces.map((p, i) => ({ ...p.piece, area: { ...places[i]!, w: made[i]!.area.w, h: made[i]!.area.h } })), arrows };
+  return { cut: put("cut"), crease: put("crease"), bleed: put("bleed"), pieces: plan.pieces.map((p, i) => ({ ...p.piece, area: { ...places[i]!, w: made[i]!.area.w, h: made[i]!.area.h } })), moves: made.map((m) => m.move), arrows };
 }

@@ -88,6 +88,7 @@ export function FoldPreview({
   unit,
   onReady,
   onPanelHover,
+  onPanelClick,
   wrapped = false,
   stops,
 }: {
@@ -99,6 +100,8 @@ export function FoldPreview({
   onReady?: () => void;
   /** Told which panel the mouse is over on the 3D box (null when none). */
   onPanelHover?: (id: string | null) => void;
+  /** Told which panel was clicked on the 3D box. */
+  onPanelClick?: (id: string) => void;
   /** The unit the sizes tool (bottom right) shows; its own mm | in switch when absent. */
   unit?: "mm" | "in";
   /** Board family (units.ts id): decides the look of the inside, the cut edge and the surface grain. */
@@ -136,7 +139,7 @@ export function FoldPreview({
   const play = () => glide(progress >= 0.99 ? 0 : progress, 1, full);
   return (
     <section aria-label="3D preview" className={`relative overflow-hidden rounded-2xl border bg-muted/40 ${large ? "flex min-h-0 flex-1 flex-col" : "shrink-0"}`}>
-      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} boardGrain={wrapped ? 0 : look.grain} boardEdge={wrapped ? { color } : { color: look.edge, flute: look.flute }} surface={look.surface} initialView={initialView} onReady={() => {
+      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} {...(onPanelClick ? { onPanelClick } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} boardGrain={wrapped ? 0 : look.grain} boardEdge={wrapped ? { color } : { color: look.edge, flute: look.flute }} surface={look.surface} initialView={initialView} onReady={() => {
         if (stops) frame();
         onReady?.();
       }} />

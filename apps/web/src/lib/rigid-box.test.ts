@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { foldTree, transformPoint, type DielineGeometry } from "@packaging/dieline-engine";
 import type { PieceDrawing, PieceKind } from "@packaging/svg-import";
-import { closeBridges, rigidBox } from "./rigid-box";
+import { assemblySteps, placeItem, setLevel, setSeat } from "./assembly-edit";
+import { updateHinge } from "./fold-edit";
+import { closeBridges, drawnBox, rigidBox, rigidStops } from "./rigid-box";
 
 type Lines = PieceDrawing["cut"];
 const line = (...pts: number[]) => ({ closed: false, pts });
@@ -82,8 +84,11 @@ describe("rigidBox", () => {
     expect(corners(box.geo, 1, (id) => id.startsWith("1-")).z[1]).toBeLessThan(185.5);
   });
 
-  it("has no 3D when the cover is too low for the tray", () => {
-    expect(rigidBox([tray("Interior box", 184, 104, 60), cover(190, [43, 109, 47, 109])])).toBeNull();
+  it("only folds the boards where they lie when the cover is too low for the tray", () => {
+    const box = rigidBox([tray("Interior box", 184, 104, 60), cover(190, [43, 109, 47, 109])])!;
+    expect(box.by).toBe("loose");
+    expect(box.openAt).toBe(0);
+    expect(rigidStops(box).map((s) => s.label)).toEqual(["Flat", "Closed"]);
   });
 
   it("is open with the tray in place and the cover still flat", () => {
@@ -118,9 +123,96 @@ describe("rigidBox", () => {
     expect(box.panelOf.get(1)).toBe(box.panelOf.get(0));
   });
 
-  it("has no 3D for boxes it does not know", () => {
+  it("folds the boards of a box it does not know where the sheet has them", () => {
     expect(rigidBox([])).toBeNull();
-    expect(rigidBox([tray("Interior box", 184, 104, 42)])).toBeNull();
-    expect(rigidBox([tray("Bottom box", 184, 104, 42), tray("Top box", 60, 60, 44)])).toBeNull(); // too small for a lid
+    expect(rigidBox([piece("outside", "Bottom box", 268, 188, [rect(0, 0, 268, 188)])])).toBeNull(); // paper only
+    const box = rigidBox([tray("Bottom box", 184, 104, 42), tray("Top box", 60, 60, 44)])!; // too small for a lid
+    expect(box.by).toBe("loose");
+    expect(box.setup.parts!.map((p) => p.seat!.level)).toEqual(["stay"]);
+    for (const at of [0, 1]) {
+      const [a, b] = ["1-", "2-"].map((n) => corners(box.geo, at, (id) => id.startsWith(n))) as [ReturnType<typeof corners>, ReturnType<typeof corners>];
+      expect((["x", "y"] as const).some((k) => a[k][1] < b[k][0] || b[k][1] < a[k][0])).toBe(true); // next to each other
+    }
+    expect(size(corners(box.geo, 1, (id) => id.startsWith("2-")).z)).toBeCloseTo(44, 3);
+  });
+});
+
+describe("the kinds of boxes", () => {
+  /** A sleeve: four walls in a row, folded to a tube. */
+  const sleeve = (group: string, w: number, sizes: number[]) => ({ ...cover(w, sizes), group, name: `Hard board of ${group}` });
+  const middle = ([a, b]: readonly [number, number]) => (a + b) / 2;
+
+  it("slides a tray into a sleeve", () => {
+    const box = rigidBox([tray("Interior box", 184, 104, 42), sleeve("Exterior box", 188, [109, 46, 109, 46])])!;
+    expect(box.by).toBe("system");
+    const [inner, outer] = ["1-", "2-"].map((n) => corners(box.geo, 1, (id) => id.startsWith(n))) as [ReturnType<typeof corners>, ReturnType<typeof corners>];
+    expect(size(outer.z)).toBeCloseTo(46, 0);
+    for (const k of ["y", "z"] as const) {
+      expect(inner[k][0]).toBeGreaterThan(outer[k][0]);
+      expect(inner[k][1]).toBeLessThan(outer[k][1]);
+    }
+    // Pulled out while it is open.
+    expect(box.openAt).toBeGreaterThan(0);
+    const before = corners(box.geo, box.openAt - 0.01, (id) => id.startsWith("1-"));
+    expect(Math.hypot(middle(before.x) - middle(inner.x), middle(before.y) - middle(inner.y))).toBeGreaterThan(0);
+  });
+
+  it("keeps the numbers of the panels and the kind of box at another size", () => {
+    const pieces = [tray("Interior box", 184, 104, 42), cover(190, [43, 109, 47, 109])];
+    const drawn = { box: drawnBox(pieces), move: (_: number, pts: readonly number[]) => pts.map((v) => v * 1.5) };
+    const next = [tray("Interior box", 276, 156, 63), cover(285, [64.5, 163.5, 70.5, 163.5])];
+    const [small, big] = [rigidBox(pieces)!, rigidBox(next, 3, { drawn })!];
+    expect(big.setup.panels.map((p) => p.id)).toEqual(small.setup.panels.map((p) => p.id));
+    expect(big.setup.parts).toEqual(small.setup.parts);
+    expect(size(corners(big.geo, 1).x)).toBeCloseTo(285, 3);
+  });
+});
+
+describe("the 3D an admin set up", () => {
+  const pieces = [tray("Bottom box", 184, 104, 42), tray("Top box", 190, 110, 44)];
+  const auto = rigidBox(pieces)!;
+  const lidOf = (box: NonNullable<ReturnType<typeof rigidBox>>, at = 1) => corners(box.geo, at, (id) => id.startsWith("2-"));
+
+  it("is used when it is for these boards", () => {
+    expect(auto.by).toBe("system");
+    const lid = auto.setup.parts![0]!.rootId;
+    const box = rigidBox(pieces, 2, { setup: setSeat(auto.setup, lid, { x: "after", pose: "up" }) })!;
+    expect(box.by).toBe("admin");
+    expect(lidOf(box).x[0]).toBeGreaterThan(corners(box.geo, 1, (id) => id.startsWith("1-")).x[1] - 45); // next to the floor, not over it
+  });
+
+  it("folds in the order and to the angle the admin chose", () => {
+    const lid = auto.setup.parts![0]!.rootId;
+    const last = auto.setup.hinges.find((h) => h.childId.startsWith("1-"))!;
+    const steps = assemblySteps(auto.setup).length;
+    const next = updateHinge(placeItem(auto.setup, last.id, steps + 0.5), last.id, { angleDeg: 45 });
+    const box = rigidBox(pieces, 2, { setup: next })!;
+    expect(box.by).toBe("admin");
+    expect(box.geo.foldTree.hinges.find((h) => h.id === last.id)).toMatchObject({ foldOrder: steps + 1, foldAngleDeg: 45 });
+    // It bends last: until then its panel is flat.
+    const before = corners(box.geo, steps / (steps + 1), (id) => id === last.childId);
+    expect(size(before.z)).toBeCloseTo(0, 3);
+    expect(size(corners(box.geo, 1, (id) => id === last.childId).z)).toBeGreaterThan(20);
+    expect(lid).toBeDefined();
+  });
+
+  it("leaves out a part that is hidden", () => {
+    const box = rigidBox(pieces, 2, { setup: setLevel(auto.setup, auto.setup.parts![0]!.rootId, "hidden") })!;
+    expect(box.geo.foldTree.panels.every((p) => p.id.startsWith("1-"))).toBe(true);
+    expect(box.left).toEqual([1]);
+    expect(box.setup.panels).toHaveLength(10); // still in the setup, so it can come back
+  });
+
+  it("is left alone when the boards are others", () => {
+    const other = rigidBox([tray("Interior box", 184, 104, 42), cover(190, [43, 109, 47, 109])], 2, { setup: auto.setup })!;
+    expect(other.by).toBe("system");
+    expect(other.setup.panels).toHaveLength(9);
+  });
+
+  it("fits the box at another size", () => {
+    const bigger = [tray("Bottom box", 284, 204, 62), tray("Top box", 290, 210, 64)];
+    const box = rigidBox(bigger, 2, { setup: setSeat(auto.setup, auto.setup.parts![0]!.rootId, { shift: { z: 10 } }) })!;
+    expect(box.by).toBe("admin");
+    expect(lidOf(box).z[1]).toBeCloseTo(64.4 + 10, 3);
   });
 });

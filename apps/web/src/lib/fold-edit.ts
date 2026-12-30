@@ -45,7 +45,7 @@ function withFolds(h: FoldHingeSpec, folds: readonly FoldStop[]): FoldHingeSpec 
 }
 
 /** Change some folds: `patch` gives the new step or angle of a fold, or nothing to leave it. */
-function mapFolds(setup: FoldSetup, patch: (f: FoldRow) => { order?: number; angleDeg?: number } | undefined): FoldSetup {
+export function mapFolds(setup: FoldSetup, patch: (f: FoldRow) => { order?: number; angleDeg?: number } | undefined): FoldSetup {
   return {
     ...setup,
     hinges: setup.hinges.map((h) => {

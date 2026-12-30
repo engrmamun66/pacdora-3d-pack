@@ -5,7 +5,7 @@ A rigid box is not one sheet that folds. It is 1 to 4 mm hard board, cut in piec
 ## How a template is known to be split
 - Column `Template.splitPieces`: 0 = an ordinary template, else the number of pieces. The admin's Templates list shows it ("Split" column) and filters on it (source "Split (separate pieces)").
 - The pieces themselves are in the geometry JSON (`StoredGeometry.pieces`): name, kind, part of the box, and the numbers of the first and last line of the piece in the file.
-- A split template has no stored fold, no material and no window holes. Its 3D box is worked out from the pieces (below).
+- A split template has no fold of its sheet, no material and no window holes. Its 3D box is worked out from the pieces, or set up by the admin (below).
 - `StoredGeometry.flat.sizes` holds the numbers of the purple size arrows of the file (length, width, height). They only help to read the drawing (below).
 
 ## The file
@@ -29,7 +29,7 @@ The dieline page offers Length, Width, Height, the thickness of the board (0.5 t
 
 1. **Read the drawing.** Every piece is cut into stretches between its fold lines, across and down. `planSplit` finds what each stretch is made of: a number of lengths, widths, heights and board thicknesses, plus a rest that never changes (turn-ins, glue strips, play, tabs). The tray gives the size of the box; the size arrows of the file decide when two sizes are about the same.
 2. **Draw it again.** `resizeSplit` moves every point with its stretch. Holes keep their size and stay at the same place in their panel, slanted corners keep their slant, and the pieces are laid out on the sheet again so that they do not meet.
-3. **No plan, no fields.** When a stretch of more than 45 mm is none of the sizes, `planSplit` returns null and the page says "This box is made in one size". That is so for 2 of the 58 files (`360150`, `360151`). A size is never guessed.
+3. **No plan, no fields.** When a stretch of more than 45 mm is none of the sizes, `planSplit` returns null and the page says "This box is made in one size". That is so for 2 of the 89 files (`360150`, `360151`). A size is never guessed. The walls of a shallow lid do not count: they keep the height they are drawn with, and the box can not be made lower than its lid.
 
 At the size of the file the drawing itself is used, unchanged.
 
@@ -46,7 +46,7 @@ At the size of the file the drawing itself is used, unchanged.
 - Always take the generator of an imported template from `importedGenerator(...)` and its lines from `splitSheet(...)`. The stored `flat` is only the size of the file.
 
 ## Tabs of the dieline page
-Pieces, Merged, Split, 3D (`?view=`). **Split** has no side bars: the pieces on the left and the Merged view on the right, half and half, with a line between them that can be dragged. Pointing at a piece on one side lights it up on the other. The 3D tab is there only when the box has a 3D view.
+Pieces, Merged, Split, 3D (`?view=`). **Split** has no side bars: the pieces on the left and the Merged view on the right, half and half, with a line between them that can be dragged. Pointing at a piece on one side lights it up on the other. The 3D tab is there when the drawing has a hard board that can be read; all 89 files have one.
 
 ## Merged view
 `stackPieces` finds where each piece lies, from the lines only:
@@ -57,18 +57,41 @@ Pieces, Merged, Split, 3D (`?view=`). **Split** has no side bars: the pieces on 
 The slider pulls the layers apart. The view is `?view=merged`.
 
 ## 3D view
-`rigidBox` (`apps/web/src/lib/rigid-box.ts`) folds every hard board on its own and puts the boards together. Nothing is stored: it is worked out from the pieces each time, so a change of kind or part in the admin's step "Pieces" shows at once (tab "3D" there).
+Every hard board is folded on its own, and the boards are then put together. How that goes is a **fold setup whose parts have a seat**: the steps and angles of the fold lines, and for each part where it goes (`PartSeat` in the engine, `templates/imported-fold.ts`). A seat is said in words ("on the floor of this panel, against the left wall, from above, in step 3"), so it holds for every size and board.
+
+1. **Read the boards** (`rigid-boards.ts`). Panels and folds of each board, from the lines. The files draw cut lines with small uncut bridges; ends up to 9 mm apart on one line are joined first (`closeBridges`). Boards that only the paper around them joins are put on that paper and become one part (`joinBoards`).
+2. **Make the plan** (`rigid-plan.ts`). The kinds of box below are recognised by their boards. Any other box is `known: false`: its boards fold where the drawing has them, until the admin says where they go.
+3. **Build the box** (`rigid-box.ts`, `rigid-seat.ts`). Seats become millimetres for the size and the board that were asked for.
+
+Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another size only moves the points, so the panels keep their numbers and a setup keeps working.
 
 | Kind of box | How it is known | What happens |
 |---|---|---|
-| Lid on a base | two trays, one part named bottom/base, one top/lid | walls up, lid turns over and comes down: over the base when it is wider, on its rim when it is as wide |
+| Lid on a base | two trays, one part named bottom/base, one top/lid; a third tray is a neck | walls up, lid turns over and comes down: over the base when it is wider, on its rim when it is as wide |
 | Book box | one tray and a "cover" board of 3 to 5 panels in a row | tray walls up, tray goes on the floor of the cover, then spine, top and flap |
+| Drawer | one tray and one sleeve | sleeve closes, tray slides in |
+| Two half sleeves | one tray and two sleeves | the sleeves close from both sides |
+| Sleeve in a sleeve | two sleeves, each closed at one end | one slides into the other |
+| Double door | one tray and a board with a door on two sides | tray goes in, doors close |
+| Tall box | a sleeve that stands on a bottom board, with a lid | sleeve goes around the bottom, inner frame and lid follow |
+| Cube with a cover | a ring of walls and a cover | ring stands on the cover, cover closes |
+| Cover with side walls | a cover and boards of the size of its ends | walls go in, cover closes |
+| Card folder | a cover without a tray | it closes like a book |
 
-- A tray = a board with a floor and four walls. The files draw cut lines with small uncut bridges; ends up to 9 mm apart on one line are joined first (`closeBridges`), so the waste in the corners comes off.
-- The wall with the round holes (magnets) is turned to the flap.
+- A tray = a board with a floor and four walls. The wall with the round holes (magnets) is turned to the flap.
 - The boards are as thick as the size fields say; 2 mm unless the file is drawn for another board.
-- Anything else has no 3D tab: drawers and sleeves, doors, tall boxes, boards cut right through that only the paper joins. Pieces without a place (frames, strips, envelopes) are left out; the admin sees which.
-- The moving of a board to its place is a fold step of its own: `FoldPart.rest` in the engine (`fold-tree/types.ts`). The camera steps back while the boards lie apart (`viewer3d/follow-fold.ts`).
+- Boards without a place (extra strips, frames) are in the setup as "Not in the 3D box", so the admin can bring them in.
+- The moving of a part to its place is a fold step of its own: `FoldPart.rest` in the engine (`fold-tree/types.ts`). The camera steps back while the boards lie apart (`viewer3d/follow-fold.ts`).
+
+### 3D setup (admin)
+Step "3D setup" of the template wizard (`split-fold-editor.tsx`). It starts with the plan of the system. The first change makes it the admin's own setup; "Use automatic" goes back.
+
+- **Order**: one list of steps with all the folds and moves. A row can be dragged onto a step (at the same time) or between two (a step of its own); whole steps change places with the arrows; the play button shows one step on the box.
+- **Panel**: name, angle, direction, step, front of the box, base of its part.
+- **Part**: name, how it goes (in it, over it, on top, around, next to it, where the drawing has it, not in the 3D box), to which panel, how it is held and turned, where on the panel plus a shift in mm, the side it comes from, its step. Another part can be the one that lies still.
+- The edits are pure functions in `assembly-edit.ts`.
+
+The setup is stored in `StoredGeometry.assembly`, at the size of the file. Absent = automatic, so a better recogniser reaches every template that was not set up by hand. It belongs to the panels and fold lines of these boards (`setupFits`): when the lines, line roles or kinds of the pieces change so that the boards are others, the page asks to use the automatic 3D again and does not save. If the recogniser itself ever reads the boards of a saved template in another way, its page shows the automatic 3D.
 
 The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.ts`): outside papers on the outside and around the edges, what sticks out folded over to the inside, inside papers on the inside, mirrored, because they are drawn as their printed side is seen. It shows in Design Online, on the shared pages of a Client and in the .glb file.
 
@@ -79,15 +102,17 @@ The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.t
 | Laying them on each other | `packages/svg-import/src/stacks.ts` (tests of both: `test/pieces.test.ts`) |
 | Reading the sizes, drawing another size | `packages/svg-import/src/split-resize.ts` (tests: `test/split-resize.test.ts`) |
 | Size fields, size modes, limits | `apps/web/src/lib/split-sheet.ts` |
-| Stored form and checks | `apps/web/src/lib/template-geometry.ts` (`piecesSchema`, `buildStoredGeometry`) |
+| Stored form and checks | `apps/web/src/lib/template-geometry.ts` (`piecesSchema`, `seatSchema`, `buildStoredGeometry`) |
 | Colours, places on the screen | `apps/web/src/lib/split-view.ts` |
 | Pieces list, Merged and Split view | `apps/web/src/components/dielines/split-views.tsx`, used by `workspace.tsx` |
-| 3D box, artwork on it | `apps/web/src/lib/rigid-box.ts`, `rigid-art.ts` |
+| 3D box: boards, plan, places, box | `apps/web/src/lib/rigid-boards.ts`, `rigid-plan.ts`, `rigid-seat.ts`, `rigid-box.ts` |
+| Artwork on the 3D box | `apps/web/src/lib/rigid-art.ts` |
 | Admin step "Pieces" | `apps/web/src/components/templates-admin/split-pieces-editor.tsx` |
-| Export / Import between servers | `apps/web/src/lib/template-transfer-item.ts` (the pieces travel with the geometry) |
+| Admin step "3D setup" | `apps/web/src/components/templates-admin/split-fold-editor.tsx`, `apps/web/src/lib/assembly-edit.ts` |
+| Export / Import between servers | `apps/web/src/lib/template-transfer-item.ts` (the pieces and the 3D setup travel with the geometry) |
 
 ## Not there yet
-- 3D for the other kinds of boxes (see the table above), for inner frames and for papers around the walls that lie on no board.
+- 3D for papers around the walls that lie on no board.
 - "Starting 3D view" and the product picture from 3D in the admin.
 - Design Online shows all the pieces on one sheet; artwork is not kept to the papers.
 - Downloads hold all the pieces on one sheet, without the bleed of the papers.

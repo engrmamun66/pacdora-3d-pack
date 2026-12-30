@@ -69,6 +69,46 @@ export interface PartSizeLink {
   readonly swap?: boolean;
 }
 
+/** How high a seated part goes, seen from the inside face of the panel it goes to. */
+export const SEAT_LEVELS = ["floor", "over", "rim", "around", "beside", "stay", "hidden"] as const;
+export type SeatLevel = (typeof SEAT_LEVELS)[number];
+/** Along one axis of that panel: which edge (or middle) of the part goes to which edge (or middle) of the panel. in-start, in-end: against a wall there. */
+export const SEAT_ALIGNS = ["before", "on-start", "start", "in-start", "start-half", "middle", "end-half", "in-end", "end", "on-end", "after"] as const;
+export type SeatAlign = (typeof SEAT_ALIGNS)[number];
+export const SEAT_POSES = ["up", "down", "stand"] as const;
+export const SEAT_SIDES = ["above", "left", "right", "up", "down"] as const;
+export const SEAT_TURNS = [0, 90, 180, 270] as const;
+
+/**
+ * Where a piece of a box goes that is put together from several boards (a rigid box): said in words, so that it holds for every size of
+ * the box. It goes there in a fold step of its own.
+ */
+export interface PartSeat {
+  /** The panel of another piece it goes to. */
+  readonly onId: string;
+  /**
+   * floor: it stands on the panel. over: over what stands there, like a lid, as low as it goes. rim: on top of what stands there.
+   * around: the panel lies on it (a sleeve pushed over a tray). beside: next to the panel, at the same height.
+   * stay: it folds where the sheet has it. hidden: not in the 3D box.
+   */
+  readonly level: SeatLevel;
+  /** Which way it is held once it is folded: as it folds, upside down, or standing on an edge. Absent = as it folds. */
+  readonly pose?: (typeof SEAT_POSES)[number];
+  /** Turned about its middle, in degrees. Standing: this says which edge is below (0 = the lower one on the sheet). */
+  readonly turn?: (typeof SEAT_TURNS)[number];
+  /** Standing: turned about the upright, in degrees. */
+  readonly face?: (typeof SEAT_TURNS)[number];
+  /** From left to right and from top to bottom of the panel, as it lies on the sheet. Absent = middle. */
+  readonly x?: SeatAlign;
+  readonly y?: SeatAlign;
+  /** Moved further, in mm: to the right, to the bottom (of the panel on the sheet), and up. */
+  readonly shift?: { readonly x?: number; readonly y?: number; readonly z?: number };
+  /** The side it comes from. Absent = above (from the inside of the panel). */
+  readonly from?: (typeof SEAT_SIDES)[number];
+  /** The fold step it moves in, counted together with the steps of the fold lines. */
+  readonly step: number;
+}
+
 export interface FoldPartSpec {
   /** The panel of this piece that stays flat (like the main `rootId`). */
   readonly rootId: string;
@@ -79,6 +119,8 @@ export interface FoldPartSpec {
   readonly timing?: "together" | "after";
   /** How its sizes behave on the dieline page. Absent = follows the main body. */
   readonly link?: PartSizeLink;
+  /** Its place in a box made of several boards. When given, `placement` is not used. */
+  readonly seat?: PartSeat;
 }
 
 export interface FoldSetup {
@@ -106,7 +148,8 @@ export interface FoldSetup {
   readonly construction?: Construction;
 }
 
-export const MAX_FOLD_PARTS = 8;
+/** A carton has a few pieces on one sheet; a rigid box can have a board for every wall. */
+export const MAX_FOLD_PARTS = 24;
 export const PLACEMENT_MODES = ["closed", "open", "beside", "inside", "auto"] as const;
 export const PLACEMENT_SIDES = ["right", "left", "front", "back"] as const;
 /** Largest distance or shift (mm) accepted for a part. */
@@ -132,6 +175,11 @@ export interface FoldRing {
 export interface DetectOptions {
   /** Fold lines (x1, y1, x2, y2 in the sheet frame) that must stay open, as chosen for a ring. */
   readonly openLines?: readonly (readonly number[])[];
+  /**
+   * Keep every panel: also one that no fold joins to another (it becomes an extra part), and none is taken for a cut-out. For a sheet that
+   * holds several boards cut apart from each other.
+   */
+  readonly everyPanel?: boolean;
 }
 
 export interface DetectResult {
@@ -151,6 +199,53 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
   if (healed.extended > 0) notes.push(`${healed.extended} fold line ${healed.extended === 1 ? "end was" : "ends were"} made longer to reach the cut line or another fold (up to ${healed.reach.toFixed(0)} mm). The lines were not moved.`);
   if (healed.trimmed > 0) notes.push(`${healed.trimmed} fold line ${healed.trimmed === 1 ? "end was" : "ends were"} cut back to the cut line, where ${healed.trimmed === 1 ? "it" : "they"} ran past it.`);
   return notes.length > 0 ? { ...r, warnings: [...notes, ...r.warnings] } : r;
+}
+
+/** The seat of a part on its own: only words and numbers that are known. */
+function seatProblems(seat: PartSeat, who: string): string[] {
+  const known = (list: readonly unknown[], v: unknown) => v === undefined || list.includes(v);
+  const out: string[] = [];
+  if (!(SEAT_LEVELS as readonly string[]).includes(seat.level) || !known(SEAT_POSES, seat.pose) || !known(SEAT_TURNS, seat.turn) || !known(SEAT_TURNS, seat.face) || !known(SEAT_ALIGNS, seat.x) || !known(SEAT_ALIGNS, seat.y) || !known(SEAT_SIDES, seat.from)) {
+    out.push(`${who} has a place in the 3D box that is not known.`);
+  }
+  if (!Number.isInteger(seat.step) || seat.step < 1) out.push(`${who} needs a step that is a whole number of 1 or more.`);
+  if ([seat.shift?.x, seat.shift?.y, seat.shift?.z].some((v) => v !== undefined && !(Number.isFinite(v) && Math.abs(v) <= MAX_PART_SHIFT_MM))) out.push(`The shift of ${who.toLowerCase()} must be within ${MAX_PART_SHIFT_MM} mm on each axis.`);
+  return out;
+}
+
+/** Seated parts go to a panel of another piece, and never round in a circle or to a piece that is not in the box. */
+function seatLoops(setup: FoldSetup, byId: ReadonlyMap<string, FoldPanelSpec>, label: (id: string) => string): string[] {
+  const seated = (setup.parts ?? []).filter((p) => p.seat && p.seat.level !== "stay" && p.seat.level !== "hidden");
+  if (seated.length === 0) return [];
+  const up = new Map(setup.hinges.map((h) => [h.childId, h.parentId]));
+  const rootOf = (id: string) => {
+    let at = id;
+    for (let n = 0; up.has(at) && n <= setup.panels.length; n++) at = up.get(at)!;
+    return at;
+  };
+  const out: string[] = [];
+  for (const part of seated) {
+    const who = `The part with base ${label(part.rootId)}`;
+    if (!byId.has(part.seat!.onId)) {
+      out.push(`${who} is put on a panel that does not exist.`);
+      continue;
+    }
+    const seen = new Set([part.rootId]);
+    for (let at: string | undefined = rootOf(part.seat!.onId); at !== undefined && at !== setup.rootId; ) {
+      if (seen.has(at)) {
+        out.push(at === part.rootId && seen.size === 1 ? `${who} cannot be put on itself.` : `${who} is put on a part that goes on it again. Put one of them on another part.`);
+        break;
+      }
+      seen.add(at);
+      const next = setup.parts!.find((p) => p.rootId === at);
+      if (next?.seat?.level === "hidden") {
+        out.push(`${who} is put on ${label(at)}, which is not in the 3D box.`);
+        break;
+      }
+      at = next?.seat && next.seat.level !== "stay" ? rootOf(next.seat.onId) : undefined;
+    }
+  }
+  return out;
 }
 
 /** Problems that make a setup unusable (empty list = fine). Used on save, server side. */
@@ -257,10 +352,12 @@ export function validateFoldSetup(setup: FoldSetup): string[] {
         else if (!roots.includes(pl.relativeTo)) problems.push(`${who} is placed against a piece that does not exist.`);
       }
     }
+    if (part.seat) problems.push(...seatProblems(part.seat, who));
     if (part.timing !== undefined && part.timing !== "together" && part.timing !== "after") problems.push(`${who} has an unknown fold timing.`);
     if (part.link?.mode !== undefined && !(PART_SIZE_MODES as readonly string[]).includes(part.link.mode)) problems.push(`${who} has an unknown size link: follow, own or fixed.`);
     if (part.link?.swap !== undefined && typeof part.link.swap !== "boolean") problems.push(`${who} has an unknown size pairing.`);
   }
+  problems.push(...seatLoops(setup, byId, label));
   // Placed against each other in a circle is not possible: every chain must end at the main body.
   for (const part of parts) {
     const seen = new Set([part.rootId]);

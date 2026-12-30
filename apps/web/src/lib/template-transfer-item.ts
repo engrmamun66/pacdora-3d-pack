@@ -47,6 +47,8 @@ const itemSchema = z.object({
     referenceStyles: z.array(styleKey).max(60),
     /** The pieces of a split template. Absent = an ordinary one, or an older file. */
     pieces: piecesSchema.optional(),
+    /** The admin's 3D setup of a split template. Absent = the automatic one. */
+    assembly: z.unknown().optional(),
   }),
   viewSettings: viewSettingsSchema.nullable(),
   windows: templateWindowsSchema,
@@ -94,7 +96,7 @@ export function transferItem(row: TransferRow, pictures: TransferPictures): Tran
     sourceUrl: row.sourceUrl,
     sortOrder: row.sortOrder,
     categories: row.categories as TransferItem["categories"],
-    geometry: { base: g.full ?? g.dieline, excluded: g.excluded ?? [], roles: g.roles, options: g.options, fold: g.fold, referenceStyles: g.referenceStyles ?? [], ...(g.pieces ? { pieces: g.pieces } : {}) },
+    geometry: { base: g.full ?? g.dieline, excluded: g.excluded ?? [], roles: g.roles, options: g.options, fold: g.fold, referenceStyles: g.referenceStyles ?? [], ...(g.pieces ? { pieces: g.pieces } : {}), ...(g.assembly ? { assembly: g.assembly } : {}) },
     viewSettings: readViewSettings(row.viewSettings),
     windows: readTemplateWindows(row.windows) as TransferItem["windows"],
     productArtworkId: row.productArtworkId,
@@ -112,7 +114,7 @@ export function readTransferItem(raw: unknown): { ok: true; item: CheckedItem } 
     return { ok: false, message: `Not valid (${issue.path.join(".") || "template"}): ${issue.message}` };
   }
   const { geometry: g, windows, ...rest } = p.data;
-  const built = buildStoredGeometry(g.base as ImportedDieline, { options: g.options, excluded: g.excluded, roles: g.roles, fold: g.fold, referenceStyles: g.referenceStyles, pieces: g.pieces });
+  const built = buildStoredGeometry(g.base as ImportedDieline, { options: g.options, excluded: g.excluded, roles: g.roles, fold: g.fold, referenceStyles: g.referenceStyles, pieces: g.pieces, assembly: g.assembly });
   if (!built.ok) return built;
   const { dieline, roles, fold } = built.geometry;
   const holes = fold ? (windows as WindowSpec[]) : [];

@@ -657,6 +657,17 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
       else f.material = true;
     }
   }
+  if (options.everyPanel) {
+    // Boards that are cut apart share their edges, so not every one has a closed outline of its own. Here all that is enclosed is a panel,
+    // but for the holes: what lies free inside a panel.
+    const of = Array.from({ length: pts.xs.length }, (_, i) => i);
+    const top = (v: number): number => (of[v] === v ? v : (of[v] = top(of[v]!)));
+    for (let e = 0; e < ne; e++) if (alive[e]) of[top(ea[e]!)] = top(eb[e]!);
+    for (const f of faces) {
+      const v = f.vids[0]!;
+      f.material = f.area >= MIN_FACE_AREA && !faces.some((g) => g !== f && g.area > f.area && top(g.vids[0]!) !== top(v) && insideLoop(pts.xs, pts.ys, g.vids, pts.xs[v]!, pts.ys[v]!));
+    }
+  }
   if (slivers > 0) warnings.push(`${slivers} tiny ${slivers === 1 ? "region" : "regions"} (under ${MIN_FACE_AREA} mm2) ${slivers === 1 ? "was" : "were"} ignored.`);
 
   // Which material face (if any) contains each inner walk (a hole or cut-out inside a panel).
@@ -738,7 +749,7 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
     return runs >= 2;
   };
   const pocket = new Set<number>();
-  faces.forEach((f, fi) => {
+  if (!options.everyPanel) faces.forEach((f, fi) => {
     if (f.material && openCuts[fi]! > 0 && closedCuts[fi] === 0 && openToVoid[fi] === 0 && !isWall(f.vids)) pocket.add(fi);
   });
   for (const fi of pocket) faces[fi]!.material = false;
@@ -955,7 +966,7 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
         }
       }
     }
-    if (seen.size < 2 || partRoots.length >= 8) {
+    if (!options.everyPanel && (seen.size < 2 || partRoots.length >= 8)) {
       lonely.push(base);
       continue;
     }

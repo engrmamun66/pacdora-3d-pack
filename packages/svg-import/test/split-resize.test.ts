@@ -44,6 +44,20 @@ describe("planSplit", () => {
     const odd = FILE.replace("</svg>", `${piece("Hard board paper of cover box", [900, 700], [321], [77])}</svg>`);
     expect(open(odd).plan).toBeNull();
   });
+
+  it("lets a shallow lid keep its own height, also a wall of more than 45 mm", () => {
+    const lid = open(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3000 3000">${[
+      piece("Hard board paper of bottom box", [0, 0], [180, 200, 180], [180, 150, 180]),
+      piece("Wrapping paper of bottom box", [700, 0], [15, 2.1, 181.26, 204.15, 181.26, 2.1, 15], [15, 2.1, 181.26, 154.15, 181.26, 2.1, 15]),
+      piece("Hard board paper of top box", [0, 800], [55, 205.8, 55], [55, 155.8, 55]),
+      piece("Wrapping paper of top box", [700, 800], [15, 2.1, 56.3, 209.95, 56.3, 2.1, 15], [15, 2.1, 56.3, 159.95, 56.3, 2.1, 15]),
+    ].join("")}</svg>`);
+    expect(lid.plan.size).toMatchObject({ length: 200, width: 150, height: 180 });
+    expect(lid.plan.least.height).toBe(55); // the base is never lower than its lid
+    const [base, , top] = sizes(resizeSplit(lid.plan, { length: 240, width: 160, height: 100, thickness: 2 }).pieces);
+    expect(base).toEqual([440, 360]);
+    expect(top).toEqual([355.8, 275.8]);
+  });
 });
 
 describe("resizeSplit", () => {
@@ -90,6 +104,16 @@ describe("resizeSplit", () => {
       out.pieces.forEach(({ area: a }, i) => out.pieces.slice(i + 1).forEach(({ area: b }) => expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true)));
       expect(names(out.pieces, out, size.thickness ?? 2)).toEqual(names(sheet, flat, 2));
     }
+  });
+
+  it("says where the points of a piece go", () => {
+    const { moves, pieces } = at({ length: 260, height: 50 });
+    // The tray: 40 + 200 + 40 across becomes 50 + 260 + 50. Points are measured from the corner of the piece.
+    expect(moves[0]!([0, 0, 40, 40, 240, 160, 280, 200]).map((v) => Math.round(v * 100) / 100)).toEqual([0, 0, 50, 50, 310, 170, 360, 220]);
+    pieces.forEach((p, i) => {
+      const drawn = plan.pieces[i]!.piece.area;
+      expect(moves[i]!([0, 0, drawn.w, drawn.h]).map(Math.round)).toEqual([0, 0, p.area.w, p.area.h].map(Math.round));
+    });
   });
 
   it("shows where the sizes are on the tray", () => {

@@ -359,6 +359,15 @@ function poseBetween(a: Mat4, b: Mat4, p: Vec3, k: number, up: Vec3, lift: numbe
   return multiply(translation(at(from.x, to.x, up.x) - now.x, at(from.y, to.y, up.y) - now.y, at(from.z, to.z, up.z) - now.z), turned);
 }
 
+const Z_AXIS: Vec3 = { x: 0, y: 0, z: 1 };
+
+/** The turn of a part with an exact place, about the middle of its base panel. */
+export function restTurn(turn: PartRest["turn"]): Mat4 {
+  const rad = (deg = 0) => (deg * Math.PI) / 180;
+  const own = multiply(axisAngle(X_AXIS, rad(turn?.x)), axisAngle(Z_AXIS, rad(turn?.z)));
+  return turn?.spin ? multiply(axisAngle(Z_AXIS, rad(turn.spin)), own) : own;
+}
+
 /** Share of the step in which a part with an exact place travels to the point it comes from; the rest is the straight way in. */
 const APPROACH_SHARE = 0.6;
 
@@ -368,21 +377,21 @@ const APPROACH_SHARE = 0.6;
  */
 function restMove(rest: PartRest, middle: Vec2, on: Mat4, size: number, t: number): Mat4 {
   if (t <= 0) return IDENTITY;
-  const rad = (deg = 0) => (deg * Math.PI) / 180;
-  const turn = multiply(axisAngle(X_AXIS, rad(rest.turn?.x)), axisAngle({ x: 0, y: 0, z: 1 }, rad(rest.turn?.z)));
+  const turn = restTurn(rest.turn);
   const c = flatPoint(middle);
   const place = (x: number, y: number, z: number) => multiply(on, multiply(translation(rest.at.x + x, rest.at.y + y, rest.at.z + z), multiply(turn, translation(-c.x, -c.y, 0))));
   const end = place(0, 0, 0);
   if (t >= 1) return end;
   const f = rest.from ?? { z: size };
+  // From nowhere: no way in, it only turns to its place.
+  if (!f.x && !f.y && !f.z) return poseBetween(IDENTITY, end, c, t, Z_AXIS, 0);
   const near = place(f.x ?? 0, f.y ?? 0, f.z ?? 0);
-  const up: Vec3 = { x: 0, y: 0, z: 1 };
   if (t < APPROACH_SHARE) {
     const k = t / APPROACH_SHARE;
     const e = k * k * (3 - 2 * k);
-    return poseBetween(IDENTITY, near, c, e, up, Math.sin(Math.PI * k) * size * 0.35);
+    return poseBetween(IDENTITY, near, c, e, Z_AXIS, Math.sin(Math.PI * k) * size * 0.35);
   }
-  return poseBetween(near, end, c, (t - APPROACH_SHARE) / (1 - APPROACH_SHARE), up, 0);
+  return poseBetween(near, end, c, (t - APPROACH_SHARE) / (1 - APPROACH_SHARE), Z_AXIS, 0);
 }
 
 /** The way back of a turn and a move (no scaling). */

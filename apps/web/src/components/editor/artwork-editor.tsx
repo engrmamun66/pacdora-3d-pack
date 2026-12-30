@@ -287,7 +287,7 @@ export function ArtworkEditor({
   name: string;
   generatorId: string;
   /** Imported (SVG) template: its lines, to rebuild the dieline here. */
-  imported?: { templateId: string; flat: FlatDielineData; fold?: FoldSetup | null; /** Split template: its separate pieces. */ pieces?: SheetPiece[] | null };
+  imported?: { templateId: string; flat: FlatDielineData; fold?: FoldSetup | null; /** Split template: its separate pieces. */ pieces?: SheetPiece[] | null; /** Its 3D as the admin set it up. */ assembly?: FoldSetup | null };
   /** Camera the 3D preview starts with (set per template by an admin). */
   initialView?: ViewSettings | null;
   params: Record<string, unknown>;

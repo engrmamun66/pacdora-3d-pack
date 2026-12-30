@@ -16,7 +16,7 @@ import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { panelAt, panelShapes } from "@/lib/panel-hit";
 import { computeParamPanels, type ParamPanels } from "@/lib/param-panels";
 import { MERGED_VIEW, withViewTab, type ViewTab } from "@/lib/view-tab";
-import { rigidBox, rigidStops, WRAP_COLOR } from "@/lib/rigid-box";
+import { rigidBoxOf, rigidStops, WRAP_COLOR } from "@/lib/rigid-box";
 import { PIECE_LOOK, linesPath, sheetDrawings } from "@/lib/split-view";
 import { importedGenerator, splitSheet, splitSizes } from "@/lib/split-sheet";
 import { DielineInfo } from "./dieline-info";
@@ -42,7 +42,7 @@ interface Props {
   mode: Mode;
   generatorId: string;
   /** For an imported (SVG) template: its lines, so the generator can be rebuilt here. */
-  imported?: { templateId: string; flat: FlatDielineData; fold?: FoldSetup | null; /** Split template: its separate pieces. */ pieces?: SheetPiece[] | null };
+  imported?: { templateId: string; flat: FlatDielineData; fold?: FoldSetup | null; /** Split template: its separate pieces. */ pieces?: SheetPiece[] | null; /** Its 3D as the admin set it up. */ assembly?: FoldSetup | null };
   /** Camera and fold amount the 3D preview starts with (set per template by an admin). */
   initialView?: ViewSettings | null;
   /** The tab to open (from the `?view=` query, so a reload keeps it). */
@@ -187,7 +187,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   }, [windowsView]);
   const windowResult = useMemo(() => (base ? applyWindows(base, windows) : null), [base, windows]);
   const shown = windowResult?.geo ?? base;
-  // Split template: separate pieces next to each other (Pieces), laid on each other (Merged), or put together (3D, for the kinds of box lib/rigid-box.ts knows).
+  // Split template: separate pieces next to each other (Pieces), laid on each other (Merged), or put together (3D, lib/rigid-box.ts).
   const split = imported?.pieces ?? null;
   const sheetWidth = (shown?.params as { width?: number } | undefined)?.width;
   const splitNow = useMemo(() => {
@@ -201,7 +201,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   const [merged, setMerged] = useState(initialMerged);
   const [litPiece, setLitPiece] = useState<number | null>(null);
   const showMerged = split !== null && merged;
-  const rigid = useMemo(() => (pieces.length > 0 ? rigidBox(pieces, boards) : null), [pieces, boards]);
+  const rigid = useMemo(() => rigidBoxOf(imported, shown), [imported, shown]);
   /** What folds in the 3D view: the dieline, or the boards of a split template. */
   const boxGeo = split ? (rigid?.geo ?? null) : shown;
   /** Dielines with a 3D fold have the Dieline | 3D | Split tabs; others only show the sheet (a `?view=` for them is ignored). */
