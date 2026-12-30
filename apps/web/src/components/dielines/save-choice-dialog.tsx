@@ -51,7 +51,7 @@ function SaveChoiceForm({ existing, name, onClose, onOverwrite, onSaveNew }: { e
   const nameTaken = existing.some((e) => e.name.toLowerCase() === newName.trim().toLowerCase());
   const slugTaken = existing.some((e) => e.slug === slug);
   const slugBad = slug !== "" && !isProjectSlug(slug);
-  const problem = newName.trim() === "" ? "Give the project a name." : nameTaken ? "You already have a project with this name." : slug === "" ? "Give the project a slug." : slugBad ? "Slug: small letters, digits and single dashes only." : slugTaken ? "This slug is used by another of your projects." : null;
+  const problem = newName.trim() === "" ? "Give the template a name." : nameTaken ? "You already have a template with this name." : slug === "" ? "Give the template a slug." : slugBad ? "Slug: small letters, digits and single dashes only." : slugTaken ? "This slug is used by another of your templates." : null;
 
   const done = (r: Result) => {
     setBusy(null);
@@ -64,11 +64,11 @@ function SaveChoiceForm({ existing, name, onClose, onOverwrite, onSaveNew }: { e
       <div>
         <h2 id="save-choice-title" className="text-base font-semibold">You already saved this template</h2>
         <p className="text-sm text-muted-foreground">
-          {existing.length === 1 ? "1 project was" : `${existing.length} projects were`} made from it. Overwrite one with the size and settings you see now (its artwork and 3D settings stay), or save a new project.
+          You have {existing.length === 1 ? "1 saved template" : `${existing.length} saved templates`} made from it. Overwrite one with the size and settings you see now (its artwork and 3D settings stay), or save a new template.
         </p>
       </div>
 
-      <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto" aria-label="Your projects made from this template">
+      <ul className="flex max-h-56 flex-col gap-1.5 overflow-y-auto" aria-label="Your saved templates made from this one">
         {existing.map((p) => (
           <li key={p.id} className="flex items-center gap-3 rounded-xl border px-3 py-2">
             <div className="min-w-0 flex-1">
@@ -101,7 +101,7 @@ function SaveChoiceForm({ existing, name, onClose, onOverwrite, onSaveNew }: { e
           done(await onSaveNew(newName.trim(), slug).catch(() => ({ ok: false, message: "Could not save. Please try again." })));
         }}
       >
-        <h3 className="text-sm font-semibold">Or save as a new project</h3>
+        <h3 className="text-sm font-semibold">Or save as a new template</h3>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Name
           <input
@@ -128,13 +128,13 @@ function SaveChoiceForm({ existing, name, onClose, onOverwrite, onSaveNew }: { e
             aria-invalid={slugBad || slugTaken || undefined}
             className={`${field} font-mono`}
           />
-          <span className="text-xs font-normal text-muted-foreground">The short name of this project. It follows the name until you change it.</span>
+          <span className="text-xs font-normal text-muted-foreground">The short name of this template. It follows the name until you change it.</span>
         </label>
         {problem || error ? <p role="alert" className="text-sm text-destructive">{error ?? problem}</p> : null}
         <div className="flex justify-end gap-2">
           <button type="button" disabled={busy !== null} onClick={onClose} className="inline-flex h-9 items-center rounded-lg border border-red-600 bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">Cancel</button>
           <button type="submit" disabled={busy !== null || problem !== null} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black bg-black px-4 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50">
-            <FilePlus2 className="size-4" aria-hidden /> {busy === "new" ? "Saving…" : "Save as new project"}
+            <FilePlus2 className="size-4" aria-hidden /> {busy === "new" ? "Saving…" : "Save as new template"}
           </button>
         </div>
       </form>

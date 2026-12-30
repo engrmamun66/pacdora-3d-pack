@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { db } from "@/server/db";
-import { getProject } from "@/server/projects";
+import { getProject, getSaveAsOptions } from "@/server/projects";
 import { requireUser } from "@/server/session";
 import { SessionGuardHost } from "@/components/auth/session-guard-host";
 import { EditorLoader } from "@/components/editor/editor-loader";
@@ -60,6 +60,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
       embedded={embedded}
       viewer={{ name: user.name, email: user.email, image: user.image ?? null }}
       name={project.name}
+      saveOptions={embedded ? null : await getSaveAsOptions(user.id, project.id)}
       generatorId={project.doc.template.generatorId}
       {...(imported ? { imported: { templateId: imported.templateId, flat: imported.flat, fold: imported.fold, pieces: imported.pieces, assembly: imported.assembly } } : {})}
       initialView={readViewSettings(project.template.viewSettings)}

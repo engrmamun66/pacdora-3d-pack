@@ -40,10 +40,10 @@ export async function claimNameAndSlug(userId: string, name: string, slug: strin
     const finalName = await uniqueName(userId, name);
     return { name: finalName, slug: await uniqueSlug(userId, finalName) };
   }
-  if (await nameTaken(userId, name)) return { error: `You already have a project named "${name}". Choose another name.` };
+  if (await nameTaken(userId, name)) return { error: `You already have a template named "${name}". Choose another name.` };
   if (slug !== null && slug !== "") {
     if (!isProjectSlug(slug)) return { error: "The slug can use small letters, digits and single dashes only (for example my-box-2)." };
-    if (await slugTaken(userId, slug)) return { error: `The slug "${slug}" is used by another of your projects. Choose another.` };
+    if (await slugTaken(userId, slug)) return { error: `The slug "${slug}" is used by another of your templates. Choose another.` };
     return { name, slug };
   }
   return { name, slug: await uniqueSlug(userId, name) };

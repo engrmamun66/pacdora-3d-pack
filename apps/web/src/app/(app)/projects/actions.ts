@@ -202,6 +202,22 @@ export async function updateProject(_prev: DesignState, formData: FormData): Pro
 }
 
 /**
+ * Give a project of the user another name (the menu of the online design page). Only the name column is written, never the
+ * project file, so an artwork save on its way at the same moment loses nothing.
+ */
+export async function renameProject(projectId: unknown, name: unknown): Promise<{ ok: true } | { ok: false; message: string }> {
+  const user = await getActionUser();
+  if (!user) return { ok: false, message: SESSION_ENDED_MESSAGE };
+  const parsed = nameSchema.safeParse(name);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]!.message };
+  if (typeof projectId !== "string" || projectId.length > 40) return { ok: false, message: "Project not found." };
+  if (await nameTaken(user.id, parsed.data, projectId)) return { ok: false, message: `You already have a project named "${parsed.data}". Choose another name.` };
+  const { count } = await db.project.updateMany({ where: { id: projectId, userId: user.id }, data: { name: parsed.data } });
+  // No revalidatePath: it would refresh the editor's props mid-session. Project pages read live data.
+  return count > 0 ? { ok: true } : { ok: false, message: "Project not found." };
+}
+
+/**
  * The category (at most one) and tags the customer picked in "Save as". Only the customer's own are accepted;
  * anything else is ignored. Does nothing when the dialog sent no choice (`organized` missing).
  */
@@ -220,7 +236,8 @@ async function applyOrganize(projectId: string, formData: FormData): Promise<voi
 /**
  * "Save as": keep the current values as a new project with its own name, and leave the original as it is.
  * With a `projectId` the new project is a copy of that project (artwork, 3D settings, uploaded images) with
- * the new values; without one (a template page, nothing saved yet) it is a fresh project from `presetId`.
+ * the new values (without `params`, from the online design page, its own); without one (a template page, nothing saved yet)
+ * it is a fresh project from `presetId`.
  */
 export async function saveProjectAs(formData: FormData): Promise<DesignState & { id: string | null }> {
   const fail = (r: DesignState) => ({ ...r, id: null });
@@ -237,14 +254,14 @@ export async function saveProjectAs(formData: FormData): Promise<DesignState & {
   if (!row) return fail({ ok: false, message: "Project not found.", issues: [] });
   const name = nameSchema.safeParse(formData.get("name"));
   if (!name.success) return fail({ ok: false, message: name.error.issues[0]!.message, issues: [] });
-  const params = readParams(formData.get("params"));
-  if (!params) return fail({ ok: false, message: "Invalid parameters.", issues: [] });
   let doc;
   try {
     doc = parseProjectDoc(row.projectData);
   } catch {
     return fail({ ok: false, message: "This project file could not be read.", issues: [] });
   }
+  const params = formData.has("params") ? readParams(formData.get("params")) : doc.template.params;
+  if (!params) return fail({ ok: false, message: "Invalid parameters.", issues: [] });
   const generator = await resolveGenerator(doc.template.generatorId, doc.template.presetId);
   if (!generator) return fail({ ok: false, message: "This project's template is no longer available.", issues: [] });
   const invalid = validateWithEngine(generator, params);
@@ -291,7 +308,7 @@ export async function saveProjectAs(formData: FormData): Promise<DesignState & {
     if (tags.length > 0) await db.projectTag.createMany({ data: tags.map((t) => ({ projectId: copy.id, tagId: t.tagId })) });
   }
   revalidatePath("/projects");
-  return { ok: true, message: "Saved as a new project.", issues: [], id: copy.id };
+  return { ok: true, message: "Saved as a new template.", issues: [], id: copy.id };
 }
 
 /** Delete a project the user owns. */

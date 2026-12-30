@@ -3,6 +3,7 @@
 import { isBackgroundCategory } from "@/lib/artwork-meta";
 import { notify } from "@/lib/notify";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { site } from "@/config/site";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -43,6 +44,9 @@ import type { LayoutItem } from "@/lib/scene-layout";
 import { PreviewLinkButton, PreviewModalButton, PreviewOpenButton } from "./preview-link-button";
 import { confirmAction } from "@/lib/confirm";
 import { DeleteProjectButton } from "@/components/projects/delete-project-button";
+import { ProjectMenu, SaveAsDialog, copyName, type SaveAs } from "@/components/app/project-menu";
+import { renameProject, saveProjectAs } from "@/app/(app)/projects/actions";
+import type { SaveAsOptions } from "@/server/projects";
 import { Preview3D, type ThreeDSettings } from "@/components/viewer3d/preview-3d";
 import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { EditorController, type OverlayOptions, type Viewport } from "./editor-controller";
@@ -259,6 +263,38 @@ function CanvasBar({
   );
 }
 
+/**
+ * The project's name in the menu: `name` is what the field shows, `saved` what the project is called. `keep` saves the typed
+ * name; an empty one, or one the server refuses, goes back to the saved name.
+ */
+function useProjectName(projectId: string, given: string) {
+  const [name, type] = useState(given);
+  const [saved, setSaved] = useState(given);
+  const [seen, setSeen] = useState(given);
+  // The page was read again (after the dieline page): the name may have changed there.
+  if (seen !== given) {
+    setSeen(given);
+    setSaved(given);
+    type(given);
+  }
+  /** The name on its way to the server: leaving the field and closing the menu both ask for the same one. */
+  const sending = useRef<string | null>(null);
+  const keep = async () => {
+    const next = name.trim();
+    if (!next || next === saved) return type(saved);
+    if (sending.current === next) return;
+    sending.current = next;
+    const r = await renameProject(projectId, next).catch(() => ({ ok: false as const, message: "Could not save the name. Check your connection and try again." }));
+    if (sending.current === next) sending.current = null;
+    if (r.ok) setSaved(next);
+    else {
+      notify.error(r.message, { id: "editor-name" });
+      type((now) => (now.trim() === next ? saved : now));
+    }
+  };
+  return { name, saved, type, keep: () => void keep(), cancel: () => type(saved) };
+}
+
 export function ArtworkEditor({
   projectId,
   name,
@@ -280,9 +316,10 @@ export function ArtworkEditor({
   firstLayout: initialFirstLayout = null,
   previewLink = null,
   viewer = null,
+  saveOptions = null,
   embedded = false,
 }: {
-  /** Shown inside a box of another page: no link back to the dieline page, no profile menu. */
+  /** Shown inside a box of another page: no link back to the dieline page, no menu, no profile menu. */
   embedded?: boolean;
   projectId: string;
   name: string;
@@ -302,6 +339,8 @@ export function ArtworkEditor({
   favoriteIds?: string[];
   /** The signed-in user (their profile icon is shown at the right of the top bar). */
   viewer?: { name: string; email: string; image: string | null } | null;
+  /** The customer's own categories and tags to choose from in "Save as". */
+  saveOptions?: SaveAsOptions | null;
   threeD: ThreeDSettings;
   /** The board family picked on the dieline page; null = read it from the thickness. */
   material?: string | null;
@@ -344,6 +383,8 @@ export function ArtworkEditor({
   /** The background picture whose image the next chosen file replaces (null = the file is added as a new one). */
   const bgReplace = useRef<number | null>(null);
   const ctl = useRef<EditorController | null>(null);
+  /** The design as it was when the canvas was last taken down; null = the canvas was not drawn yet, so it starts from the saved one. */
+  const lastArtwork = useRef<Artwork | null>(null);
 
   const [objects, setObjects] = useState<ArtworkObject[]>(initialArtwork.objects);
   const [backgrounds, setBackgrounds] = useState<BoxBackground[]>(() => backgroundsOf(initialArtwork));
@@ -551,6 +592,43 @@ export function ArtworkEditor({
   );
   const saveNow = () => void saver.flush(ctl.current?.toArtwork());
 
+  // ------------------------------------------------------------ the menu: name, Save as, leaving
+  const router = useRouter();
+  const project = useProjectName(projectId, name);
+  const saveAsDialog = useRef<HTMLDialogElement>(null);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
+  /** "Save as": this design is saved first, then the server copies the saved project; the copy opens here. */
+  const saveAs: SaveAs = async (newName, organize) => {
+    try {
+      await layoutSave.current;
+      await saver.settle(ctl.current?.toArtwork());
+    } catch {
+      return { ok: false, message: "The latest changes could not be saved. Check your connection and try again." };
+    }
+    const fd = new FormData();
+    fd.set("projectId", projectId);
+    fd.set("name", newName);
+    if (organize) {
+      fd.set("organized", "1");
+      fd.set("categoryId", organize.categoryId ?? "");
+      for (const id of organize.tagIds) fd.append("tagId", id);
+    }
+    const r = await saveProjectAs(fd);
+    if (!r.ok || !r.id) return { ok: false, message: r.message ?? "Could not save." };
+    router.push(`/editor/${r.id}`);
+    return { ok: true, message: null };
+  };
+  /** Keep the last changes before another page opens; when that fails the person decides. */
+  const beforeLeave = async () => {
+    try {
+      await layoutSave.current;
+      if (saver.unsaved) await saver.settle(undefined, 5_000);
+      return true;
+    } catch {
+      return confirmAction({ title: "Leave without saving?", description: "The latest changes could not be saved. They are lost when you leave this page.", confirmLabel: "Leave" });
+    }
+  };
+
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (saver.unsaved) e.preventDefault();
@@ -606,8 +684,12 @@ export function ArtworkEditor({
     const host = hostEl.current;
     c.resize(host.clientWidth, host.clientHeight);
     let alive = true;
+    let drawn = false;
     // The page keeps its skeleton until the sheet, its pictures and the background are drawn.
-    void c.init(initialArtwork).finally(() => alive && setLoaded(true));
+    void c
+      .init(lastArtwork.current ?? initialArtwork)
+      .then(() => (drawn = true))
+      .finally(() => alive && setLoaded(true));
     const ro = new ResizeObserver(([e]) => {
       if (!e) return;
       c.resize(Math.floor(e.contentRect.width), Math.floor(e.contentRect.height));
@@ -617,6 +699,8 @@ export function ArtworkEditor({
     return () => {
       alive = false;
       ro.disconnect();
+      // Next keeps a page that was left and shows it again on Back, with the props of its first visit: go on with the design as it is now.
+      if (drawn) lastArtwork.current = c.toArtwork();
       c.dispose();
       ctl.current = null;
     };
@@ -860,9 +944,27 @@ export function ArtworkEditor({
         <Link href="/" aria-label={`${site.name} home`} className="mr-1 grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
           <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z" /><path d="M3 7.5 12 12l9-4.5M12 12v9" /></svg>
         </Link>
-        <Link href={`/projects/${projectId}`} title={`Back to the dieline page of ${name}`} className="mr-2 rounded-md px-2 py-1 text-sm hover:bg-muted">
+        <Link href={`/projects/${projectId}`} title={`Back to the dieline page of ${project.saved}`} className="rounded-md px-2 py-1 text-sm hover:bg-muted">
           ← <span className="font-medium">Back to dieline page</span>
         </Link>
+        <ProjectMenu
+          compact
+          name={project.name}
+          onName={project.type}
+          onNameDone={project.keep}
+          onNameCancel={project.cancel}
+          projectId={projectId}
+          canSave
+          saving={saveState === "saving"}
+          save={saveNow}
+          onSaveAs={() => {
+            setSaveAsOpen(true);
+            saveAsDialog.current?.showModal();
+          }}
+          beforeLeave={beforeLeave}
+          beforeDelete={() => saver.dispose()}
+        />
+        <SaveAsDialog dlg={saveAsDialog} open={saveAsOpen} onOpenChange={setSaveAsOpen} name={copyName(project.saved)} options={saveOptions} note="Makes a copy of this design as a new template and opens it. The template you are in keeps its design too." onSaveAs={saveAs} />
           </>
         )}
         <div className="mx-1 h-5 w-px bg-border" />
@@ -910,7 +1012,7 @@ export function ArtworkEditor({
           </ToolButton>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
-          {embedded ? null : <DeleteProjectButton projectId={projectId} name={name} beforeDelete={() => saver.dispose()} />}
+          {embedded ? null : <DeleteProjectButton projectId={projectId} name={project.saved} beforeDelete={() => saver.dispose()} />}
           {previewLink ? (
             <>
               <PreviewModalButton path={previewLink.path} active={previewLink.active} beforeOpen={async () => { await layoutSave.current; await saver.settle(ctl.current?.toArtwork()).catch(() => undefined); }} />
@@ -1215,7 +1317,7 @@ export function ArtworkEditor({
         <ExportDialog
           overlay={overlay}
           projectId={projectId}
-          name={name}
+          name={project.saved}
           geo={geo}
           getArtwork={() => ctl.current?.toArtwork() ?? { objects, backgrounds }}
           boardColor={threeD.outsideColor ?? "#ffffff"}

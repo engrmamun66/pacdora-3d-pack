@@ -41,7 +41,7 @@ describe("project names and slugs", () => {
   });
 
   it("is strict when the client typed the name and slug", async () => {
-    expect(await claimNameAndSlug("u1", "Crash-lock bottom box", null, true)).toMatchObject({ error: expect.stringContaining("already have a project named") });
+    expect(await claimNameAndSlug("u1", "Crash-lock bottom box", null, true)).toMatchObject({ error: expect.stringContaining("already have a template named") });
     expect(await claimNameAndSlug("u1", "Brand new", "crash-lock-bottom-box", true)).toMatchObject({ error: expect.stringContaining("used by another") });
     expect(await claimNameAndSlug("u1", "Brand new", "Bad Slug", true)).toMatchObject({ error: expect.stringContaining("small letters") });
     expect(await claimNameAndSlug("u1", "Brand new", "brand-new", true)).toEqual({ name: "Brand new", slug: "brand-new" });

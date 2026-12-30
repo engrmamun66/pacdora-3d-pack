@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 import { ChevronRight } from "lucide-react";
 import { readCameFrom, type CameFrom } from "@/lib/came-from";
+import { shortName } from "@/lib/template-name";
 
 /** Kept per browser tab, so two tabs opened from different lists each find their own way back. */
 const KEY = "came-from";
@@ -47,7 +48,7 @@ export function RememberCameFrom() {
 const read = () => (readCameFrom(kept()) ?? readCameFrom(document.referrer, window.location.origin))?.href ?? "";
 const never = () => () => {};
 
-/** Breadcrumb of the dieline page: back to the exact list (page, search and filters) it was opened from, then its title. */
+/** Breadcrumb of the dieline page: back to the exact list (page, search and filters) it was opened from, then the first words of its title (all of it in the tooltip). */
 export function CameFromCrumbs({ title, fallback, className = "" }: { title: string; fallback: CameFrom; className?: string }) {
   const href = useSyncExternalStore(never, read, () => "");
   // The referrer is lost after a visit to the design page, so the way back is kept in this tab too.
@@ -55,6 +56,7 @@ export function CameFromCrumbs({ title, fallback, className = "" }: { title: str
     if (href) keep(href);
   }, [href]);
   const from = readCameFrom(href) ?? fallback;
+  const short = shortName(title);
   return (
     <nav aria-label="Breadcrumb" className={className}>
       <ol className="flex min-w-0 items-center gap-1">
@@ -66,7 +68,7 @@ export function CameFromCrumbs({ title, fallback, className = "" }: { title: str
           <ChevronRight className="size-3.5 shrink-0 text-muted-foreground max-md:hidden" aria-hidden />
         </li>
         <li className="min-w-0 max-md:hidden" aria-current="page">
-          <h1 className="truncate text-base font-semibold" title={title}>{title}</h1>
+          <h1 className="truncate text-sm font-semibold xl:text-base" {...(short === title ? {} : { title, "aria-label": title })}>{short}</h1>
         </li>
       </ol>
     </nav>
