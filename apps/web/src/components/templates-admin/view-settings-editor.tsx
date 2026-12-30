@@ -16,7 +16,7 @@ import { SCENE_BACKDROP_CSS } from "@/lib/scene-backdrop";
 import { notify } from "@/lib/notify";
 import { STANDARD_VIEW, type ViewSettings } from "@/lib/view-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
-import type { BoxTexture } from "./artwork-texture";
+import type { ArtworkPicture } from "./artwork-texture";
 import { ProductImagesPanel } from "./product-images-panel";
 
 /** Dieline geometry of a template at its default size (what clients see first). */
@@ -74,7 +74,8 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const [busy, setBusy] = useState(false);
   const [clean, setClean] = useState(false); // true only while the product image is taken: the box without its watermark
   const [artwork, setArtwork] = useState(data.artwork); // on the box for the product images
-  const [texture, setTexture] = useState<{ id: string; geo: DielineGeometry; made: BoxTexture | null } | null>(null); // `made` null = it could not be loaded
+  const [artworkScale, setArtworkScale] = useState(data.artworkScale);
+  const [picture, setPicture] = useState<{ id: string; loaded: ArtworkPicture | null } | null>(null); // `loaded` null = it could not be loaded
   const built = useMemo(() => {
     try {
       return { geo: geometryForViewData(data, windows ?? data.windows), error: null };
@@ -148,18 +149,21 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const artworkId = artwork?.id ?? null;
   const boardColor = board?.color ?? null;
   useEffect(() => {
-    if (!geo || !artworkId || !boardColor) return;
+    if (!artworkId) return;
     let live = true;
     void import("./artwork-texture")
-      .then((m) => m.artworkTexture(geo, artworkId, boardColor))
+      .then((m) => m.loadArtwork(artworkId))
       .catch(() => null)
-      .then((made) => live && setTexture({ id: artworkId, geo, made }));
+      .then((loaded) => live && setPicture({ id: artworkId, loaded }));
     return () => {
       live = false;
     };
-  }, [geo, artworkId, boardColor]);
-  const worn = texture && texture.id === artworkId && texture.geo === geo ? texture : null; // the texture of this box and this artwork, not of the ones before
-  const artworkState = !artworkId || worn?.made ? "ready" : worn ? "failed" : "loading";
+  }, [artworkId]);
+  const worn = picture?.id === artworkId ? picture : null; // this artwork, not the one before
+  const loaded = worn?.loaded ?? null;
+  // Drawn at once, not in an effect: a picture taken right after a change always has the size that the slider shows.
+  const texture = useMemo(() => (geo && boardColor && loaded ? loaded.wrap(geo, boardColor, artworkScale) : null), [geo, boardColor, loaded, artworkScale]);
+  const artworkState = !artworkId || loaded ? "ready" : worn ? "failed" : "loading";
 
   if (!built.geo || !board) return <p role="alert" className="text-sm text-destructive">{built.error}</p>;
   return (
@@ -173,8 +177,8 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               transparent
               className="aspect-[3/4] w-full"
               geo={built.geo}
-              texture={worn?.made?.canvas ?? null}
-              textureRect={worn?.made?.rect ?? null}
+              texture={texture?.canvas ?? null}
+              textureRect={texture?.rect ?? null}
               progress={progress}
               outsideColor={board.color}
               insideColor={board.look.inside}
@@ -237,7 +241,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             </div>
           </section>
 
-          <ProductImagesPanel slug={slug} initial={data.productImages} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} shoot={shoot} disabled={busy} />
+          <ProductImagesPanel slug={slug} initial={data.productImages} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} artworkScale={artworkScale} onArtworkScale={setArtworkScale} shoot={shoot} disabled={busy} />
         </div>
       </div>
     </div>

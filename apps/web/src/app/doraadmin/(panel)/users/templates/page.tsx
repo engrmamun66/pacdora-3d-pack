@@ -1,12 +1,16 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { HeaderCheck, RowCheck } from "@/components/admin/bulk-select";
 import { BulkProvider } from "@/components/admin/client-project-bulk";
 import { ClientProjectFilters } from "@/components/admin/client-project-filters";
 import { PageHeader } from "@/components/admin/page-header";
+import { Pagination } from "@/components/admin/pagination";
 import { ClientProjectActions, type ProjectLink } from "@/components/admin/client-project-actions";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
+import { getAdminPageSize } from "@/server/admin-page-size";
+import { readPage } from "@/lib/admin-paging";
 import { isHash, templateHash } from "@/server/share-hash";
 import { storeSlugs } from "@/server/store-address";
 import { parseDay } from "@/lib/day";
@@ -14,7 +18,6 @@ import { portalTemplate } from "@/lib/portal-paths";
 
 export const metadata = { title: "Client Templates" };
 
-const PAGE_SIZE = 25;
 const date = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ");
 
 const SORTS = {
@@ -44,7 +47,8 @@ export default async function AdminCustomerTemplates({ searchParams }: PageProps
   const img = ["with", "none"].includes(str("img")) ? str("img") : "";
   const sort: SortKey = isSort(str("sort")) ? (str("sort") as SortKey) : "updated";
   const dir: "asc" | "desc" = str("dir") === "asc" ? "asc" : str("dir") === "desc" ? "desc" : TEXT_SORTS.has(sort) ? "asc" : "desc";
-  const page = Math.min(10_000, Math.max(1, Math.floor(Number(str("page") || "1")) || 1));
+  const page = readPage(sp.page);
+  const size = await getAdminPageSize();
 
   const created = {
     ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}),
@@ -83,8 +87,8 @@ export default async function AdminCustomerTemplates({ searchParams }: PageProps
     db.project.findMany({
       where,
       orderBy: [orderBy, { id: "asc" }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
+      skip: (page - 1) * size,
+      take: size,
       select: {
         id: true,
         name: true,
@@ -120,12 +124,12 @@ export default async function AdminCustomerTemplates({ searchParams }: PageProps
     return list;
   };
 
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const params = (over: Record<string, string>) => {
     const base: Record<string, string> = { ...(q ? { q } : {}), ...(tpl ? { template: tpl } : {}), ...(tid ? { tid } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(img ? { img } : {}), sort, dir, ...over };
     return `/doraadmin/users/templates?${new URLSearchParams(base)}`;
   };
   const link = (p: number) => params({ page: String(p) });
+  if (total > 0 && page > Math.ceil(total / size)) redirect(link(Math.ceil(total / size))); // the list got shorter, or a page has more rows now
   const th = "px-4 py-2.5 font-medium";
   // A column header that sorts: first click sorts one way, the next click reverses it.
   const sortHead = (key: SortKey, label: string) => {
@@ -197,13 +201,7 @@ export default async function AdminCustomerTemplates({ searchParams }: PageProps
       </div>
       </BulkProvider>
 
-      {pages > 1 ? (
-        <nav aria-label="Pages" className="flex items-center justify-between text-sm">
-          {page > 1 ? <Link className="rounded-lg border px-3 py-1.5 hover:bg-muted" href={link(page - 1)}>Previous</Link> : <span />}
-          <span className="text-muted-foreground">Page {page} of {pages}</span>
-          {page < pages ? <Link className="rounded-lg border px-3 py-1.5 hover:bg-muted" href={link(page + 1)}>Next</Link> : <span />}
-        </nav>
-      ) : null}
+      <Pagination page={page} size={size} total={total} noun="designs" link={link} />
     </div>
   );
 }

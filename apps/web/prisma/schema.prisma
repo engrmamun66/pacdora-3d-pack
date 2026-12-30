@@ -120,54 +120,56 @@ model RateLimit {
 /// Geometry rules live in code (packages/dieline-engine); the DB stores the
 /// catalogue entry and its default parameters.
 model Template {
-  id                String             @id // stable slug, e.g. "tuck-end-carton-straight"
-  generatorId       String // engine template id, e.g. "tuck-end-carton"
-  name              String
-  category          String // e.g. "folding-carton", "mailer", "shipping"
-  description       String
+  id                  String             @id // stable slug, e.g. "tuck-end-carton-straight"
+  generatorId         String // engine template id, e.g. "tuck-end-carton"
+  name                String
+  category            String // e.g. "folding-carton", "mailer", "shipping"
+  description         String
   /// Page the drawing came from, so a super admin can compare the two. Sent to the browser for super admins only.
-  sourceUrl         String?
-  schemaVersion     Int
-  defaultParameters Json               @db.JsonB
-  previewUrl        String?
+  sourceUrl           String?
+  schemaVersion       Int
+  defaultParameters   Json               @db.JsonB
+  previewUrl          String?
   /// Where the template is in the admin's workflow: draft, hide, published, sealed (see lib/template-status.ts).
-  status            String             @default("published")
+  status              String             @default("published")
   /// Public on the site: true for every status marked public in config/template-statuses.ts (all but draft and hide). Kept as its own column so public queries stay simple and indexed.
-  published         Boolean            @default(true)
+  published           Boolean            @default(true)
   /// "builtin" = parametric generator in code (seeded); "svg" = imported from an SVG by an admin.
-  source            String             @default("builtin")
+  source              String             @default("builtin")
   /// For source "svg": the parsed dieline (millimetres) and the role chosen for each line style.
-  geometry          Json?              @db.JsonB
-  widthMm           Float?
-  heightMm          Float?
+  geometry            Json?              @db.JsonB
+  widthMm             Float?
+  heightMm            Float?
   /// Small SVG (as text) for lists; built when the template is saved. Keeps list pages light.
-  thumbnail         String?
+  thumbnail           String?
   /// Optional box background picture set by an admin (file in storage). Default for new projects; fills the dieline on SVG template pages.
-  backgroundKey     String?
-  backgroundMime    String?
+  backgroundKey       String?
+  backgroundMime      String?
   /// The main product image: a PNG of the 3D box that the template list shows first (saved by an admin from the 3D view editor; file in storage).
-  productImageKey   String?
+  productImageKey     String?
   /// All product images in the order they were added, the main one among them. Read both through lib/product-images.ts.
-  productImageKeys  String[]           @default([])
+  productImageKeys    String[]           @default([])
   /// The artwork-library picture the 3D view editor puts on the box for product images. Null = the plain board. Clients never start with it.
-  productArtworkId  String?
-  productArtwork    ArtworkItem?       @relation(fields: [productArtworkId], references: [id], onDelete: SetNull)
+  productArtworkId    String?
+  productArtwork      ArtworkItem?       @relation(fields: [productArtworkId], references: [id], onDelete: SetNull)
+  /// How large that picture is on the box: 1 = it covers the whole sheet once, smaller = it repeats (0.2 to 2, see lib/product-images.ts).
+  productArtworkScale Float              @default(1)
   /// Built-in templates: board thickness (mm) new projects start with, set by an admin (see docs/thickness.md). Null = the template's own default.
-  defaultThickness  Float?
+  defaultThickness    Float?
   /// Camera and fold amount the 3D preview starts with (set by an admin). Null = standard view.
-  viewSettings      Json?              @db.JsonB
+  viewSettings        Json?              @db.JsonB
   /// Window holes new projects start with (array of WindowDoc, sheet frame in mm at the template's default size). Null = none. Set by an admin.
-  windows           Json?              @db.JsonB
+  windows             Json?              @db.JsonB
   /// Imported templates only: true when an admin has set up the 3D fold (stored in geometry.fold).
-  hasFold           Boolean            @default(false)
+  hasFold             Boolean            @default(false)
   /// Split template: a box made of separate pieces (hard boards and the papers glued on them), and how many there are. 0 = an ordinary template.
   /// The pieces themselves are in geometry.pieces.
-  splitPieces       Int                @default(0)
-  sortOrder         Int                @default(0)
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
-  projects          Project[]
-  categories        TemplateCategory[]
+  splitPieces         Int                @default(0)
+  sortOrder           Int                @default(0)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  projects            Project[]
+  categories          TemplateCategory[]
 
   @@index([category])
   @@index([generatorId])

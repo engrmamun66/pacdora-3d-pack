@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, ImagePlus, Images, Palette, RefreshCw, Star, Trash2, X } from "lucide-react";
-import { saveProductArtwork, type ArtworkChoice } from "@/app/doraadmin/template-view-actions";
+import { useRef, useState } from "react";
+import { ChevronDown, ImagePlus, Images, Palette, RefreshCw, RotateCcw, Star, Trash2, X } from "lucide-react";
+import { saveProductArtwork, saveProductArtworkScale, type ArtworkChoice } from "@/app/doraadmin/template-view-actions";
 import { Button } from "@/components/ui/button";
+import { RangeSlider } from "@/components/ui/range-slider";
 import { confirmAction } from "@/lib/confirm";
 import { notify } from "@/lib/notify";
-import { MAX_PRODUCT_IMAGES, type ProductImage } from "@/lib/product-images";
+import { ARTWORK_SCALE, MAX_PRODUCT_IMAGES, type ProductImage } from "@/lib/product-images";
 import { ArtworkChoiceDialog } from "./artwork-choice-dialog";
 import { InfoTip } from "./help-tip";
 
@@ -24,7 +25,7 @@ async function call(url: string, init: RequestInit): Promise<ProductImage[]> {
  * The product images of a template: the artwork the box wears for them, and the pictures taken of it. `shoot` takes a picture of the
  * 3D view as it is on screen (a PNG data URL, null when it is not ready). The template list shows the main one first.
  */
-export function ProductImagesPanel({ slug, initial, background, artwork, artworkState, onArtwork, shoot, disabled }: { slug: string; initial: ProductImage[]; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; shoot: () => string | null; disabled: boolean }) {
+export function ProductImagesPanel({ slug, initial, background, artwork, artworkState, onArtwork, artworkScale, onArtworkScale, shoot, disabled }: { slug: string; initial: ProductImage[]; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; /** How large the artwork is: 1 = it covers the sheet once, smaller = it repeats. */ artworkScale: number; onArtworkScale: (scale: number) => void; shoot: () => string | null; disabled: boolean }) {
   const [images, setImages] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -63,14 +64,31 @@ export function ProductImagesPanel({ slug, initial, background, artwork, artwork
     if (await confirmAction({ title: "Delete this product image?", description: "The picture is removed from the template list. This cannot be undone.", confirmLabel: "Delete" })) await run(() => one(id, "DELETE"), "Product image deleted");
   };
 
+  const savedScale = useRef(artworkScale);
   /** The box changes at once; if it cannot be saved the old artwork comes back. */
   const wear = async (a: ArtworkChoice | null) => {
     if (a?.id === artwork?.id) return;
     const before = artwork;
+    const beforeScale = artworkScale;
     onArtwork(a);
+    onArtworkScale(1); // the size belongs to the picture: another one starts by covering the box (the server saves that too)
+    savedScale.current = 1;
     const r = await saveProductArtwork(slug, a?.id ?? null).catch(() => ({ ok: false, message: "Could not save the artwork. Please try again." }));
     if (r.ok) return;
     onArtwork(before);
+    onArtworkScale(beforeScale);
+    savedScale.current = beforeScale;
+    notify.error(r.message);
+  };
+
+  /** The box follows the slider at once; the size is saved when it is let go. */
+  const keepScale = async (scale: number) => {
+    if (scale === savedScale.current) return;
+    const before = savedScale.current;
+    savedScale.current = scale;
+    const r = await saveProductArtworkScale(slug, scale).catch(() => ({ ok: false, message: "Could not save the artwork size. Please try again." }));
+    if (r.ok) return;
+    savedScale.current = before; // so letting go once more tries again
     notify.error(r.message);
   };
 
@@ -100,6 +118,28 @@ export function ProductImagesPanel({ slug, initial, background, artwork, artwork
         </div>
         <Button type="button" className="h-10 px-3" disabled={waiting || full} onClick={() => void take()}><ImagePlus className="size-4" aria-hidden /> Add as product image</Button>
       </div>
+      {artwork && artworkState !== "failed" ? (
+        <div className="flex h-8 items-center gap-3 text-sm">
+          <label htmlFor="artwork-scale" className="shrink-0 text-muted-foreground">Pattern size</label>
+          <RangeSlider
+            id="artwork-scale"
+            min={ARTWORK_SCALE.min * 100}
+            max={ARTWORK_SCALE.max * 100}
+            step={ARTWORK_SCALE.step * 100}
+            value={Math.round(artworkScale * 100)}
+            disabled={artworkState !== "ready"}
+            aria-valuetext={`${Math.round(artworkScale * 100)} percent`}
+            title="Smaller repeats the artwork over the box, larger shows less of it"
+            className="min-w-0 flex-1"
+            onChange={(e) => onArtworkScale(Number(e.target.value) / 100)}
+            onPointerUp={() => void keepScale(artworkScale)}
+            onKeyUp={() => void keepScale(artworkScale)}
+            onBlur={() => void keepScale(artworkScale)}
+          />
+          <span className="w-10 text-right text-xs tabular-nums">{Math.round(artworkScale * 100)}%</span>
+          <Button type="button" variant="ghost" size="icon-sm" className={artworkScale === 1 ? "invisible" : ""} aria-label="Back to the normal size" title="Back to the normal size" onClick={() => { onArtworkScale(1); void keepScale(1); }}><RotateCcw aria-hidden /></Button>
+        </div>
+      ) : null}
       {artworkState === "failed" ? <p role="alert" className="text-xs text-destructive">This artwork could not be loaded. Choose another one or remove it.</p> : null}
 
       {full ? <p className="text-xs text-muted-foreground">Delete a picture to add another one.</p> : null}

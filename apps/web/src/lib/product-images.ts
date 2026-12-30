@@ -3,6 +3,13 @@
 /** At most this many per template. They all travel in one request when templates are exported and imported (see MAX_ITEM_BYTES). */
 export const MAX_PRODUCT_IMAGES = 8;
 
+/**
+ * How large the artwork on the box is for the product images (`Template.productArtworkScale`): 1 = it covers the whole sheet once,
+ * smaller = it repeats, larger = less of it is seen.
+ */
+export const ARTWORK_SCALE = { min: 0.2, max: 2, step: 0.05 } as const;
+export const isArtworkScale = (v: unknown): v is number => typeof v === "number" && v >= ARTWORK_SCALE.min && v <= ARTWORK_SCALE.max;
+
 /** The columns of a template row that hold them. */
 export interface ProductImageColumns {
   /** The main one, null = no pictures. */

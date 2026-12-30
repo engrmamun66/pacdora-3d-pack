@@ -1,27 +1,31 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/admin/page-header";
+import { Pagination } from "@/components/admin/pagination";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
+import { getAdminPageSize } from "@/server/admin-page-size";
+import { readPage } from "@/lib/admin-paging";
 import { fmtDateTime } from "@/lib/format-date";
 
 export const metadata = { title: "Clients Customers" };
 
-const PAGE_SIZE = 25;
 
 /** The people who signed up on Clients' portals (by mobile number) and the Clients they ordered from. Read only. */
 export default async function AdminClientCustomers({ searchParams }: PageProps<"/doraadmin/users/customers">) {
   await requireSuperAdmin();
   const sp = await searchParams;
   const q = (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 100);
-  const page = Math.min(10_000, Math.max(1, Math.floor(Number(typeof sp.page === "string" ? sp.page : "1")) || 1));
+  const page = readPage(sp.page);
+  const size = await getAdminPageSize();
   const digits = q.replace(/\D/g, "");
   const where = q ? { OR: [{ fullName: { contains: q, mode: "insensitive" as const } }, { district: { contains: q, mode: "insensitive" as const } }, ...(digits ? [{ phone: { contains: digits } }] : [])] } : {};
   const [rows, total] = await Promise.all([
     db.customer.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
+      skip: (page - 1) * size,
+      take: size,
       select: {
         id: true,
         phone: true,
@@ -34,8 +38,8 @@ export default async function AdminClientCustomers({ searchParams }: PageProps<"
     }),
     db.customer.count({ where }),
   ]);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const link = (p: number) => `/doraadmin/users/customers?${new URLSearchParams({ ...(q ? { q } : {}), page: String(p) })}`;
+  if (total > 0 && page > Math.ceil(total / size)) redirect(link(Math.ceil(total / size))); // the list got shorter, or a page has more rows now
 
   return (
     <div className="flex flex-col gap-6">
@@ -89,13 +93,7 @@ export default async function AdminClientCustomers({ searchParams }: PageProps<"
           </tbody>
         </table>
       </div>
-      {pages > 1 ? (
-        <nav aria-label="Pages" className="flex items-center justify-between text-sm">
-          {page > 1 ? <Link className="rounded-lg border px-3 py-1.5 hover:bg-muted" href={link(page - 1)}>Previous</Link> : <span />}
-          <span className="text-muted-foreground">Page {page} of {pages}</span>
-          {page < pages ? <Link className="rounded-lg border px-3 py-1.5 hover:bg-muted" href={link(page + 1)}>Next</Link> : <span />}
-        </nav>
-      ) : null}
+      <Pagination page={page} size={size} total={total} noun="customers" link={link} />
     </div>
   );
 }

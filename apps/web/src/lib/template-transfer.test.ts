@@ -58,7 +58,7 @@ describe("template item", () => {
   if (!built.ok) throw new Error(built.message);
   const row = {
     id: "small-box", name: "Small box", description: "", sourceUrl: "https://example.com/a", status: "published", sortOrder: 10, updatedAt: new Date("2026-12-28T10:00:00.123Z"),
-    geometry: built.geometry, viewSettings: null, windows: null, productArtworkId: "seed-bgimg-01", categories: [{ kind: "use", slug: "food", name: "Food" }],
+    geometry: built.geometry, viewSettings: null, windows: null, productArtworkId: "seed-bgimg-01", productArtworkScale: 0.4, categories: [{ kind: "use", slug: "food", name: "Food" }],
   };
   const travel = (over: object = {}) => JSON.parse(JSON.stringify({ ...transferItem(row, { background: null, productImage: { data: "iVBORw0=" }, moreImages: [{ data: "iVBORw0=" }] }), ...over })) as Record<string, unknown>;
 
@@ -67,7 +67,7 @@ describe("template item", () => {
     if (!r.ok) throw new Error(r.message);
     expect(r.item.geometry).toEqual(built.geometry);
     expect(r.item.thumbnail).toBe(built.thumbnail);
-    expect(r.item).toMatchObject({ id: "small-box", name: "Small box", status: "published", sourceUrl: "https://example.com/a", updatedAt: "2026-12-28T10:00:00.123Z", categories: row.categories, windows: [], background: null, productImage: { data: "iVBORw0=" }, moreImages: [{ data: "iVBORw0=" }], productArtworkId: "seed-bgimg-01" });
+    expect(r.item).toMatchObject({ id: "small-box", name: "Small box", status: "published", sourceUrl: "https://example.com/a", updatedAt: "2026-12-28T10:00:00.123Z", categories: row.categories, windows: [], background: null, productImage: { data: "iVBORw0=" }, moreImages: [{ data: "iVBORw0=" }], productArtworkId: "seed-bgimg-01", productArtworkScale: 0.4 });
   });
 
   it("takes a file with a status that no longer exists, but not a made-up one", () => {

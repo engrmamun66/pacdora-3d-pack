@@ -20,7 +20,7 @@ export async function exportTemplateLine(id: string): Promise<string | null> {
   const row = await db.template.findFirst({
     where: { id, source: "svg" },
     select: {
-      id: true, name: true, description: true, sourceUrl: true, status: true, sortOrder: true, updatedAt: true, geometry: true, viewSettings: true, windows: true, backgroundKey: true, productImageKey: true, productImageKeys: true, productArtworkId: true,
+      id: true, name: true, description: true, sourceUrl: true, status: true, sortOrder: true, updatedAt: true, geometry: true, viewSettings: true, windows: true, backgroundKey: true, productImageKey: true, productImageKeys: true, productArtworkId: true, productArtworkScale: true,
       categories: { select: { kind: true, slug: true, name: true }, orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
     },
   });
@@ -87,7 +87,7 @@ export async function importTemplateItem(item: CheckedItem, update: boolean): Pr
     ...(background.picture === undefined ? {} : { backgroundKey: background.picture?.key ?? null, backgroundMime: background.picture?.mime ?? null }),
     productImageKey: productImageKeys[0] ?? null,
     productImageKeys,
-    ...(artwork || item.productArtworkId === null ? { productArtworkId: artwork?.id ?? null } : {}),
+    ...(artwork || item.productArtworkId === null ? { productArtworkId: artwork?.id ?? null, productArtworkScale: item.productArtworkScale ?? 1 } : {}),
     updatedAt: new Date(item.updatedAt),
   };
 

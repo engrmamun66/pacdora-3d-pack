@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { HeaderCheck, RowCheck } from "@/components/admin/bulk-select";
 import { PageHeader } from "@/components/admin/page-header";
+import { Pagination } from "@/components/admin/pagination";
 import { Download, Plus } from "lucide-react";
 import { TemplateBulk } from "@/components/admin/template-bulk";
 import { TemplateFilters } from "@/components/admin/template-filters";
@@ -9,12 +11,13 @@ import { TemplateRowActions } from "@/components/admin/template-row-actions";
 import { svgDataUrl, tryThumbnail } from "@/lib/dieline-preview";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
+import { getAdminPageSize } from "@/server/admin-page-size";
+import { readPage } from "@/lib/admin-paging";
 import { templateListWhere } from "@/lib/template-list-filter";
 import { isPublicStatus, templateStatus, templateStatusLabel } from "@/lib/template-status";
 
 export const metadata = { title: "Templates" };
 
-const PAGE_SIZE = 20;
 const date = (d: Date) => d.toISOString().slice(0, 10);
 
 export default async function AdminTemplates({ searchParams }: PageProps<"/doraadmin/templates">) {
@@ -22,15 +25,16 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
   const { where, active, q, cat, source, status } = templateListWhere(str);
-  const page = Math.min(10_000, Math.max(1, Math.floor(Number(str("page") || "1")) || 1));
+  const page = readPage(sp.page);
+  const size = await getAdminPageSize();
 
   const [rows, total, exportable, cats, byStatus] = await Promise.all([
     db.template.findMany({
       where,
       // Newest first. The id is a slug, so sorting by it alone would be alphabetical; it only settles equal times.
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
+      skip: (page - 1) * size,
+      take: size,
       select: {
         id: true, name: true, source: true, status: true, published: true, updatedAt: true, generatorId: true, hasFold: true, splitPieces: true, defaultParameters: true, thumbnail: true, widthMm: true, heightMm: true,
         categories: { select: { id: true, name: true, kind: true }, orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
@@ -43,8 +47,8 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
     // For the numbers on the status buttons: the other filters count, the status chosen now does not.
     db.template.groupBy({ by: ["status"], where: templateListWhere((k) => (k === "status" ? "" : str(k))).where, _count: { _all: true } }),
   ]);
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const link = (p: number) => `/doraadmin/templates?${new URLSearchParams({ ...active, page: String(p) })}`;
+  if (total > 0 && page > Math.ceil(total / size)) redirect(link(Math.ceil(total / size))); // the list got shorter, or a page has more rows now
 
   return (
     <div className="flex flex-col gap-6">
@@ -129,13 +133,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
       </div>
       </TemplateBulk>
 
-      {pages > 1 ? (
-        <nav aria-label="Pages" className="flex items-center justify-between text-sm">
-          {page > 1 ? <Link className="rounded-lg border px-3 py-1.5 hover:bg-muted" href={link(page - 1)}>Previous</Link> : <span />}
-          <span className="text-muted-foreground">Page {page} of {pages}</span>
-          {page < pages ? <Link className="rounded-lg border px-3 py-1.5 hover:bg-muted" href={link(page + 1)}>Next</Link> : <span />}
-        </nav>
-      ) : null}
+      <Pagination page={page} size={size} total={total} noun="templates" link={link} />
     </div>
   );
 }
