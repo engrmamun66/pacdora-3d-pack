@@ -1,22 +1,23 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { SceneTheme } from "@/lib/scene-backdrop";
+import { DEFAULT_SCENE_THEME, SCENE_THEMES, type SceneTheme } from "@/lib/scene-backdrop";
 
 /**
  * Light or dark background behind the box: the visitor's own choice (the sun / moon button above the ruler), the same in every 3D
- * view and remembered in this browser. The colours of the two are the admin's (Settings > 3D view, lib/scene-backdrop.ts).
+ * view and remembered in this browser; dark until they choose. The colours of the two are the admin's (Settings > 3D view, lib/scene-backdrop.ts).
  */
 
 const KEY = "scene-theme";
 const listeners = new Set<() => void>();
 /** Used when the browser keeps nothing (private window, storage blocked): the choice then lasts until the page is left. */
-let unsaved: SceneTheme = "light";
+let unsaved: SceneTheme = DEFAULT_SCENE_THEME;
 
 export function sceneTheme(): SceneTheme {
   try {
     const v = localStorage.getItem(KEY);
-    if (v !== null) return v === "dark" ? "dark" : "light";
+    const known = SCENE_THEMES.find((t) => t === v);
+    if (known) return known;
   } catch {
     // storage blocked
   }
@@ -46,6 +47,6 @@ export function onSceneTheme(cb: () => void): () => void {
   };
 }
 
-const onServer = (): SceneTheme => "light";
+const onServer = (): SceneTheme => DEFAULT_SCENE_THEME;
 
 export const useSceneTheme = (): SceneTheme => useSyncExternalStore(onSceneTheme, sceneTheme, onServer);

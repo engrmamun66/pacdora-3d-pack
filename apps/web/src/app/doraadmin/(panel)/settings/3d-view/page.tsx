@@ -13,7 +13,7 @@ export default async function SceneSettings() {
     <section aria-label="3D view">
       <SettingsHeading
         title="3D view"
-        description={`The background behind the box, on the dieline pages, in the online design page, in the shared template pages and here in the admin. Visitors start with the light theme and change it with the sun / moon button above the ruler. A background picture a visitor picks covers it.${updatedAt ? ` Last saved ${updatedAt.toISOString().slice(0, 16).replace("T", " ")} UTC.` : ""}`}
+        description={`The background behind the box, on the dieline pages, in the online design page, in the shared template pages and here in the admin. Visitors start with the dark theme and change it with the sun / moon button above the ruler. A background picture a visitor picks covers it.${updatedAt ? ` Last saved ${updatedAt.toISOString().slice(0, 16).replace("T", " ")} UTC.` : ""}`}
       />
       <SceneBackdropForm initial={settings} />
     </section>

@@ -16,6 +16,8 @@ export type SceneBackdrop = z.output<typeof sceneBackdropSchema>;
 
 export const SCENE_THEMES = ["light", "dark"] as const;
 export type SceneTheme = (typeof SCENE_THEMES)[number];
+/** What a visitor sees until they press the sun / moon button. */
+export const DEFAULT_SCENE_THEME: SceneTheme = "dark";
 
 /** The background of each theme: what is stored. */
 export const sceneBackdropsSchema = z.object({ light: sceneBackdropSchema, dark: sceneBackdropSchema });

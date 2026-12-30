@@ -8,7 +8,7 @@ import { boardOf } from "@/lib/board-look";
 import { CartonView } from "@/components/viewer3d/carton-view";
 import { notify } from "@/lib/notify";
 import { SAMPLE_BOXES } from "@/lib/sample-boxes";
-import { backdropVars, DEFAULT_SCENE_BACKDROPS, SCENE_THEMES, sceneBackdropCss, type SceneBackdrop, type SceneBackdrops, type SceneTheme } from "@/lib/scene-backdrop";
+import { backdropVars, DEFAULT_SCENE_BACKDROPS, DEFAULT_SCENE_THEME, SCENE_THEMES, sceneBackdropCss, type SceneBackdrop, type SceneBackdrops, type SceneTheme } from "@/lib/scene-backdrop";
 import { saveSceneBackdrops } from "@/app/doraadmin/actions";
 import { ColorField } from "./color-field";
 
@@ -28,7 +28,7 @@ const same = (a: SceneBackdrop, b: SceneBackdrop) => a.style === b.style && a.to
 export function SceneBackdropForm({ initial }: { initial: SceneBackdrops }) {
   const [all, setAll] = useState(initial);
   const [saved, setSaved] = useState(initial);
-  const [theme, setTheme] = useState<SceneTheme>("light");
+  const [theme, setTheme] = useState<SceneTheme>(DEFAULT_SCENE_THEME);
   const [pending, start] = useTransition();
   const s = all[theme];
   const put = (next: SceneBackdrop) => setAll((cur) => ({ ...cur, [theme]: next }));
