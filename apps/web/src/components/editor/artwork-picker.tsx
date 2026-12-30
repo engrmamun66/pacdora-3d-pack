@@ -43,6 +43,7 @@ export function ArtworkPicker({
   onUploadFiles,
   onPlace,
   onDelete,
+  fill = false,
 }: {
   assets: PickerAsset[];
   library: PickerLibraryItem[];
@@ -53,6 +54,8 @@ export function ArtworkPicker({
   onPlace: (d: Dragged) => void;
   /** Delete one of the user's own uploads. */
   onDelete?: (id: string, name: string) => void;
+  /** Take the whole height of the parent (a flex column) instead of the share set with the divider above it. */
+  fill?: boolean;
 }) {
   const [tab, setTab] = useState<"mine" | "library" | "favorites">("mine");
   const [category, setCategory] = useState("");
@@ -72,6 +75,7 @@ export function ArtworkPicker({
   const shown = useMemo(() => library.filter((l) => !category || l.category === category), [library, category]);
 
   const favSet = useMemo(() => new Set(favs), [favs]);
+  /** The starred pictures that are in the library here. A star can be on one that is not (its category is now a background set): it is neither listed nor counted. */
   const favorites = useMemo(() => {
     const byId = new Map(library.map((l) => [l.id, l]));
     return favs.flatMap((id) => byId.get(id) ?? []);
@@ -130,11 +134,11 @@ export function ArtworkPicker({
   );
 
   return (
-    <section aria-label="Artwork" style={{ height: "var(--artwork-h, 70%)" }} className="flex min-h-0 shrink-0 flex-col border-t">
-      <div role="tablist" aria-label="Artwork source" className="flex border-b pt-[17px]">
+    <section aria-label="Artwork" style={fill ? undefined : { height: "var(--artwork-h, 70%)" }} className={`flex min-h-0 flex-col ${fill ? "flex-1" : "shrink-0 border-t"}`}>
+      <div role="tablist" aria-label="Artwork source" className={`flex border-b ${fill ? "pt-2.5" : "pt-[17px]"}`}>
         <button type="button" role="tab" aria-selected={tab === "mine"} className={tabClass(tab === "mine")} onClick={() => setTab("mine")}>Uploads{badge(assets.length)}</button>
         <button type="button" role="tab" aria-selected={tab === "library"} className={tabClass(tab === "library")} onClick={() => setTab("library")}>Library{badge(shown.length)}</button>
-        <button type="button" role="tab" aria-selected={tab === "favorites"} className={tabClass(tab === "favorites")} onClick={() => setTab("favorites")}>Favorites{badge(favs.length)}</button>
+        <button type="button" role="tab" aria-selected={tab === "favorites"} className={tabClass(tab === "favorites")} onClick={() => setTab("favorites")}>Favorites{badge(favorites.length)}</button>
       </div>
 
       {tab === "mine" ? (

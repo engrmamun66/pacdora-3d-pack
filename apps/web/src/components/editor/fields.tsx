@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import { RangeSlider } from "@/components/ui/range-slider";
 
 const inputCls =
   "h-7 w-full rounded-md border border-input bg-background px-2 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
@@ -106,6 +107,51 @@ export function SelectField<T extends string>({ label, value, options, onCommit 
           </option>
         ))}
       </select>
+    </FieldRow>
+  );
+}
+
+/**
+ * A percentage (0 to 100) on a slider. While it is dragged only `onPreview` is called; `onCommit` once at the end (the native change event),
+ * so a drag is one undo step and one save.
+ */
+export function PercentField({ label, value, onPreview, onCommit }: { label: string; value: number; onPreview: (v: number) => void; onCommit: (v: number) => void }) {
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const [live, setLive] = useState(value);
+  const [prev, setPrev] = useState(value);
+  if (prev !== value) {
+    // Changed elsewhere (undo, another object chosen): show the new value.
+    setPrev(value);
+    setLive(value);
+  }
+  const onNativeChange = useEffectEvent((v: number) => onCommit(v));
+  useEffect(() => {
+    const el = box.current?.querySelector("input");
+    if (!el) return;
+    const h = () => onNativeChange(Number(el.value));
+    el.addEventListener("change", h);
+    return () => el.removeEventListener("change", h);
+  }, []);
+  return (
+    <FieldRow label={label} htmlFor={id}>
+      <div ref={box} className="flex min-w-0 items-center gap-2">
+        <RangeSlider
+          id={id}
+          min={0}
+          max={100}
+          step={1}
+          value={live}
+          aria-valuetext={`${live}%`}
+          className="min-w-0 flex-1"
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setLive(v);
+            onPreview(v);
+          }}
+        />
+        <span className="w-9 shrink-0 text-right text-xs tabular-nums">{live}%</span>
+      </div>
     </FieldRow>
   );
 }

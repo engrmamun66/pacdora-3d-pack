@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Group, RotateCcw, RotateCw, Ungroup } from "lucide-react";
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Circle, Group, ImagePlus, MousePointerClick, RotateCcw, RotateCw, Shapes, Slash, Square, Type, Ungroup, Wallpaper } from "lucide-react";
 import { ARTWORK_FONTS, type ArtworkObject, type BoxBackground } from "@packaging/schema";
 import { BackgroundPanel } from "./background-panel";
-import type { AlignMode } from "./editor-controller";
-import { ColorField, NumberField, SelectField, TextField, ToggleField } from "./fields";
+import type { AlignMode, NewObjectKind } from "./editor-controller";
+import { ColorField, NumberField, PercentField, SelectField, TextField, ToggleField } from "./fields";
 
 type Patch = Partial<ArtworkObject>;
 
@@ -109,16 +109,78 @@ function MultiPanel({ m }: { m: MultiActions }) {
   );
 }
 
-export function PropertiesPanel({
-  object,
-  selectionCount,
-  onPatch,
-  onAlign,
-  onLock,
-  multi,
-  background,
-}: {
+type View = "artwork" | "background";
+
+type SelectionProps = {
+  object: ArtworkObject | null;
+  selectionCount: number;
+  onPatch: (p: Patch) => void;
+  /** Show an opacity (0 to 1) on the dieline while the slider is dragged; nothing is saved. */
+  onPreviewOpacity: (opacity: number) => void;
+  onAlign: (m: AlignMode) => void;
+  onLock: (locked: boolean) => void;
   multi: MultiActions;
+};
+
+type AddProps = {
+  onAdd: (kind: NewObjectKind) => void;
+  /** Choose a picture from the computer; it goes on the dieline. */
+  onAddPicture: () => void;
+  uploading: boolean;
+  /** How many texts, pictures and shapes are on the box. */
+  count: number;
+};
+
+const addBtn = "flex min-w-0 items-center justify-center gap-1.5 rounded-lg border bg-background text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+const SHAPES = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["line", "Line", Slash]] as const;
+
+/** The Artwork tab while nothing is selected: what can be done there, and buttons to put something on the box. */
+function NoSelection({ add, movingBackground, onOpenBackground }: { add: AddProps; /** A background picture has the blue frame on the dieline: it looks selected, but its settings are in the other tab. */ movingBackground: boolean; onOpenBackground: () => void }) {
+  return (
+    <div className="flex flex-col gap-4 border-b px-3 py-4">
+      {movingBackground ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 dark:border-blue-900 dark:bg-blue-950/40">
+          <p className="flex items-center gap-1.5 text-sm font-medium"><Wallpaper className="size-4 shrink-0" aria-hidden /> This picture is a background</p>
+          <p className="text-xs text-muted-foreground">The picture in the blue frame covers the box behind your artwork. Its settings are in the Background tab.</p>
+          <button type="button" onClick={onOpenBackground} className={`${addBtn} h-8`}>Open Background</button>
+        </div>
+      ) : (
+        <div className="flex flex-col items-center gap-1 px-3 pt-2 text-center">
+          <MousePointerClick className="size-6 text-muted-foreground" aria-hidden />
+          <p className="text-sm font-medium">{add.count > 0 ? "Nothing selected" : "No artwork yet"}</p>
+          <p className="text-xs text-muted-foreground">{add.count > 0 ? "Click a text, picture or shape on the dieline to change its size, place and colours here." : "Add a text, a picture or a shape to the box, then change it here."}</p>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => add.onAdd("text")} className={`${addBtn} h-10`}><Type className="size-4 shrink-0" aria-hidden /> Add text</button>
+        <button type="button" onClick={add.onAddPicture} disabled={add.uploading} title="PNG or JPEG from your computer, max 10 MB" className={`${addBtn} h-10`}><ImagePlus className="size-4 shrink-0" aria-hidden /> {add.uploading ? "Uploading…" : "Add picture"}</button>
+      </div>
+      <div role="group" aria-label="Add shape" className="flex flex-col gap-1.5">
+        <p className="text-xs text-muted-foreground">Add shape</p>
+        <div className="grid grid-cols-3 gap-2">
+          {SHAPES.map(([kind, label, Icon]) => (
+            <button key={kind} type="button" onClick={() => add.onAdd(kind)} className={`${addBtn} h-14 flex-col`}><Icon className="size-4 shrink-0" aria-hidden /> {label}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What is on the dieline and how it looks, behind two tabs: Artwork (the settings of what is selected) and Background (the pictures that cover the
+ * box). Selecting something opens Artwork, and Background comes back when nothing is selected; a click on a tab goes to the other one meanwhile,
+ * so the background can be reached at any time.
+ */
+export function PropertiesPanel({
+  fill = false,
+  add,
+  background,
+  ...selection
+}: SelectionProps & {
+  add: AddProps;
+  /** The panel has a whole tab for itself (compact layout): it takes all the height and scrolls by itself. */
+  fill?: boolean;
   background: {
     /** The background pictures, bottom to top, and the chosen one (-1 = none). */
     layers: BoxBackground[];
@@ -134,24 +196,56 @@ export function PropertiesPanel({
     uploading: boolean;
     /** The picture is being moved and resized on the dieline. */
     editing: boolean;
+    /** The pictures are shown paler on the dieline (View options). */
+    soft: boolean;
     onToggleEdit: () => void;
     onPatch: (i: number, p: Partial<BoxBackground>) => void;
-    onPick: (assetId: string, replace?: number) => void;
-    onPickLibrary: (pictureId: string, name: string, replace?: number) => void;
+    onPreviewOpacity: (i: number, opacity: number) => void;
+    onPick: (assetId: string, replace?: number) => void | Promise<void>;
+    onPickLibrary: (pictureId: string, name: string, replace?: number) => void | Promise<void>;
     onUpload: (replace?: number) => void;
     onDeleteAsset: (id: string, name: string) => void;
   };
-  object: ArtworkObject | null;
-  selectionCount: number;
-  onPatch: (p: Patch) => void;
-  onAlign: (m: AlignMode) => void;
-  onLock: (locked: boolean) => void;
 }) {
-  if (selectionCount === 0) {
-    return (
-      <BackgroundPanel layers={background.layers} selected={background.selected} max={background.max} onSelect={background.onSelect} onRemove={background.onRemove} onMove={background.onMove} assets={background.assets} names={background.names} library={background.library} uploading={background.uploading} editing={background.editing} onToggleEdit={background.onToggleEdit} onPatch={background.onPatch} onPick={background.onPick} onPickLibrary={background.onPickLibrary} onUpload={background.onUpload} onDeleteAsset={background.onDeleteAsset} />
-    );
+  const { object, selectionCount } = selection;
+  const wanted: View = selectionCount > 0 ? "artwork" : "background";
+  const [view, setView] = useState<View>(wanted);
+  // Another thing was chosen on the dieline (or nothing any more, or another background): show the tab it belongs to.
+  const chosen = selectionCount > 0 ? (object?.id ?? `${selectionCount} objects`) : `background ${background.selected} ${background.editing}`;
+  const [seen, setSeen] = useState(chosen);
+  if (seen !== chosen) {
+    setSeen(chosen);
+    setView(wanted);
   }
+  const tab = (v: View, label: string, Icon: typeof Shapes, count: number, countLabel: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={view === v}
+      onClick={() => setView(v)}
+      className={`-mb-px flex h-10 flex-1 items-center justify-center gap-1.5 border-b-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${view === v ? "border-primary font-semibold" : "border-transparent font-medium text-muted-foreground hover:text-foreground"}`}
+    >
+      <Icon className="size-4" aria-hidden /> {label}
+      {count > 0 ? <span title={countLabel} className="grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">{count}</span> : null}
+    </button>
+  );
+  return (
+    <div className={fill ? "flex h-full flex-col" : undefined}>
+      <div role="tablist" aria-label="What to change" className="sticky top-0 z-10 flex shrink-0 border-b bg-background">
+        {tab("artwork", "Artwork", Shapes, selectionCount, `${selectionCount} selected`)}
+        {tab("background", "Background", Wallpaper, background.layers.length, `${background.layers.length} on the box`)}
+      </div>
+      <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-auto" : undefined}>
+        {view === "background" ? <BackgroundPanel fill={fill} {...background} /> : selectionCount === 0 ? (
+          <NoSelection add={add} movingBackground={background.editing} onOpenBackground={() => setView("background")} />
+        ) : <SelectionSettings {...selection} />}
+      </div>
+    </div>
+  );
+}
+
+/** The settings of what is selected on the dieline. */
+function SelectionSettings({ object, selectionCount, onPatch, onPreviewOpacity, onAlign, onLock, multi }: SelectionProps) {
   if (selectionCount > 1 || !object) {
     return <MultiPanel m={multi} />;
   }
@@ -172,7 +266,7 @@ export function PropertiesPanel({
         <NumberField label="X offset" value={o.dx} suffix="mm" onCommit={(dx) => onPatch({ dx })} />
         <NumberField label="Y offset" value={o.dy} suffix="mm" onCommit={(dy) => onPatch({ dy })} />
         <NumberField label="Rotation" value={o.angle} step={1} min={-360} max={360} suffix="°" decimals={1} onCommit={(angle) => onPatch({ angle })} />
-        <NumberField label="Opacity" value={Math.round(o.opacity * 100)} step={5} min={0} max={100} suffix="%" decimals={0} onCommit={(v) => onPatch({ opacity: v / 100 })} />
+        <PercentField label="Opacity" value={Math.round(o.opacity * 100)} onPreview={(v) => onPreviewOpacity(v / 100)} onCommit={(v) => onPatch({ opacity: v / 100 })} />
         <AlignBar onAlign={onAlign} disabled={disabled} />
       </Section>
       {o.type === "text" ? (

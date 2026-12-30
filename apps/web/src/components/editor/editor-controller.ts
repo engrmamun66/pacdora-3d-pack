@@ -5,7 +5,9 @@ import { STYLE, outlinePathD } from "@packaging/render-svg";
 import { type Artwork, type ArtworkObject, type BoxBackground, type FaceColor, MAX_BACKGROUNDS, artworkObject, backgroundsOf, boxBackground, facesOf, MM_PER_PT } from "@packaging/schema";
 import { panelFillPath, paintFaces } from "@/lib/panel-fill";
 import { panelAt as panelUnder, panelShapes, type PanelShape } from "@/lib/panel-hit";
-import { loadBackgroundImage, paintBackground } from "./background";
+import { type DesignSheet, paperAt, startPanel } from "@/lib/design-sheet";
+import { PIECE_LOOK } from "@/lib/split-view";
+import { loadBackgroundImage, paintBackground, veilBackgrounds } from "./background";
 import "./fonts"; // here, next to ensureFont: every page that draws a design needs them, not only the editor
 import { applyLock, assetUrl, fromFabric, metaOf, retag, toFabric } from "./fabric-map";
 import { installSelectionStyle, styleFrame } from "./selection-style";
@@ -44,7 +46,17 @@ export interface OverlayOptions {
   showSafe: boolean;
   /** Width and height of the sheet, written along dimension lines. */
   showDimensions: boolean;
+  /** Background pictures are shown paler on the dieline and the lines get a white edge, so the lines stay clear on any picture. */
+  softBackground: boolean;
 }
+
+/** What the editor starts with. */
+export const DEFAULT_OVERLAY: OverlayOptions = { showGrid: true, showBleed: true, showSafe: true, showDimensions: false, softBackground: true };
+
+/** The colour around the sheet. */
+const DESK = "#e9e8e4";
+/** How much of a soft background is covered: on the box itself, and on what is cut away, which fades more so the box stands out. */
+const VEIL = { box: 0.5, waste: 0.8 };
 
 export type NewObjectKind = "text" | "rect" | "ellipse" | "line";
 export type AlignMode = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
@@ -81,11 +93,12 @@ export async function ensureFont(family: string, weight: string, style: string, 
 export class EditorController {
   readonly canvas: Canvas;
   private idx: AnchorIndex;
-  private paths!: { cut: Path2D; crease: Path2D; bleed: Path2D; safe: Path2D; sheet: Path2D; glue: Path2D };
-  private overlay: OverlayOptions = { showGrid: true, showBleed: true, showSafe: true, showDimensions: false };
+  private paths!: { cut: Path2D; crease: Path2D; bleed: Path2D; safe: Path2D; sheet: Path2D; /** What is left after cutting (every piece, without its holes; fill or clip it "evenodd"). */ board: Path2D; glue: Path2D; /** The hard boards of a split template, on their papers. */ under: Path2D };
+  private overlay: OverlayOptions = DEFAULT_OVERLAY;
   private history: string[] = [];
   private hpos = -1;
   private busy = false;
+  private ownView = false;
   /** Background pictures, bottom to top, with their loaded images (null = could not be loaded) and the chosen one. */
   private bgs: BoxBackground[] = [];
   private bgImgs: (HTMLImageElement | null)[] = [];
@@ -120,6 +133,8 @@ export class EditorController {
     | { kind: "move"; px: number; py: number; dx: number; dy: number }
     | { kind: "scale"; cx: number; cy: number; hx: number; hy: number; scale: number }
     | null = null;
+  /** The press that started in background edit mode, on the picture or beside it (not on a grip), with the artwork under it. */
+  private bgPress: { x: number; y: number; target: FabricObject | null; beside: boolean } | null = null;
   private expanding = false;
   /** Guide lines (sheet mm) shown while artwork is being moved: x = vertical lines, y = horizontal ones. */
   private guides: { x: number[]; y: number[] } = { x: [], y: [] };
@@ -134,6 +149,8 @@ export class EditorController {
     el: HTMLCanvasElement,
     private geo: DielineGeometry,
     private readonly cb: EditorCallbacks,
+    /** Split template: only its papers are shown, with the hard boards laid on them. */
+    private readonly sheet: DesignSheet | null = null,
   ) {
     this.idx = anchorIndex(geo);
     this.shapes = panelShapes(geo);
@@ -208,10 +225,10 @@ export class EditorController {
       this.overPanel = null;
       this.cb.onPanelHover?.(null);
     });
-    this.canvas.on("mouse:up", () => {
+    this.canvas.on("mouse:up", ({ e }) => {
       this.panning = null;
       this.canvas.selection = !this.panMode && !this.bgEdit && !this.faceMode;
-      this.bgUp();
+      this.bgUp(e as MouseEvent);
     });
 
     // Right-button drag moves the view (left/right/up/down) wherever the pointer is, even over artwork.
@@ -282,8 +299,27 @@ export class EditorController {
 
   private buildPaths() {
     const g = this.geo;
+    if (this.sheet) {
+      const at = (list: readonly { x: number; y: number }[], d: (i: number) => string) => {
+        const all = new Path2D();
+        list.forEach(({ x, y }, i) => all.addPath(new Path2D(d(i)), new DOMMatrix([1, 0, 0, 1, x, y])));
+        return all;
+      };
+      const { papers, boards } = this.sheet;
+      const surface = at(papers, (i) => papers[i]!.surface);
+      this.paths = {
+        cut: at(papers, (i) => papers[i]!.cut), crease: at(papers, (i) => papers[i]!.crease), bleed: at(papers, (i) => papers[i]!.bleed),
+        safe: new Path2D(), glue: new Path2D(), sheet: surface, board: surface, under: at(boards, (i) => boards[i]!.cut),
+      };
+      return;
+    }
     const cut = new Path2D();
-    for (const loop of g.cutLoops) cut.addPath(new Path2D(outlinePathD(loop)));
+    const board = new Path2D();
+    for (const loop of g.cutLoops) {
+      const path = new Path2D(outlinePathD(loop));
+      cut.addPath(path);
+      board.addPath(path);
+    }
     for (const s of g.slitLines) {
       cut.moveTo(s.a.x, s.a.y);
       cut.lineTo(s.b.x, s.b.y);
@@ -299,7 +335,7 @@ export class EditorController {
     for (const p of g.foldTree.panels) sheet.addPath(polyPath(flattenOutline(panelOutline(p), 0.05)));
     const glue = new Path2D();
     for (const a of g.glueAreas) glue.addPath(polyPath(flattenOutline(a.outline, 0.05)));
-    this.paths = { cut, crease, bleed: polyPath(g.bleedLoop), safe, sheet, glue };
+    this.paths = { cut, crease, bleed: polyPath(g.bleedLoop), safe, sheet, board, glue, under: new Path2D() };
   }
 
   setOverlay(o: Partial<OverlayOptions>) {
@@ -316,32 +352,53 @@ export class EditorController {
   private drawUnder(ctx: CanvasRenderingContext2D) {
     const z = this.canvas.getZoom();
     ctx.save();
-    ctx.fillStyle = "#e9e8e4";
+    ctx.fillStyle = DESK;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     this.applyVpt(ctx);
-    if (this.overlay.showBleed) {
+    if (this.overlay.showBleed && !this.sheet) {
       ctx.fillStyle = "#fbe9f1";
       ctx.fill(this.paths.bleed);
     }
     ctx.shadowColor = "rgba(0,0,0,0.12)";
     ctx.shadowBlur = 8;
     ctx.fillStyle = "#ffffff";
-    ctx.fill(this.paths.sheet, "nonzero");
+    ctx.fill(this.paths.sheet, this.sheet ? "evenodd" : "nonzero");
     ctx.shadowBlur = 0;
-    paintFaces(ctx, this.geo, this.faces);
-    this.bgs.forEach((b, i) => {
-      const img = this.bgImgs[i];
-      if (img) paintBackground(ctx, this.geo, b, img);
-    });
+    const shown = this.shownBackgrounds();
+    const soft = shown.length > 0 && this.overlay.softBackground;
+    if (!this.sheet) paintFaces(ctx, this.geo, this.faces);
+    // Of a split template only the papers are shown; the rest of a picture is seen while it is being moved.
+    if (!this.sheet || this.bgEdit) for (const { bg, img } of shown) paintBackground(ctx, this.geo, bg, img);
+    if (soft || this.sheet) {
+      if (!this.sheet || this.bgEdit) veilBackgrounds(ctx, this.geo, shown, DESK, VEIL.waste);
+      // The box again, over the faded picture, and less pale.
+      ctx.save();
+      ctx.clip(this.paths.board, "evenodd");
+      ctx.fillStyle = "#ffffff";
+      ctx.fill(this.paths.board, "evenodd");
+      paintFaces(ctx, this.geo, this.faces);
+      for (const { bg, img } of shown) paintBackground(ctx, this.geo, bg, img);
+      if (soft) veilBackgrounds(ctx, this.geo, shown, "#ffffff", VEIL.box);
+      ctx.restore();
+    }
     ctx.fillStyle = "rgba(245,185,66,0.25)";
     ctx.fill(this.paths.glue);
     if (this.overlay.showGrid) this.drawGrid(ctx, z);
     ctx.restore();
   }
 
+  /** The background pictures that could be loaded, bottom to top. */
+  private shownBackgrounds() {
+    return this.bgs.flatMap((bg, i) => {
+      const img = this.bgImgs[i];
+      return img ? [{ bg, img }] : [];
+    });
+  }
+
   private drawGrid(ctx: CanvasRenderingContext2D, z: number) {
     const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
     const step = steps.find((s) => s * z >= 12) ?? 1000;
+    const zero = this.sheet?.zero ?? { x: 0, y: 0 };
     const v = this.canvas.viewportTransform;
     const x0 = -v[4] / z;
     const y0 = -v[5] / z;
@@ -352,11 +409,11 @@ export class EditorController {
       const s = major ? step * 5 : step;
       ctx.strokeStyle = major ? "rgba(0,0,0,0.10)" : "rgba(0,0,0,0.045)";
       ctx.beginPath();
-      for (let x = Math.ceil(x0 / s) * s; x <= x1; x += s) {
+      for (let x = Math.ceil((x0 - zero.x) / s) * s + zero.x; x <= x1; x += s) {
         ctx.moveTo(x, y0);
         ctx.lineTo(x, y1);
       }
-      for (let y = Math.ceil(y0 / s) * s; y <= y1; y += s) {
+      for (let y = Math.ceil((y0 - zero.y) / s) * s + zero.y; y <= y1; y += s) {
         ctx.moveTo(x0, y);
         ctx.lineTo(x1, y);
       }
@@ -374,7 +431,7 @@ export class EditorController {
     if (this.lit && !this.faceMode) {
       const panel = this.geo.foldTree.panels.find((p) => p.id === this.lit);
       if (panel) {
-        const path = panelFillPath(panel);
+        const path = this.sheet ? this.paths.board : panelFillPath(panel);
         const beat = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(performance.now() / 175)); // the same blink as the dieline page (about 1.1 s)
         ctx.globalAlpha = beat;
         ctx.fillStyle = "rgba(47,107,255,0.22)";
@@ -389,12 +446,23 @@ export class EditorController {
     for (const id of new Set([this.faceHover, this.faceChosen])) {
       const panel = id ? this.geo.foldTree.panels.find((p) => p.id === id) : undefined;
       if (!panel) continue;
-      const path = panelFillPath(panel);
+      const path = this.sheet ? this.paths.board : panelFillPath(panel);
       ctx.fillStyle = "rgba(37,99,235,0.10)";
       ctx.fill(path, "evenodd");
       ctx.strokeStyle = "#2563eb";
       ctx.lineWidth = (id === this.faceChosen ? 2.5 : 1.5) / z;
       ctx.stroke(path);
+      ctx.lineWidth = 1 / z;
+    }
+    if (this.overlay.softBackground && this.bgImgs.some(Boolean)) {
+      // A white edge under every line: it is seen on dark and busy pictures alike.
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 2.5 / z;
+      if (this.overlay.showBleed) ctx.stroke(this.paths.bleed);
+      if (this.overlay.showSafe) ctx.stroke(this.paths.safe);
+      ctx.lineWidth = 3.5 / z;
+      ctx.stroke(this.paths.crease);
+      ctx.stroke(this.paths.cut);
       ctx.lineWidth = 1 / z;
     }
     if (this.overlay.showBleed) {
@@ -406,6 +474,12 @@ export class EditorController {
       ctx.setLineDash([5 / z, 3 / z]);
       ctx.strokeStyle = STYLE.safe.stroke;
       ctx.stroke(this.paths.safe);
+    }
+    if (this.sheet) {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = PIECE_LOOK.board.color;
+      ctx.stroke(this.paths.under);
+      this.drawPaperNames(ctx, z);
     }
     ctx.setLineDash([6 / z, 4 / z]);
     ctx.strokeStyle = STYLE.crease.stroke;
@@ -420,9 +494,27 @@ export class EditorController {
     ctx.restore();
   }
 
+  /** The name of each paper above its corner. */
+  private drawPaperNames(ctx: CanvasRenderingContext2D, z: number) {
+    ctx.save();
+    ctx.fillStyle = "#57534e";
+    ctx.font = `${11 / z}px system-ui, sans-serif`;
+    for (const p of this.sheet!.papers) {
+      // Not wider than its paper, so it does not run into the next one.
+      let name = p.name;
+      while (name.length > 3 && ctx.measureText(name).width > p.w) name = `${name.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+      if (name.length > 3) ctx.fillText(name, p.x, p.y - 8 / z);
+    }
+    ctx.restore();
+  }
+
   /** Dimension lines with end ticks under and left of the sheet (cut bounds), each with its length in mm. Sizes are screen pixels. */
   private drawDimensions(ctx: CanvasRenderingContext2D, z: number) {
-    const { min, max } = this.geo.cutBounds;
+    for (const p of this.sheet?.papers ?? []) this.drawSize(ctx, z, { x: p.x, y: p.y }, { x: p.x + p.w, y: p.y + p.h });
+    if (!this.sheet) this.drawSize(ctx, z, this.geo.cutBounds.min, this.geo.cutBounds.max);
+  }
+
+  private drawSize(ctx: CanvasRenderingContext2D, z: number, min: { x: number; y: number }, max: { x: number; y: number }) {
     const gap = 22 / z;
     const tick = 5 / z;
     const label = (n: number) => `${Math.round(n * 100) / 100} mm`;
@@ -632,6 +724,7 @@ export class EditorController {
   private bgDown(e: MouseEvent) {
     const pt = this.pointerScene(e);
     const hit = this.bgHit(pt);
+    this.bgPress = hit === "scale" ? null : { x: e.clientX, y: e.clientY, target: this.artworkUnder(e), beside: hit === null };
     if (hit === "move") {
       // A press on another picture chooses it first.
       const at = this.bgAt(pt);
@@ -696,7 +789,25 @@ export class EditorController {
     this.canvas.requestRenderAll();
   }
 
-  private bgUp() {
+  /** The artwork under the pointer, also while it cannot be picked. */
+  private artworkUnder(e: MouseEvent): FabricObject | null {
+    // `findTarget` finds nothing in background edit mode (skipTargetFind), and keeps that answer for the whole press.
+    const { target } = this.canvas.searchPossibleTargets(this.canvas.getObjects(), this.canvas.getScenePoint(e));
+    return target && metaOf(target) ? target : null;
+  }
+
+  private bgUp(e?: MouseEvent) {
+    const press = this.bgPress;
+    this.bgPress = null;
+    if (press && e && this.bgEdit && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 4 && (press.target || press.beside)) {
+      // A click (not a drag) on artwork or beside the picture lets go of the background.
+      this.setBackgroundEdit(false);
+      if (press.target) {
+        this.canvas.setActiveObject(press.target);
+        this.canvas.requestRenderAll();
+      }
+      return;
+    }
     if (!this.bgDrag) return;
     this.bgDrag = null;
     this.clearGuides();
@@ -764,9 +875,14 @@ export class EditorController {
     };
     const panelId = panelAt(this.idx, { x: me.midX, y: me.midY });
     const poly = panelId ? this.idx.panels.get(panelId)?.polygon : undefined;
-    if (poly) lines({ minX: Math.min(...poly.map((p) => p.x)), maxX: Math.max(...poly.map((p) => p.x)), minY: Math.min(...poly.map((p) => p.y)), maxY: Math.max(...poly.map((p) => p.y)) });
+    if (poly && !this.sheet) lines({ minX: Math.min(...poly.map((p) => p.x)), maxX: Math.max(...poly.map((p) => p.x)), minY: Math.min(...poly.map((p) => p.y)), maxY: Math.max(...poly.map((p) => p.y)) });
+    const paper = this.sheet && paperAt(this.sheet, { x: me.midX, y: me.midY });
+    if (paper) {
+      lines(paper.panel);
+      lines(paper.paper);
+    }
     const cb = this.geo.cutBounds;
-    lines({ minX: cb.min.x, maxX: cb.max.x, minY: cb.min.y, maxY: cb.max.y });
+    if (!this.sheet) lines({ minX: cb.min.x, maxX: cb.max.x, minY: cb.min.y, maxY: cb.max.y });
     for (const o of this.canvas.getObjects()) if (o.visible && !moving.has(o) && metaOf(o)) lines(box(o));
 
     const tol = 6 / this.canvas.getZoom();
@@ -806,7 +922,7 @@ export class EditorController {
   }
 
   zoomFit() {
-    const b = this.geo.bleedBounds;
+    const b = this.sheet?.bounds ?? this.geo.bleedBounds;
     const pad = 48;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -815,10 +931,17 @@ export class EditorController {
     const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min((w - 2 * pad) / bw, (h - 2 * pad) / bh)));
     const vpt: TMat2D = [z, 0, 0, z, w / 2 - ((b.min.x + b.max.x) / 2) * z, h / 2 - ((b.min.y + b.max.y) / 2) * z];
     this.canvas.setViewportTransform(vpt);
+    this.ownView = false;
     this.emitViewport();
   }
 
+  /** The person zoomed or moved the dieline since it was last fitted to the screen: leave their view alone. */
+  get hasOwnView(): boolean {
+    return this.ownView;
+  }
+
   zoomBy(factor: number, at?: { x: number; y: number }) {
+    this.ownView = true;
     const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.canvas.getZoom() * factor));
     const p = at ?? { x: this.canvas.width / 2, y: this.canvas.height / 2 };
     this.canvas.zoomToPoint(new Point(p.x, p.y), z);
@@ -847,6 +970,7 @@ export class EditorController {
   }
 
   pan(dx: number, dy: number) {
+    this.ownView = true;
     this.canvas.relativePan(new Point(dx, dy));
     this.emitViewport();
   }
@@ -935,6 +1059,10 @@ export class EditorController {
     this.cb.onBackgroundSelect?.(this.bgSel);
     this.canvas.requestRenderAll();
     this.commit();
+    // It can be moved and resized at once. Not while the hand or the face colour tool has the pointer.
+    if (!this.panMode && !this.faceMode) this.setBackgroundEdit(true);
+    // Its corners should be in view, unless the person chose the view.
+    if (this.bgEdit && !this.ownView) this.zoomFit();
   }
 
   /** Change one background picture (partial patch). One undo step. */
@@ -953,6 +1081,19 @@ export class EditorController {
     }
     this.canvas.requestRenderAll();
     this.commit();
+  }
+
+  /**
+   * Show an opacity (0 to 1) on the dieline while its slider is dragged. Nothing is saved and there is no undo step: `update` or
+   * `patchBackground` with the last value does that when the slider is let go.
+   */
+  previewOpacity(target: { id: string } | { background: number }, opacity: number) {
+    if ("id" in target) this.find(target.id)?.set("opacity", opacity);
+    else {
+      const bg = this.bgs[target.background];
+      if (bg) this.bgs[target.background] = { ...bg, opacity };
+    }
+    this.canvas.requestRenderAll();
   }
 
   /** Take one background picture away. One undo step. */
@@ -1086,19 +1227,26 @@ export class EditorController {
 
   /** Centre and size (mm) of the panel an object should go on by default. */
   private targetPanel() {
+    if (this.sheet) {
+      const p = startPanel(this.sheet);
+      const centre = { x: (p.minX + p.maxX) / 2, y: (p.minY + p.maxY) / 2 };
+      return { centre, w: p.maxX - p.minX, h: p.maxY - p.minY, ...anchorFor(this.idx, centre) };
+    }
     const front = this.idx.panels.get("front");
     if (front) {
       const xs = front.polygon.map((p) => p.x);
       const ys = front.polygon.map((p) => p.y);
-      return { centre: front.centre, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), panelId: "front" as string | null };
+      return { centre: front.centre, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), panelId: "front" as string | null, dx: 0, dy: 0 };
     }
     const b = this.geo.cutBounds;
-    return { centre: this.idx.sheet, w: b.max.x - b.min.x, h: b.max.y - b.min.y, panelId: null };
+    return { centre: this.idx.sheet, w: b.max.x - b.min.x, h: b.max.y - b.min.y, panelId: null, dx: 0, dy: 0 };
   }
 
   // ---------------------------------------------------------------- editing
 
   private async insert(a: ArtworkObject, select = true) {
+    // While a background is being moved no artwork can be picked, so the new one could not be moved: that ends here.
+    if (select) this.setBackgroundEdit(false);
     const o = await this.create(a);
     this.canvas.add(o);
     if (select) this.canvas.setActiveObject(o);
@@ -1108,7 +1256,7 @@ export class EditorController {
 
   private baseFor(name: string) {
     const t = this.targetPanel();
-    return { t, base: { id: newId(), name, panelId: t.panelId, dx: 0, dy: 0, angle: 0, opacity: 1, visible: true, locked: false } };
+    return { t, base: { id: newId(), name, panelId: t.panelId, dx: t.dx, dy: t.dy, angle: 0, opacity: 1, visible: true, locked: false } };
   }
 
   async add(kind: NewObjectKind) {
@@ -1296,7 +1444,8 @@ export class EditorController {
       if (!data || data.locked) continue;
       const panel = data.panelId ? this.idx.panels.get(data.panelId) : undefined;
       const poly = panel?.polygon;
-      const pb = to === "selection" && objs.length > 1 ? union : poly
+      const own = this.sheet && paperAt(this.sheet, o.getCenterPoint())?.panel;
+      const pb = to === "selection" && objs.length > 1 ? union : own ? own : poly
         ? { minX: Math.min(...poly.map((p) => p.x)), maxX: Math.max(...poly.map((p) => p.x)), minY: Math.min(...poly.map((p) => p.y)), maxY: Math.max(...poly.map((p) => p.y)) }
         : { minX: this.geo.cutBounds.min.x, maxX: this.geo.cutBounds.max.x, minY: this.geo.cutBounds.min.y, maxY: this.geo.cutBounds.max.y };
       const c = o.getCoords();

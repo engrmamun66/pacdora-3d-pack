@@ -101,6 +101,13 @@ The setup is stored in `StoredGeometry.assembly`, at the size of the file. Absen
 
 The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.ts`): outside papers on the outside and around the edges, what sticks out folded over to the inside, inside papers on the inside, mirrored, because they are drawn as their printed side is seen. It shows in Design Online, on the shared pages of a Client and in the .glb file.
 
+## Design Online
+The online design page shows the merged dieline: the papers, with the outline of each hard board on its paper as a thin grey line (`designSheetOf`, `apps/web/src/lib/design-sheet.ts`). The boards beside them in the file are not drawn, because they are not printed.
+- The papers stay where they are on the sheet, so saved artwork, 3D and exports are the same as before; only the picture of the boards moves.
+- Inside papers are printed on their own and stay a shape of their own.
+- The view, the rulers and the snapping go by the papers. New artwork lands on the top of the lid (`startPanel`).
+- A background picture is drawn only on the papers, and in full while it is being moved.
+
 ## Where it lives
 | Concern | File |
 |---|---|
@@ -112,6 +119,7 @@ The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.t
 | Colours, places on the screen | `apps/web/src/lib/split-view.ts` |
 | Pieces list, Merged and Split view | `apps/web/src/components/dielines/split-views.tsx`, used by `workspace.tsx` |
 | 3D box: boards, plan, places, box | `apps/web/src/lib/rigid-boards.ts`, `rigid-plan.ts`, `rigid-seat.ts`, `rigid-corners.ts`, `rigid-box.ts` |
+| Papers and boards of the online design page | `apps/web/src/lib/design-sheet.ts` (tests: `design-sheet.test.ts`), drawn by `components/editor/editor-controller.ts` |
 | Artwork on the 3D box | `apps/web/src/lib/rigid-art.ts` |
 | Admin step "Pieces" | `apps/web/src/components/templates-admin/split-pieces-editor.tsx` |
 | Admin step "3D setup" | `apps/web/src/components/templates-admin/split-fold-editor.tsx`, `apps/web/src/lib/assembly-edit.ts` |
@@ -120,7 +128,7 @@ The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.t
 ## Not there yet
 - 3D for papers around the walls that lie on no board.
 - "Starting 3D view" and the product picture from 3D in the admin.
-- Design Online shows all the pieces on one sheet; artwork is not kept to the papers.
+- Artwork in Design Online is not kept to the papers: it can be put beside them, where it is not printed.
 - Downloads hold all the pieces on one sheet, without the bleed of the papers.
 - Sizes for the 2 files without a plan (see "Sizes").
 - Artwork stays at its place on the sheet when the size changes, while the pieces move. Choose the size first, then the design.

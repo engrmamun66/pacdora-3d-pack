@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Move, Plus, Replace, RotateCcw, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Loader2, Move, Plus, Replace, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import { BACKGROUND_FITS, BACKGROUND_REPEATS, type BackgroundFit, type BackgroundRepeat, type BoxBackground, backgroundRepeat } from "@packaging/schema";
 import { InfoTip } from "@/components/templates-admin/help-tip";
 import { assetUrl } from "./fabric-map";
-import { NumberField } from "./fields";
+import { PercentField } from "./fields";
 
 type Asset = { id: string; fileName: string };
 type LibraryPicture = { id: string; name: string; category?: string };
@@ -15,10 +15,6 @@ const REPEAT_LABEL: Record<BackgroundRepeat, string> = { none: "Once", both: "Ti
 const REPEAT_HINT: Record<BackgroundRepeat, string> = { none: "The picture is shown once", both: "The picture repeats across and down, like tiles", x: "The picture repeats from left to right only", y: "The picture repeats from top to bottom only" };
 const FIT_HINT: Record<BackgroundFit, string> = { cover: "Covers the whole box; the edges of the picture may be cut off", contain: "The whole picture is shown, with empty space around it if needed", stretch: "Stretched to the box, the picture may look squashed" };
 
-/**
- * Box background controls, in the order a customer works with them: a folded "Add a picture" area on top (ready-made ones, their own images, or an upload),
- * then the pictures already on the box (top first), and the settings of the chosen picture. Pictures are stacked under all artwork; each is placed on the print area (the dieline plus bleed).
- */
 /** A row of choices where exactly one is on: a label on the left, the choices on the right (like the number rows below it). */
 function Choice<T extends string>({ label, value, options, labels, hints, onPick }: { label: string; value: T; options: readonly T[]; labels: Record<T, string>; hints: Record<T, string>; onPick: (v: T) => void }) {
   return (
@@ -35,7 +31,48 @@ function Choice<T extends string>({ label, value, options, labels, hints, onPick
   );
 }
 
+/** One picture to choose: a click puts it on the box, a plus over it says so. It turns while the picture is on its way. */
+function PictureTile({ src, name, replace, used = false, busy, onUse, onDelete }: { src: string; name: string; /** It takes the place of another picture. */ replace: boolean; used?: boolean; busy: boolean; onUse: () => void; onDelete?: () => void }) {
+  const Sign = busy ? Loader2 : replace ? Replace : Plus;
+  return (
+    <div className="group relative">
+      <button
+        type="button"
+        title={replace ? `Use ${name}` : `Put ${name} on the box`}
+        aria-label={replace ? `Use ${name} as the background` : `Add ${name} as a background`}
+        aria-busy={busy || undefined}
+        onClick={onUse}
+        className={`relative block h-0 w-full overflow-hidden rounded-md border bg-muted pb-[calc(100%-2px)] outline-none hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring ${used ? "ring-2 ring-primary/60" : ""}`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- private route, cached by URL */}
+        <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+        <span aria-hidden className={`absolute inset-0 grid place-items-center transition-opacity ${busy ? "bg-black/30" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
+          <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-md"><Sign className={`size-4 ${busy ? "animate-spin" : ""}`} /></span>
+        </span>
+      </button>
+      {onDelete ? (
+        <button
+          type="button"
+          title={`Delete ${name}`}
+          aria-label={`Delete ${name}`}
+          onClick={onDelete}
+          className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded bg-background/90 text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:opacity-100"
+        >
+          <Trash2 className="size-3" aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Box background controls. While the box has no picture there is one thing to do, so the pictures to choose from (ready-made ones and the person's
+ * own) are in view at once, with a line that says what a click does. After that they fold away behind "Add another picture", above the pictures
+ * already on the box (top first) and the settings of the chosen one. Pictures are stacked under all artwork; each is placed on the print area
+ * (the dieline plus bleed).
+ */
 export function BackgroundPanel({
+  fill = false,
   layers,
   selected,
   max,
@@ -47,13 +84,17 @@ export function BackgroundPanel({
   library,
   uploading,
   editing,
+  soft,
   onToggleEdit,
   onPatch,
+  onPreviewOpacity,
   onPick,
   onPickLibrary,
   onUpload,
   onDeleteAsset,
 }: {
+  /** The panel has a whole tab for itself: with no picture on the box yet, the ones to choose from take all the height there is. */
+  fill?: boolean;
   layers: BoxBackground[];
   selected: number;
   max: number;
@@ -66,11 +107,15 @@ export function BackgroundPanel({
   library: LibraryPicture[];
   uploading: boolean;
   editing: boolean;
+  /** The pictures are shown paler on the dieline (View options), so the panel says that they are not really pale. */
+  soft: boolean;
   onToggleEdit: () => void;
   onPatch: (i: number, p: Partial<BoxBackground>) => void;
+  /** Show an opacity (0 to 1) on the dieline while the slider is dragged; nothing is saved. */
+  onPreviewOpacity: (i: number, opacity: number) => void;
   /** `replace`: the index of the picture to swap the image of (its settings stay); without it the picture is added. */
-  onPick: (assetId: string, replace?: number) => void;
-  onPickLibrary: (pictureId: string, name: string, replace?: number) => void;
+  onPick: (assetId: string, replace?: number) => void | Promise<void>;
+  onPickLibrary: (pictureId: string, name: string, replace?: number) => void | Promise<void>;
   onUpload: (replace?: number) => void;
   /** Delete one of the user's own uploads. */
   onDeleteAsset?: (id: string, name: string) => void;
@@ -80,8 +125,9 @@ export function BackgroundPanel({
   const nameOf = (b: BoxBackground, i: number) => names[b.assetId] ?? `Background ${i + 1}`;
   const used = new Set(layers.map((l) => l.assetId));
 
-  // The add area is open while the box has no picture, and folds away once one is added so the settings are in view.
-  const [addOpen, setAddOpen] = useState(layers.length === 0);
+  const empty = layers.length === 0;
+  // Always in view while the box has no picture; folds away once one is added so the settings are in view.
+  const [addOpen, setAddOpen] = useState(false);
   /** The picture whose image is being swapped (null = adding). Its fit, size, place and opacity stay as they are. */
   const [replacing, setReplacing] = useState<number | null>(null);
   const target = replacing !== null && layers[replacing] ? replacing : null;
@@ -101,42 +147,60 @@ export function BackgroundPanel({
   const shownLibrary = category ? library.filter((l) => l.category === category) : library;
   if (count !== layers.length) {
     setCount(layers.length);
-    setAddOpen(layers.length === 0);
+    setAddOpen(false);
   }
+  /** The picture (its id) that is being put on the box; a ready-made one is copied first, which takes a moment. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const use = async (id: string, act: () => void | Promise<void>) => {
+    if (busy) return;
+    setBusy(id);
+    await act();
+    setBusy(null);
+    if (target !== null) finish();
+  };
   const tab = source === "mine" && assets.length === 0 ? "ready" : library.length === 0 ? "mine" : source;
+
+  const picking = empty || (addOpen && !full) || target !== null;
+  const tiles = `-m-0.5 grid auto-rows-max grid-cols-3 gap-1.5 overflow-auto p-0.5 ${fill && empty ? "min-h-40 flex-1" : "max-h-72 shrink-0"}`;
 
   const tabBtn = (on: boolean) => `flex-1 rounded-md px-2 py-1 text-xs ${on ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`;
 
   return (
-    <section className="flex flex-col gap-3 border-b px-3 py-3" aria-label="Background">
-      <h3 className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-        Background
-        <InfoTip label="Background" className="normal-case">
-          Pictures behind all artwork, stacked on the whole box (bleed included). Add several: each one has its own fit, size, place and opacity. They show in 3D and in every export.
-        </InfoTip>
-      </h3>
-
-      {/* 1. Add a picture: on top, above the pictures already on the box */}
-      <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-2">
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setAddOpen((o) => !o)}
-            aria-expanded={addOpen}
-            disabled={full}
-            className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border bg-background text-xs font-medium hover:bg-muted disabled:opacity-50"
-          >
-            <Plus className="size-3.5" aria-hidden /> Add a picture
-            <ChevronDown className={`size-3.5 transition-transform ${addOpen ? "rotate-180" : ""}`} aria-hidden />
-          </button>
-          <button type="button" onClick={() => onUpload(target ?? undefined)} disabled={uploading || (full && target === null)} className="flex h-8 items-center justify-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted disabled:opacity-50" title="Upload a picture from your computer">
+    <section className={`flex flex-col gap-3 px-3 py-3 ${fill && empty ? "min-h-0 flex-1" : "border-b"}`} aria-label="Background">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex min-w-0 items-center gap-1 text-sm font-semibold">
+            Box background
+            <InfoTip label="Background" className="font-normal">
+              Pictures behind all artwork, stacked on the whole box (bleed included). Add several: each one has its own fit, size, place and opacity. They show in 3D and in every export.
+            </InfoTip>
+          </h3>
+          <button type="button" onClick={() => onUpload(target ?? undefined)} disabled={uploading || (full && target === null)} className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50" title="Use a picture from your computer as the background">
             <Upload className="size-3.5" aria-hidden /> {uploading ? "Uploading…" : "Upload"}
           </button>
         </div>
-        {full ? <p className="text-[11px] text-muted-foreground">A box can have {max} pictures at most. Remove one to add another.</p> : null}
+        <p className="text-xs text-muted-foreground">
+          {full ? `A box can have ${max} pictures at most. Remove one to add another.` : empty ? (library.length + assets.length > 0 ? "Click a picture below: it covers the whole box, behind your artwork." : "Upload a picture: it covers the whole box, behind your artwork.") : `Covers the whole box, behind your artwork.${soft ? " Paler on the dieline so the lines stay clear; 3D and exports have the real colours." : ""}`}
+        </p>
+      </div>
 
-        {addOpen && (!full || target !== null) ? (
-          <div className="flex flex-col gap-2">
+      {/* 1. The pictures to choose from: on top, above the pictures already on the box */}
+      <div className={`flex flex-col gap-2 ${empty ? "min-h-0 flex-1" : picking ? "rounded-lg border bg-muted/30 p-2" : ""}`}>
+        {empty ? null : (
+          <button
+            type="button"
+            onClick={() => (target !== null ? finish() : setAddOpen((o) => !o))}
+            aria-expanded={picking}
+            disabled={full && target === null}
+            className="flex h-8 items-center justify-center gap-1.5 rounded-md border bg-background text-xs font-medium hover:bg-muted disabled:opacity-50"
+          >
+            <Plus className="size-3.5" aria-hidden /> Add another picture
+            <ChevronDown className={`size-3.5 transition-transform ${picking ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+        )}
+
+        {picking ? (
+          <>
             {target !== null ? (
               <div className="flex items-center gap-2 rounded-md bg-primary/10 px-2 py-1.5 text-[11px]">
                 <Replace className="size-3.5 shrink-0" aria-hidden />
@@ -145,13 +209,13 @@ export function BackgroundPanel({
               </div>
             ) : null}
             {library.length > 0 && assets.length > 0 ? (
-              <div role="tablist" aria-label="Where the picture comes from" className="flex gap-1 rounded-lg bg-muted p-0.5">
+              <div role="tablist" aria-label="Where the picture comes from" className="flex shrink-0 gap-1 rounded-lg bg-muted p-0.5">
                 <button type="button" role="tab" aria-selected={tab === "ready"} className={tabBtn(tab === "ready")} onClick={() => setSource("ready")}>Ready-made</button>
                 <button type="button" role="tab" aria-selected={tab === "mine"} className={tabBtn(tab === "mine")} onClick={() => setSource("mine")}>My images ({assets.length})</button>
               </div>
             ) : null}
             {tab === "ready" && categories.length > 1 ? (
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <button type="button" title="Previous set" aria-label="Previous set" onClick={() => stepSet(-1)} className="grid size-8 shrink-0 place-items-center rounded-md border bg-background hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
                   <ChevronLeft className="size-4" aria-hidden />
                 </button>
@@ -165,46 +229,20 @@ export function BackgroundPanel({
               </div>
             ) : null}
             {tab === "ready" && library.length > 0 ? (
-              <div className="grid max-h-56 shrink-0 auto-rows-max grid-cols-4 gap-1 overflow-auto">
+              <div className={tiles}>
                 {shownLibrary.map((l) => (
-                  <button key={l.id} type="button" title={target !== null ? `Use ${l.name}` : `Add ${l.name}`} aria-label={`Add ${l.name} as a background`} onClick={() => {
-                    onPickLibrary(l.id, l.name, target ?? undefined);
-                    if (target !== null) finish();
-                  }} className="relative block h-0 w-full overflow-hidden rounded border bg-muted pb-[calc(100%-2px)] hover:ring-2 hover:ring-ring">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- private route, cached by URL */}
-                    <img src={`/api/artworks/${l.id}/image`} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-                  </button>
+                  <PictureTile key={l.id} src={`/api/artworks/${l.id}/image`} name={l.name} replace={target !== null} busy={busy === l.id} onUse={() => void use(l.id, () => onPickLibrary(l.id, l.name, target ?? undefined))} />
                 ))}
               </div>
             ) : null}
             {tab === "mine" && assets.length > 0 ? (
-              <div className="grid max-h-56 shrink-0 auto-rows-max grid-cols-4 gap-1 overflow-auto">
+              <div className={tiles}>
                 {assets.map((a) => (
-                  <div key={a.id} className="group relative">
-                    <button type="button" title={`Add ${a.fileName}`} aria-label={`Add ${a.fileName} as a background`} onClick={() => {
-                      onPick(a.id, target ?? undefined);
-                      if (target !== null) finish();
-                    }} className={`relative block h-0 w-full overflow-hidden rounded border bg-muted pb-[calc(100%-2px)] hover:ring-2 hover:ring-ring ${used.has(a.id) ? "ring-2 ring-primary/60" : ""}`}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={assetUrl(a.id)} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-                    </button>
-                    {onDeleteAsset ? (
-                      <button
-                        type="button"
-                        title={`Delete ${a.fileName}`}
-                        aria-label={`Delete ${a.fileName}`}
-                        onClick={() => onDeleteAsset(a.id, a.fileName)}
-                        className="absolute top-0.5 right-0.5 grid size-5 place-items-center rounded bg-background/90 text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:opacity-100"
-                      >
-                        <Trash2 className="size-3" aria-hidden />
-                      </button>
-                    ) : null}
-                  </div>
+                  <PictureTile key={a.id} src={assetUrl(a.id)} name={a.fileName} replace={target !== null} used={used.has(a.id)} busy={busy === a.id} onUse={() => void use(a.id, () => onPick(a.id, target ?? undefined))} onDelete={onDeleteAsset ? () => onDeleteAsset(a.id, a.fileName) : undefined} />
                 ))}
               </div>
             ) : null}
-            {library.length === 0 && assets.length === 0 ? <p className="text-xs text-muted-foreground">Use Upload to add your own picture.</p> : null}
-          </div>
+          </>
         ) : null}
       </div>
 
@@ -254,7 +292,6 @@ export function BackgroundPanel({
                     onSelect(i);
                     if (replacing === i) return finish();
                     setReplacing(i);
-                    setAddOpen(true);
                   }}
                   aria-pressed={replacing === i}
                   className={`flex size-6 items-center justify-center rounded hover:bg-muted ${replacing === i ? "bg-primary/10 text-primary" : ""}`}
@@ -276,9 +313,7 @@ export function BackgroundPanel({
             ))}
           </ul>
         </div>
-      ) : (
-        <p className="rounded-lg border border-dashed px-3 py-3 text-center text-xs text-muted-foreground">No background yet. Pick a ready-made picture or upload your own.</p>
-      )}
+      ) : null}
 
       {/* 3. Settings of the chosen picture */}
       {bg ? (
@@ -290,10 +325,12 @@ export function BackgroundPanel({
             </button>
           </div>
 
+          {editing ? <p className="rounded-md bg-primary/5 px-2 py-1.5 text-[11px] text-muted-foreground">Drag the picture on the dieline to move it, pull a corner to resize it. Click beside it or press Esc when it is done.</p> : null}
+
           <div className="flex flex-col gap-2 border-t pt-2">
             <Choice label="Sizing" value={bg.fit} options={BACKGROUND_FITS} labels={FIT_LABEL} hints={FIT_HINT} onPick={(fit) => onPatch(selected, { fit })} />
             <Choice label="Repeat" value={backgroundRepeat(bg)} options={BACKGROUND_REPEATS} labels={REPEAT_LABEL} hints={REPEAT_HINT} onPick={(repeat) => onPatch(selected, { repeat })} />
-            <NumberField label="Opacity" value={Math.round(bg.opacity * 100)} step={5} min={0} max={100} suffix="%" decimals={0} onCommit={(v) => onPatch(selected, { opacity: v / 100 })} />
+            <PercentField label="Opacity" value={Math.round(bg.opacity * 100)} onPreview={(v) => onPreviewOpacity(selected, v / 100)} onCommit={(v) => onPatch(selected, { opacity: v / 100 })} />
           </div>
         </div>
       ) : null}

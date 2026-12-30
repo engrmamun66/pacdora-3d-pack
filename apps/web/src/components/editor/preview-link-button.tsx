@@ -24,8 +24,8 @@ export function PreviewLinkButton({ path, active }: { path: string; active: bool
   };
   const Icon = done ? Check : Link2;
   return (
-    <button type="button" onClick={() => void copy()} title="Copy preview link" aria-label="Copy preview link" className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-      <Icon className={`size-3.5 ${active ? "" : "opacity-50"}`} aria-hidden /> Link
+    <button type="button" onClick={() => void copy()} title="Copy preview link" aria-label="Copy preview link" className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium group-data-compact/bar:max-lg:px-2 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <Icon className={`size-3.5 ${active ? "" : "opacity-50"}`} aria-hidden /> <span className="group-data-compact/bar:max-xl:sr-only">Link</span>
     </button>
   );
 }
@@ -33,8 +33,8 @@ export function PreviewLinkButton({ path, active }: { path: string; active: bool
 /** "Open": the same address in a new tab, to see the page the way customers do. */
 export function PreviewOpenButton({ path, active }: { path: string; active: boolean }) {
   return (
-    <a href={path} target="_blank" rel="noopener noreferrer" title={active ? "Open the preview page in a new tab" : "Open the preview page (the link is switched off, so it shows nothing yet)"} className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-      <ExternalLink className={`size-3.5 ${active ? "" : "opacity-50"}`} aria-hidden /> Open
+    <a href={path} target="_blank" rel="noopener noreferrer" title={active ? "Open the preview page in a new tab" : "Open the preview page (the link is switched off, so it shows nothing yet)"} className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium group-data-compact/bar:max-lg:px-2 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <ExternalLink className={`size-3.5 ${active ? "" : "opacity-50"}`} aria-hidden /> <span className="group-data-compact/bar:max-xl:sr-only">Open</span>
     </a>
   );
 }
@@ -58,8 +58,8 @@ export function PreviewModalButton({ path, active, beforeOpen }: { path: string;
 
   return (
     <>
-      <button type="button" onClick={() => void show()} title="Preview the public page in a big box" aria-label="Preview the public page" className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-        <Eye className={`size-3.5 ${active ? "" : "opacity-50"}`} aria-hidden /> Preview
+      <button type="button" onClick={() => void show()} title="Preview the public page in a big box" aria-label="Preview the public page" className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium group-data-compact/bar:max-lg:px-2 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <Eye className={`size-3.5 ${active ? "" : "opacity-50"}`} aria-hidden /> <span className="group-data-compact/bar:max-xl:sr-only">Preview</span>
       </button>
       <dialog
         ref={dialog}

@@ -6,8 +6,8 @@ import type { Viewport } from "./editor-controller";
 export const RULER_SIZE = 20;
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000];
 
-/** Millimetre ruler aligned with the canvas viewport. */
-export function Ruler({ orientation, viewport }: { orientation: "horizontal" | "vertical"; viewport: Viewport | null }) {
+/** Millimetre ruler aligned with the canvas viewport. `zero` = the place on the sheet (mm, along this ruler) where it starts to count. */
+export function Ruler({ orientation, viewport, zero = 0 }: { orientation: "horizontal" | "vertical"; viewport: Viewport | null; zero?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const size = useRef({ w: 0, h: 0 });
 
@@ -34,7 +34,7 @@ export function Ruler({ orientation, viewport }: { orientation: "horizontal" | "
       const minor = step / (step % 5 === 0 && step >= 5 ? 5 : 2);
       const horizontal = orientation === "horizontal";
       const length = horizontal ? w : h;
-      const origin = horizontal ? viewport.x : viewport.y;
+      const origin = (horizontal ? viewport.x : viewport.y) + zero * z;
       const start = Math.floor(-origin / z / minor) * minor;
       const end = (length - origin) / z;
       ctx.beginPath();
@@ -68,7 +68,7 @@ export function Ruler({ orientation, viewport }: { orientation: "horizontal" | "
     ro.observe(el);
     draw();
     return () => ro.disconnect();
-  }, [orientation, viewport]);
+  }, [orientation, viewport, zero]);
 
   return <canvas ref={ref} className="block h-full w-full" aria-hidden />;
 }

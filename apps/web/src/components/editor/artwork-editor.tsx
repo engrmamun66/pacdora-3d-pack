@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { applyWindows, generateDieline, type FoldSetup, type WatermarkSpec, type WindowSpec } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
+import { designSheetOf } from "@/lib/design-sheet";
 import { rigidBoxOf } from "@/lib/rigid-box";
 import { importedGenerator } from "@/lib/split-sheet";
 import type { ViewSettings } from "@/lib/view-settings";
@@ -49,7 +50,7 @@ import { renameProject, saveProjectAs } from "@/app/(app)/projects/actions";
 import type { SaveAsOptions } from "@/server/projects";
 import { Preview3D, type ThreeDSettings } from "@/components/viewer3d/preview-3d";
 import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { EditorController, type OverlayOptions, type Viewport } from "./editor-controller";
+import { DEFAULT_OVERLAY, EditorController, type OverlayOptions, type Viewport } from "./editor-controller";
 import { AutoSaver, type SaveState } from "@/lib/autosave";
 import { controlUsesKey } from "@/lib/shortcut-target";
 import { ExportDialog } from "./export-dialog";
@@ -59,6 +60,8 @@ import { EditorSkeletonOverlay } from "./editor-skeleton";
 import { ArtworkPicker, canDrop, readDragged, type Dragged, type PickerLibraryItem } from "./artwork-picker";
 import { PropertiesPanel } from "./properties-panel";
 import { LayoutPicker } from "./layout-picker";
+import { COMPACT_W, compactPref, RAIL_W, SIDE_TABS, sidePanelPref, useCompact, useSidePanelOpen, type SideTab } from "./compact-pref";
+import { CompactRail, sidePanelId, sideTabId, Still } from "./compact-rail";
 import { RULER_SIZE, Ruler } from "./rulers";
 
 type Asset = { id: string; fileName: string };
@@ -77,6 +80,8 @@ const MIN_3D = 240;
 const MIN_CANVAS = 320;
 /** How long the 3D preview takes to slide in or out (ms). */
 const THREE_MS = 360;
+/** The same for the left bar of the compact layout. */
+const SIDE_MS = 280;
 
 
 function ToolButton({ label, onClick, disabled, children, active }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode; active?: boolean }) {
@@ -103,6 +108,7 @@ const OVERLAY_TOGGLES = [
   { key: "showBleed", label: "Bleed" },
   { key: "showSafe", label: "Safe area" },
   { key: "showDimensions", label: "Dimensions" },
+  { key: "softBackground", label: "Soft background" },
 ] as const;
 
 /** Colours offered for a face: plain board-like colours first, then strong ones. */
@@ -240,7 +246,7 @@ function CanvasBar({
           <SlidersHorizontal className="size-4" />
         </button>
         {menuOpen ? (
-          <div role="group" aria-label="View options" className="absolute bottom-full left-1/2 z-20 mb-3 flex w-36 -translate-x-1/2 flex-col rounded-xl border bg-background p-1 shadow-lg">
+          <div role="group" aria-label="View options" className="absolute bottom-full left-1/2 z-20 mb-3 flex w-40 -translate-x-1/2 flex-col rounded-xl border bg-background p-1 shadow-lg">
             {OVERLAY_TOGGLES.map(({ key, label }) => (
               <button
                 key={key}
@@ -373,6 +379,8 @@ export function ArtworkEditor({
   }, [generatorId, imported, paramsKey, windowsKey]);
   /** The box a split template is put together to. */
   const rigid = useMemo(() => rigidBoxOf(imported, geo), [imported, geo]);
+  /** Split template: only its papers are shown, with the hard boards laid on them. */
+  const designSheet = useMemo(() => designSheetOf(imported, geo), [imported, geo]);
   // Imported dielines are flat: nothing to fold, so no 3D.
   const foldable = rigid !== null || (geo?.foldTree.hinges.length ?? 0) > 0;
 
@@ -398,7 +406,7 @@ export function ArtworkEditor({
   const [selectedData, setSelectedData] = useState<ArtworkObject | null>(null);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const [viewport, setViewport] = useState<Viewport | null>(null);
-  const [overlay, setOverlay] = useState<OverlayOptions>({ showGrid: true, showBleed: true, showSafe: true, showDimensions: false });
+  const [overlay, setOverlay] = useState<OverlayOptions>(DEFAULT_OVERLAY);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [assets, setAssets] = useState<Asset[]>(initialAssets);
   const [uploading, setUploading] = useState(false);
@@ -410,6 +418,38 @@ export function ArtworkEditor({
   const [faces, setFaces] = useState<Record<string, string>>(() => facesOf(initialArtwork));
   const [dropping, setDropping] = useState(false);
   /** Right-click menu of the selected artwork (px from the top-left of the dieline area), or null. */
+  // Compact (the checkbox in the top bar, for small screens): both side bars are one on the left, with upright tabs; its panel can fold away.
+  const compact = useCompact();
+  /** Always Uploads when the page opens; not remembered. */
+  const [sideTab, setSideTab] = useState<SideTab>("uploads");
+  const sideOpen = useSidePanelOpen();
+  const leftW = compact ? (sideOpen ? COMPACT_W : RAIL_W) : LEFT_W;
+  const rightW = compact ? 0 : RIGHT_W;
+  /** Set when the side bars are about to change size and the person has not zoomed or moved the dieline: then it is fitted to its new room. */
+  const refit = useRef(false);
+  const changeSides = (change: () => void) => {
+    refit.current = ctl.current?.hasOwnView === false;
+    change();
+  };
+  /** The panel is on its way in or out: the column widths move, and the panel stays in view until it is gone. */
+  const [sliding, setSliding] = useState(false);
+  const slideEnd = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(slideEnd.current), []);
+  const openSide = (open: boolean) => {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setSliding(true);
+      window.clearTimeout(slideEnd.current);
+      slideEnd.current = window.setTimeout(() => setSliding(false), SIDE_MS + 40);
+    }
+    changeSides(() => sidePanelPref.write(open ? "open" : "shut"));
+  };
+  const pickSide = (t: SideTab) => {
+    setSideTab(t);
+    if (!sideOpen) openSide(true);
+  };
+  /** Classes of a panel: in the compact layout only the chosen tab shows. The others stay mounted, so they keep their state. */
+  const sideClass = (t: SideTab) => (!compact ? "contents" : t === sideTab ? "flex min-h-0 flex-1 flex-col" : "hidden");
+  const sideRole = (t: SideTab) => (compact ? { role: "tabpanel", id: sidePanelId(t), "aria-labelledby": sideTabId(t) } : {});
   /** Width (px) of the 3D panel, set by dragging the divider; null = the default (38%). Remembered in this browser. */
   const [threeW, setThreeW] = useState<number | null>(() => {
     try {
@@ -429,7 +469,7 @@ export function ArtworkEditor({
       return SPLIT_DEFAULT;
     }
   });
-  const leftEl = useRef<HTMLElement>(null);
+  const leftEl = useRef<HTMLDivElement>(null);
   const clampSplit = (v: number) => Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, v));
   /** Keep the height (and remember it in this browser). While dragging only the CSS variable moves, see `dragSplit`. */
   const saveSplit = (v: number) => {
@@ -455,7 +495,7 @@ export function ArtworkEditor({
     }
   };
   /** Largest 3D width that still leaves the dieline MIN_CANVAS wide (the side panels are fixed). */
-  const maxThreeW = () => Math.max(MIN_3D, (gridEl.current?.clientWidth ?? 1200) - LEFT_W - RIGHT_W - MIN_CANVAS);
+  const maxThreeW = () => Math.max(MIN_3D, (gridEl.current?.clientWidth ?? 1200) - leftW - rightW - MIN_CANVAS);
   const clampThreeW = (w: number) => Math.round(Math.min(maxThreeW(), Math.max(MIN_3D, w)));
   const [menu, setMenu] = useState<{ x: number; y: number; atTop: boolean; atBottom: boolean } | null>(null);
   /** What a choice in the background picture's right-click menu does. */
@@ -564,9 +604,11 @@ export function ArtworkEditor({
       window.clearTimeout(fit);
     };
   }, [show3d]);
-  /** Width (px) of the 3D column when it is open. */
-  const openW = threeW ?? Math.max(280, Math.round(gridW * 0.38));
+  /** Width (px) of the 3D column when it is open. A width set by hand, and any in the compact layout, still leaves room for the dieline. */
+  const openW = Math.min(threeW ?? Math.max(280, Math.round(gridW * 0.38)), compact || threeW !== null ? Math.max(MIN_3D, gridW - leftW - rightW - MIN_CANVAS) : Infinity);
   const threeVisible = foldable && (show3d || !exited);
+  /** The right bar as a column of the grid. */
+  const right = compact ? "" : ` ${rightW}px`;
   const artworkForPreview = useMemo<Artwork>(() => {
     const list = Object.entries(faces).map(([panelId, color]) => ({ panelId, color }));
     return { objects, backgrounds, ...(list.length ? { faces: list } : {}) };
@@ -678,7 +720,7 @@ export function ArtworkEditor({
       onFacePick: setFacePick,
       // The pointer over a panel of the dieline blinks that panel in the 3D view.
       onPanelHover: (id) => view3d.current?.focusPanel(id),
-    });
+    }, designSheet);
     ctl.current = c;
     if (process.env.NODE_ENV !== "production") Object.assign(window, { __editor: c });
     const host = hostEl.current;
@@ -693,6 +735,9 @@ export function ArtworkEditor({
     const ro = new ResizeObserver(([e]) => {
       if (!e) return;
       c.resize(Math.floor(e.contentRect.width), Math.floor(e.contentRect.height));
+      // In the compact layout room is short: the dieline fills what it gets, until the person zooms or moves it.
+      if (refit.current || (compactPref.read() === "on" && !c.hasOwnView)) c.zoomFit();
+      refit.current = false;
       setHostSize({ w: Math.floor(e.contentRect.width), h: Math.floor(e.contentRect.height) });
     });
     ro.observe(host);
@@ -875,7 +920,12 @@ export function ArtworkEditor({
   /** Put a picture on top of the background stack. The first one fills the box; later ones start smaller (fit inside, 60 %) so the ones below still show. */
   const addBackground = async (assetId: string, replace?: number) => {
     // Replace: only the image changes; fit, size, place, repeat and opacity of that background stay.
-    if (replace !== undefined) return void (await ctl.current?.patchBackground(replace, { assetId }));
+    if (replace !== undefined) {
+      await ctl.current?.patchBackground(replace, { assetId });
+      ctl.current?.selectBackground(replace);
+      ctl.current?.setBackgroundEdit(true);
+      return;
+    }
     const first = backgrounds.length === 0;
     await ctl.current?.addBackground({ assetId, fit: first ? "cover" : "contain", scale: first ? 1 : 0.6, dx: 0, dy: 0, opacity: 1 });
   };
@@ -934,18 +984,70 @@ export function ArtworkEditor({
   // Nothing is said when all is saved; only unsaved, saving and failed states show a note.
   const saveLabel = { saved: "", dirty: "Unsaved changes", saving: "Saving…", error: "Not saved" }[saveState];
 
+  /** The layouts of the boxes in the 3D view: under the properties, or a tab of its own in the compact layout. */
+  const layoutList = (onPick: (id: string | null) => void) => <LayoutPicker layouts={layouts} layoutId={layoutId} onPick={onPick} hidden={hiddenLayouts} first={firstLayout} onShown={embedded ? undefined : showLayouts} onFirst={makeFirst} />;
+  const hasLayouts = foldable && layouts.length > 0;
+  /** What is selected and its settings, and the box background: the right bar, or a tab on the left in the compact layout. */
+  const properties = (
+    <PropertiesPanel
+      fill={compact}
+      add={{ count: objects.length, uploading, onAdd: (kind) => void c?.add(kind), onAddPicture: () => fileInput.current?.click() }}
+      object={selectedData}
+      selectionCount={selected.length}
+      onPatch={(p) => selected[0] && void c?.update(selected[0], p)}
+      onPreviewOpacity={(v) => selected[0] && c?.previewOpacity({ id: selected[0] }, v)}
+      onAlign={(m) => c?.align(m)}
+      multi={{
+        count: selected.length,
+        canGroup,
+        canUngroup,
+        onGroup: () => c?.group(),
+        onUngroup: () => c?.ungroup(),
+        onAlign: (m, to) => c?.align(m, to),
+        onDistribute: (axis) => c?.distribute(axis),
+        onScale: (f) => c?.scaleSelection(f),
+        onRotate: (d) => c?.rotateSelection(d),
+      }}
+      onLock={(locked) => selected[0] && c?.setLocked(selected[0], locked)}
+      background={{
+        layers: backgrounds,
+        selected: bgSelected,
+        max: MAX_BACKGROUNDS,
+        onSelect: (i) => c?.selectBackground(i),
+        onRemove: (i) => void c?.removeBackground(i),
+        onMove: (i, d) => c?.moveBackground(i, d),
+        assets,
+        names: { ...Object.fromEntries(assets.map((a) => [a.id, a.fileName])), ...libNames },
+        library: backgroundLibrary,
+        uploading,
+        onPatch: (i, p) => void c?.patchBackground(i, p),
+        onPreviewOpacity: (i, v) => c?.previewOpacity({ background: i }, v),
+        onPick: (assetId, replace) => addBackground(assetId, replace),
+        onPickLibrary: (id, _name, replace) => pickLibraryBackground(id, replace),
+        editing: bgEditing,
+        soft: overlay.softBackground,
+        onToggleEdit: () => ctl.current?.setBackgroundEdit(!ctl.current.isBackgroundEditing()),
+        onUpload: (replace) => {
+          bgReplace.current = replace ?? null;
+          bgFileInput.current?.click();
+        },
+        onDeleteAsset: (id, name) => void deleteAsset(id, name),
+      }}
+    />
+  );
+
   return (
-    <div className="grid h-screen grid-rows-[48px_1fr] overflow-hidden bg-background">
+    <div className={`grid h-screen grid-rows-[48px_1fr] overflow-hidden bg-background ${compact ? "grid-cols-[minmax(0,1fr)]" : ""}`}>
       <EditorSkeletonOverlay show={!loaded} />
       {/* Top bar */}
-      <header className="flex items-center gap-1 border-b px-2">
+      <header data-compact={compact || undefined} className="group/bar flex items-center gap-1 border-b px-2">
         {embedded ? null : (
           <>
-        <Link href="/" aria-label={`${site.name} home`} className="mr-1 grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+        <Link href="/" aria-label={`${site.name} home`} className="mr-1 grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground group-data-compact/bar:max-lg:hidden">
           <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z" /><path d="M3 7.5 12 12l9-4.5M12 12v9" /></svg>
         </Link>
         <Link href={`/projects/${projectId}`} title={`Back to the dieline page of ${project.saved}`} className="rounded-md px-2 py-1 text-sm hover:bg-muted">
-          ← <span className="font-medium">Back to dieline page</span>
+          ← <span className="font-medium group-data-compact/bar:max-xl:sr-only">Back to dieline page</span>
         </Link>
         <ProjectMenu
           compact
@@ -967,7 +1069,7 @@ export function ArtworkEditor({
         <SaveAsDialog dlg={saveAsDialog} open={saveAsOpen} onOpenChange={setSaveAsOpen} name={copyName(project.saved)} options={saveOptions} note="Makes a copy of this design as a new template and opens it. The template you are in keeps its design too." onSaveAs={saveAs} />
           </>
         )}
-        <div className="mx-1 h-5 w-px bg-border" />
+        <div className="mx-1 h-5 w-px bg-border group-data-compact/bar:max-[56rem]:hidden" />
         <ToolButton label="Add text" onClick={() => void c?.add("text")}><Type className="size-4" /></ToolButton>
         <ToolButton label="Add rectangle" onClick={() => void c?.add("rect")}><Square className="size-4" /></ToolButton>
         <ToolButton label="Add ellipse" onClick={() => void c?.add("ellipse")}><Circle className="size-4" /></ToolButton>
@@ -1000,28 +1102,47 @@ export function ArtworkEditor({
             if (f) void uploadBackground(f);
           }}
         />
-        <div className="mx-1 h-5 w-px bg-border" />
+        <div className="mx-1 h-5 w-px bg-border group-data-compact/bar:max-[56rem]:hidden" />
         <ToolButton label="Undo (Ctrl/Cmd+Z)" disabled={!history.canUndo} onClick={() => void c?.undo()}><Undo2 className="size-4" /></ToolButton>
         <ToolButton label="Redo (Shift+Ctrl/Cmd+Z)" disabled={!history.canRedo} onClick={() => void c?.redo()}><Redo2 className="size-4" /></ToolButton>
         <ToolButton label="Duplicate (Ctrl/Cmd+D)" disabled={!selected.length} onClick={() => void c?.duplicateSelected()}><Copy className="size-4" /></ToolButton>
         <ToolButton label="Delete (Del)" disabled={!selected.length} onClick={() => c?.removeSelected()}><Trash2 className="size-4" /></ToolButton>
-        <div className="mx-1 h-5 w-px bg-border" />
+        <div className="mx-1 h-5 w-px bg-border group-data-compact/bar:max-[56rem]:hidden" />
         {foldable ? (
           <ToolButton label={show3d ? "Hide 3D preview" : "Show 3D preview"} active={show3d} onClick={() => setShow3d((v) => !v)}>
             <Box className="size-4" /> 3D
           </ToolButton>
         ) : null}
-        <div className="ml-auto flex items-center gap-2">
-          {embedded ? null : <DeleteProjectButton projectId={projectId} name={project.saved} beforeDelete={() => saver.dispose()} />}
+        <label title="For small screens: uploads, artwork, background and layers in one bar on the left" className="ml-2 flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs select-none hover:bg-muted">
+          <input
+            type="checkbox"
+            className="size-3.5 cursor-pointer accent-foreground"
+            checked={compact}
+            onChange={(e) => {
+              const on = e.target.checked;
+              changeSides(() => compactPref.write(on ? "on" : "off"));
+            }}
+          />{" "}
+          Compact
+        </label>
+        <div className="ml-auto flex items-center gap-2 group-data-compact/bar:max-[56rem]:gap-1">
+          {/* On a narrow screen in the compact layout these two make room for the rest: the menu has Delete, the preview box has Open. */}
+          {embedded ? null : (
+            <span className="contents group-data-compact/bar:max-[56rem]:hidden">
+              <DeleteProjectButton projectId={projectId} name={project.saved} beforeDelete={() => saver.dispose()} />
+            </span>
+          )}
           {previewLink ? (
             <>
               <PreviewModalButton path={previewLink.path} active={previewLink.active} beforeOpen={async () => { await layoutSave.current; await saver.settle(ctl.current?.toArtwork()).catch(() => undefined); }} />
               <PreviewLinkButton path={previewLink.path} active={previewLink.active} />
-              <PreviewOpenButton path={previewLink.path} active={previewLink.active} />
+              <span className="contents group-data-compact/bar:max-[56rem]:hidden">
+                <PreviewOpenButton path={previewLink.path} active={previewLink.active} />
+              </span>
             </>
           ) : null}
-          <button type="button" onClick={() => setShowExport(true)} className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted">
-            <Download className="size-3.5" /> Export
+          <button type="button" onClick={() => setShowExport(true)} className="flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium group-data-compact/bar:max-lg:px-2 hover:bg-muted">
+            <Download className="size-3.5" /> <span className="group-data-compact/bar:max-xl:sr-only">Export</span>
           </button>
           {/* Empty when all is saved: then it is out of the row (sr-only), so Export, Save and the profile icon keep the same gaps. */}
           {/* The state is said on the button itself (Save / Saving…); screen readers still hear it here. A failed save also shows an error message. */}
@@ -1035,93 +1156,119 @@ export function ArtworkEditor({
         ref={gridEl}
         className="grid min-h-0"
         style={{
-          gridTemplateColumns: threeVisible ? `${LEFT_W}px minmax(0,1fr) ${expanded && show3d ? openW : 0}px ${RIGHT_W}px` : `${LEFT_W}px minmax(0,1fr) ${RIGHT_W}px`,
-          transition: animating ? `grid-template-columns ${THREE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)` : undefined,
+          gridTemplateColumns: threeVisible ? `${leftW}px minmax(0,1fr) ${expanded && show3d ? openW : 0}px${right}` : `${leftW}px minmax(0,1fr)${right}`,
+          transition: animating || sliding ? `grid-template-columns ${animating ? THREE_MS : SIDE_MS}ms cubic-bezier(0.22, 1, 0.36, 1)` : undefined,
         }}
       >
-        {/* Left: layers + uploads */}
-        <aside ref={leftEl} className="flex min-h-0 flex-col border-r" style={{ "--artwork-h": `${splitPct}%` } as React.CSSProperties}>
-          <h2 className="border-b px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Layers</h2>
-          <LayerList
-            layers={layers}
-            selected={selected}
-            onSelect={(id) => c?.select([id])}
-            onVisible={(id, visible) => void c?.update(id, { visible })}
-            onLock={(id, locked) => c?.setLocked(id, locked)}
-            onStep={(id, delta) => c?.reorder(id, delta)}
-            onMoveTo={(id, index) => c?.moveTo(id, index)}
-            onRename={(id, name) => c?.rename(id, name)}
-          />
-          {/* Drag this edge to give the layers or the artwork list more room (arrow keys too; double-click resets). */}
-          <div
-            role="separator"
-            aria-orientation="horizontal"
-            aria-label="Resize the layers and the artwork list"
-            aria-valuemin={SPLIT_MIN}
-            aria-valuemax={SPLIT_MAX}
-            aria-valuenow={splitPct}
-            tabIndex={0}
-            className="group relative z-10 h-0 shrink-0 outline-none"
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-              e.preventDefault();
-              saveSplit(splitPct + (e.key === "ArrowUp" ? 3 : -3));
-            }}
-          >
-            <div
-              className="absolute inset-x-0 -top-1.5 h-3 cursor-row-resize touch-none"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.currentTarget.setPointerCapture(e.pointerId);
-                const r = e.currentTarget.getBoundingClientRect();
-                dragSplit.current = { grab: r.top + r.height / 2 - e.clientY, frame: null, pct: splitPct };
-              }}
-              onPointerMove={(e) => {
-                const d = dragSplit.current;
-                const box = leftEl.current?.getBoundingClientRect();
-                if (!d || !box || box.height <= 0 || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                // Smooth: no rounding and no React render while dragging; the height is a CSS variable set once per frame.
-                d.pct = clampSplit(((box.bottom - (e.clientY + d.grab)) / box.height) * 100);
-                if (d.frame === null) {
-                  d.frame = requestAnimationFrame(() => {
-                    d.frame = null;
-                    leftEl.current?.style.setProperty("--artwork-h", `${d.pct}%`);
-                  });
-                }
-              }}
-              onPointerUp={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-                const d = dragSplit.current;
-                dragSplit.current = null;
-                if (!d) return;
-                if (d.frame !== null) cancelAnimationFrame(d.frame);
-                leftEl.current?.style.setProperty("--artwork-h", `${d.pct}%`);
-                saveSplit(d.pct);
-              }}
-              onPointerCancel={() => {
-                const d = dragSplit.current;
-                dragSplit.current = null;
-                if (d?.frame != null) cancelAnimationFrame(d.frame);
-                leftEl.current?.style.setProperty("--artwork-h", `${splitPct}%`);
-              }}
-              onDoubleClick={() => saveSplit(SPLIT_DEFAULT)}
-            >
-              <span aria-hidden className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border transition-shadow duration-150 group-hover:shadow-[0_0_3px_rgba(59,130,246,0.35)] group-focus-visible:shadow-[0_0_3px_rgba(59,130,246,0.35)] group-active:shadow-[0_0_4px_1px_rgba(59,130,246,0.5)]" />
-              <span aria-hidden className="absolute top-1/2 left-1/2 flex h-3 w-12 -translate-x-1/2 -translate-y-1/2 flex-row items-center justify-center gap-1 rounded-full border bg-background shadow-sm group-hover:shadow-[0_0_4px_rgba(59,130,246,0.35)] group-focus-visible:shadow-[0_0_4px_rgba(59,130,246,0.35)]">
-                <span className="size-[3px] rounded-full bg-muted-foreground/70" />
-                <span className="size-[3px] rounded-full bg-muted-foreground/70" />
-                <span className="size-[3px] rounded-full bg-muted-foreground/70" />
-              </span>
+        {/* Left: layers + uploads; in the compact layout the properties too, one at a time */}
+        <aside className={`grid min-h-0 grid-rows-[minmax(0,1fr)] border-r ${compact ? "overflow-hidden" : ""}`} style={{ gridTemplateColumns: compact ? `${RAIL_W - 1}px minmax(0,1fr)` : "minmax(0,1fr)" }}>
+          {compact ? <CompactRail tabs={SIDE_TABS.filter((t) => t !== "layouts" || hasLayouts)} tab={sideTab} open={sideOpen} selected={selected.length} onPick={pickSide} onOpen={openSide} /> : null}
+          {/* Compact: always as wide as when it is open and held at the right edge, so it slides out under the tabs instead of being squeezed. */}
+          <div ref={leftEl} className={`flex min-h-0 min-w-0 flex-col ${compact ? "justify-self-end border-l" : ""} ${compact && !sideOpen && !sliding ? "invisible" : ""}`} style={{ "--artwork-h": `${splitPct}%`, width: compact ? COMPACT_W - RAIL_W : undefined } as React.CSSProperties}>
+            <div className={sideClass("layers")} {...sideRole("layers")}>
+              {compact ? null : <h2 className="border-b px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Layers</h2>}
+              <Still still={sliding}>
+                <LayerList
+                  layers={layers}
+                  selected={selected}
+                  onSelect={(id) => c?.select([id])}
+                  onVisible={(id, visible) => void c?.update(id, { visible })}
+                  onLock={(id, locked) => c?.setLocked(id, locked)}
+                  onStep={(id, delta) => c?.reorder(id, delta)}
+                  onMoveTo={(id, index) => c?.moveTo(id, index)}
+                  onRename={(id, name) => c?.rename(id, name)}
+                />
+              </Still>
             </div>
+            {/* Drag this edge to give the layers or the artwork list more room (arrow keys too; double-click resets). */}
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize the layers and the artwork list"
+              aria-valuemin={SPLIT_MIN}
+              aria-valuemax={SPLIT_MAX}
+              aria-valuenow={splitPct}
+              tabIndex={0}
+              className={`group relative z-10 h-0 shrink-0 outline-none ${compact ? "hidden" : ""}`}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                e.preventDefault();
+                saveSplit(splitPct + (e.key === "ArrowUp" ? 3 : -3));
+              }}
+            >
+              <div
+                className="absolute inset-x-0 -top-1.5 h-3 cursor-row-resize touch-none"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  const r = e.currentTarget.getBoundingClientRect();
+                  dragSplit.current = { grab: r.top + r.height / 2 - e.clientY, frame: null, pct: splitPct };
+                }}
+                onPointerMove={(e) => {
+                  const d = dragSplit.current;
+                  const box = leftEl.current?.getBoundingClientRect();
+                  if (!d || !box || box.height <= 0 || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  // Smooth: no rounding and no React render while dragging; the height is a CSS variable set once per frame.
+                  d.pct = clampSplit(((box.bottom - (e.clientY + d.grab)) / box.height) * 100);
+                  if (d.frame === null) {
+                    d.frame = requestAnimationFrame(() => {
+                      d.frame = null;
+                      leftEl.current?.style.setProperty("--artwork-h", `${d.pct}%`);
+                    });
+                  }
+                }}
+                onPointerUp={(e) => {
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+                  const d = dragSplit.current;
+                  dragSplit.current = null;
+                  if (!d) return;
+                  if (d.frame !== null) cancelAnimationFrame(d.frame);
+                  leftEl.current?.style.setProperty("--artwork-h", `${d.pct}%`);
+                  saveSplit(d.pct);
+                }}
+                onPointerCancel={() => {
+                  const d = dragSplit.current;
+                  dragSplit.current = null;
+                  if (d?.frame != null) cancelAnimationFrame(d.frame);
+                  leftEl.current?.style.setProperty("--artwork-h", `${splitPct}%`);
+                }}
+                onDoubleClick={() => saveSplit(SPLIT_DEFAULT)}
+              >
+                <span aria-hidden className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border transition-shadow duration-150 group-hover:shadow-[0_0_3px_rgba(59,130,246,0.35)] group-focus-visible:shadow-[0_0_3px_rgba(59,130,246,0.35)] group-active:shadow-[0_0_4px_1px_rgba(59,130,246,0.5)]" />
+                <span aria-hidden className="absolute top-1/2 left-1/2 flex h-3 w-12 -translate-x-1/2 -translate-y-1/2 flex-row items-center justify-center gap-1 rounded-full border bg-background shadow-sm group-hover:shadow-[0_0_4px_rgba(59,130,246,0.35)] group-focus-visible:shadow-[0_0_4px_rgba(59,130,246,0.35)]">
+                  <span className="size-[3px] rounded-full bg-muted-foreground/70" />
+                  <span className="size-[3px] rounded-full bg-muted-foreground/70" />
+                  <span className="size-[3px] rounded-full bg-muted-foreground/70" />
+                </span>
+              </div>
+            </div>
+            <div className={sideClass("uploads")} {...sideRole("uploads")}>
+              <Still still={sliding}>
+                <ArtworkPicker fill={compact} assets={assets} library={artworkLibrary} favoriteIds={favoriteIds} uploading={uploading} onUploadFiles={(f) => void uploadMany(f)} onPlace={(d) => void place(d)} onDelete={(id, name) => void deleteAsset(id, name)} />
+              </Still>
+            </div>
+            {compact ? (
+              <div className={sideTab === "properties" ? "min-h-0 flex-1 overflow-auto" : "hidden"} {...sideRole("properties")}>
+                <Still still={sliding}>{properties}</Still>
+              </div>
+            ) : null}
+            {compact && hasLayouts ? (
+              <div className={sideTab === "layouts" ? "min-h-0 flex-1 overflow-auto [&>section]:border-t-0" : "hidden"} {...sideRole("layouts")}>
+                {/* A layout is only seen in the 3D view, so picking one opens it. */}
+                {layoutList((id) => {
+                  setLayoutId(id);
+                  setShow3d(true);
+                })}
+              </div>
+            ) : null}
           </div>
-          <ArtworkPicker assets={assets} library={artworkLibrary} favoriteIds={favoriteIds} uploading={uploading} onUploadFiles={(f) => void uploadMany(f)} onPlace={(d) => void place(d)} onDelete={(id, name) => void deleteAsset(id, name)} />
         </aside>
 
         {/* Centre: rulers + canvas */}
         <div className="grid min-h-0 min-w-0" style={{ gridTemplateColumns: `${RULER_SIZE}px 1fr`, gridTemplateRows: `${RULER_SIZE}px 1fr` }}>
           <div className="border-b border-r bg-[#f6f6f4]" />
-          <div className="min-w-0 border-b"><Ruler orientation="horizontal" viewport={viewport} /></div>
-          <div className="min-h-0 border-r"><Ruler orientation="vertical" viewport={viewport} /></div>
+          <div className="min-w-0 border-b"><Ruler orientation="horizontal" viewport={viewport} zero={designSheet?.zero.x} /></div>
+          <div className="min-h-0 border-r"><Ruler orientation="vertical" viewport={viewport} zero={designSheet?.zero.y} /></div>
           <div
             ref={hostEl}
             className={`relative min-h-0 min-w-0 overflow-hidden ${dropping ? "ring-2 ring-inset ring-primary" : ""}`}
@@ -1234,7 +1381,7 @@ export function ArtworkEditor({
                 if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
                 const box = gridEl.current?.getBoundingClientRect();
                 if (!box) return;
-                draggedW.current = clampThreeW(box.right - RIGHT_W - e.clientX);
+                draggedW.current = clampThreeW(box.right - rightW - e.clientX);
                 setThreeW(draggedW.current);
               }}
               onPointerUp={(e) => {
@@ -1267,51 +1414,13 @@ export function ArtworkEditor({
           </section>
         ) : null}
 
-        {/* Right: properties */}
-        <aside className="min-h-0 overflow-auto border-l">
-          <h2 className="border-b px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Properties</h2>
-          <PropertiesPanel
-            object={selectedData}
-            selectionCount={selected.length}
-            onPatch={(p) => selected[0] && void c?.update(selected[0], p)}
-            onAlign={(m) => c?.align(m)}
-            multi={{
-              count: selected.length,
-              canGroup,
-              canUngroup,
-              onGroup: () => c?.group(),
-              onUngroup: () => c?.ungroup(),
-              onAlign: (m, to) => c?.align(m, to),
-              onDistribute: (axis) => c?.distribute(axis),
-              onScale: (f) => c?.scaleSelection(f),
-              onRotate: (d) => c?.rotateSelection(d),
-            }}
-            onLock={(locked) => selected[0] && c?.setLocked(selected[0], locked)}
-            background={{
-              layers: backgrounds,
-              selected: bgSelected,
-              max: MAX_BACKGROUNDS,
-              onSelect: (i) => c?.selectBackground(i),
-              onRemove: (i) => void c?.removeBackground(i),
-              onMove: (i, d) => c?.moveBackground(i, d),
-              assets,
-              names: { ...Object.fromEntries(assets.map((a) => [a.id, a.fileName])), ...libNames },
-              library: backgroundLibrary,
-              uploading,
-              onPatch: (i, p) => void c?.patchBackground(i, p),
-              onPick: (assetId, replace) => void addBackground(assetId, replace),
-              onPickLibrary: (id, _name, replace) => void pickLibraryBackground(id, replace),
-              editing: bgEditing,
-              onToggleEdit: () => ctl.current?.setBackgroundEdit(!ctl.current.isBackgroundEditing()),
-              onUpload: (replace) => {
-                bgReplace.current = replace ?? null;
-                bgFileInput.current?.click();
-              },
-              onDeleteAsset: (id, name) => void deleteAsset(id, name),
-            }}
-          />
-          {threeVisible && layouts.length > 0 ? <LayoutPicker layouts={layouts} layoutId={layoutId} onPick={setLayoutId} hidden={hiddenLayouts} first={firstLayout} onShown={embedded ? undefined : showLayouts} onFirst={makeFirst} /> : null}
-        </aside>
+        {/* Right: artwork settings and background (in the compact layout they are a tab on the left) */}
+        {compact ? null : (
+          <aside aria-label="Artwork and background" className="min-h-0 overflow-auto border-l">
+            {properties}
+            {threeVisible && hasLayouts ? layoutList(setLayoutId) : null}
+          </aside>
+        )}
       </div>
       {showExport ? (
         <ExportDialog
