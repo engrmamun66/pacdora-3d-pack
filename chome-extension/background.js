@@ -1,7 +1,7 @@
 // Service worker: walks the saved URLs one by one in a single work tab,
 // reads the SVG element from each page (or all its pieces, merged into one drawing) and downloads it named after the page title.
 import { getFolder, saveToFolder } from "./store.js";
-import { fileNameFromTitle, isOtherPagesTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl, normalizeUrls } from "./lib.js";
+import { fileNameFromTitle, isOtherPagesTitle, withSvgNamespace, fixSvg, describeFix, toDataUrl, normalizeUrls, parseSrList } from "./lib.js";
 
 const MAX_DATA_URL_BYTES = 1_400_000; // Chrome refuses data URLs over ~2 MB (after base64)
 const LOAD_TIMEOUT_MS = 60_000;
@@ -26,7 +26,7 @@ const setJob = (job) => chrome.storage.local.set({ job });
 const getUrls = async () => normalizeUrls((await chrome.storage.local.get("urls")).urls);
 
 // Read the list fresh each time, under the lock the popup uses too: it may remove or toggle rows meanwhile.
-const markDone = (url) =>
+const markDone = (url, advance) =>
   navigator.locks.request("urls", async () => {
     const list = await getUrls();
     const item = list.find((x) => x.url === url);
@@ -34,7 +34,7 @@ const markDone = (url) =>
       item.done = true;
       await chrome.storage.local.set({ urls: list });
     }
-    await advanceFrom(list);
+    if (advance) await advanceFrom(list);
   });
 
 // Move "From Sr" forward to the first row that is not downloaded yet, so the next Start continues where this one ended.
@@ -429,7 +429,7 @@ async function runJob() {
         entry.warn = r.bad;
         entry.ok = true;
         job.ok++;
-        if (!job.direct) await markDone(url);
+        if (!job.direct) await markDone(url, !job.bySr); // rows picked by number leave the From / To range as it is
       } catch (e) {
         if (signal.aborted) break;
         if (e instanceof FolderError) {
@@ -476,13 +476,26 @@ async function runJob() {
   }
 }
 
-// Rows of the list in the range of the Sr numbers shown in the popup (position in the list, starting at 1), oldest first.
+const someOf = (list) => list.slice(0, 10).join(", ") + (list.length > 10 ? ` and ${list.length - 10} more` : "");
+
+// Rows to download, by the Sr numbers shown in the popup (position in the list, starting at 1): the ones typed in "Only these Sr",
+// in that order, or else the From / To range, oldest first.
 async function pendingRows(settings) {
+  const rows = (await getUrls()).map((x, i) => ({ url: x.url, done: x.done, sr: i + 1 }));
+  const { numbers, bad } = parseSrList(settings.srList);
+  if (bad.length) return { error: `Not a Sr number: ${someOf(bad)}. Type numbers with commas between them, like 94, 102, 350.` };
+  if (numbers.length) {
+    const missing = numbers.filter((n) => n > rows.length);
+    if (missing.length) return { error: `Not in the list: Sr ${someOf(missing)}. The last Sr is ${rows.length}.` };
+    const chosen = numbers.map((n) => rows[n - 1]);
+    const done = chosen.filter((x) => x.done).map((x) => x.sr);
+    const picked = chosen.filter((x) => !x.done);
+    if (!picked.length) return { error: `Nothing to download: Sr ${someOf(done)} already downloaded. Switch "Downloaded" off in the table to download again.` };
+    return { picked, bySr: true, note: done.length ? `Skipped, already downloaded: Sr ${someOf(done)}.` : "" };
+  }
   const from = Math.max(1, parseInt(settings.fromSr, 10) || 1);
   const to = parseInt(settings.toSr, 10) || Infinity;
-  const picked = (await getUrls())
-    .map((x, i) => ({ url: x.url, done: x.done, sr: i + 1 }))
-    .filter((x) => x.sr >= from && x.sr <= to && !x.done);
+  const picked = rows.filter((x) => x.sr >= from && x.sr <= to && !x.done);
   if (picked.length) return { picked };
   const range = settings.fromSr || settings.toSr ? ` in Sr ${from} to ${Number.isFinite(to) ? to : "last"}` : "";
   return { error: `Nothing to download${range}: no rows, or every row there is marked as downloaded.` };
@@ -492,7 +505,7 @@ async function pendingRows(settings) {
 async function startJob(directUrl = "") {
   if (running) return { ok: false, error: "A download is already running." };
   const { settings = {} } = await chrome.storage.local.get("settings");
-  const { picked, error } = directUrl ? { picked: [{ url: directUrl, sr: 0 }] } : await pendingRows(settings);
+  const { picked, error, bySr = false, note = "" } = directUrl ? { picked: [{ url: directUrl, sr: 0 }] } : await pendingRows(settings);
   if (error) return { ok: false, error };
   const urls = picked.map((x) => x.url);
   const dir = await getFolder();
@@ -508,13 +521,14 @@ async function startJob(directUrl = "") {
   const job = {
     status: "running",
     direct: !!directUrl,
+    bySr,
     total: urls.length,
     index: 0,
     ok: 0,
     failed: 0,
     current: "",
     log: [],
-    note: "",
+    note,
     tabId: null,
     svgSelector,
     piecesSelector: String(settings.piecesSelector || "").trim(),

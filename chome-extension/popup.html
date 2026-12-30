@@ -34,7 +34,12 @@
     </div>
 
     <div class="listhead">
-      <span class="lbl">Saved URLs <span id="count" class="muted"></span></span>
+      <div class="listtitle">
+        <span class="lbl">Saved URLs</span>
+        <span id="filter" class="filter" role="group" aria-label="Show" hidden>
+          <button id="showAll" type="button">All <span id="countAll"></span></button><button id="showPending" type="button">Not downloaded <span id="countPending"></span></button>
+        </span>
+      </div>
       <span class="actions"><button id="export" class="link">Export all</button><button id="exportPending" class="link">Export not downloaded</button><button id="clear" class="link">Clear list</button></span>
     </div>
     <div class="tablewrap">
@@ -59,6 +64,8 @@
       </div>
       <button id="allRange" type="button" class="all" title="From 1 to the last row">All</button>
     </div>
+    <label for="srList">Or only these Sr <span class="muted">(numbers with commas between them)</span></label>
+    <input id="srList" type="text" spellcheck="false" autocomplete="off" placeholder="94, 102, 350">
     <div class="row">
       <button id="start" class="primary">Start download</button>
       <button id="stop" disabled>Stop</button>

@@ -53,6 +53,7 @@ button.wide { width: 100%; }
 .direct input { flex: 1; min-width: 0; }
 .direct .msg { overflow-wrap: anywhere; }
 button:disabled { opacity: .5; cursor: default; }
+input:disabled { background: var(--wash); color: var(--muted); }
 .msg { min-height: 18px; margin: 6px 0 0; color: var(--muted); }
 .msg.bad { color: var(--bad); }
 .msg.good { color: var(--ok); }
@@ -64,13 +65,18 @@ button:disabled { opacity: .5; cursor: default; }
 /* URL table: borderless and compact */
 .listhead { margin: 12px 0 5px; }
 .listhead .lbl { font-weight: 550; }
-.listhead .actions { display: flex; gap: 14px; margin-top: 2px; white-space: nowrap; }
+.listtitle { display: flex; align-items: center; justify-content: space-between; min-height: 26px; }
+.filter { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--wash); border: 1px solid var(--line); }
+.filter button { padding: 1px 9px; border: 0; border-radius: 5px; background: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.filter button span { font-weight: 400; font-variant-numeric: tabular-nums; }
+.filter button[aria-pressed="true"], .filter button[aria-pressed="true"]:hover { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgb(23 32 43 / .2); }
+.listhead .actions { display: flex; gap: 14px; margin-top: 5px; white-space: nowrap; }
 #clear { margin-left: auto; }
 .tablewrap { max-height: 190px; overflow: auto; border-radius: 6px; background: #fff; border: 1px solid var(--line); }
 #urlTable { width: 100%; border-collapse: collapse; border: 0; font-size: 12px; }
 #urlTable th, #urlTable td { border: 0; padding: 3px 6px; text-align: left; vertical-align: middle; }
 #urlTable thead th {
-  position: sticky; top: 0; background: #fff; color: var(--muted);
+  position: sticky; top: 0; z-index: 2; /* above the switches, which are positioned */ background: #fff; color: var(--muted);
   font-size: 11px; font-weight: 600; padding-top: 5px; padding-bottom: 4px;
 }
 #urlTable tbody tr:hover { background: var(--wash); }

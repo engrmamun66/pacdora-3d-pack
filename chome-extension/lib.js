@@ -144,6 +144,17 @@ export function normalizeUrls(list) {
   return out;
 }
 
+/** "94, 102,350" -> {numbers: [94, 102, 350], bad: []}: each number once, in the order typed. `bad` = the parts that are not a Sr number. */
+export function parseSrList(text) {
+  const numbers = new Set();
+  const bad = [];
+  for (const part of String(text || "").split(/[\s,]+/).filter(Boolean)) {
+    if (/^\d+$/.test(part) && Number(part) >= 1) numbers.add(Number(part));
+    else bad.push(part);
+  }
+  return { numbers: [...numbers], bad };
+}
+
 /**
  * CSV of the saved list, Sr as shown in the popup (oldest = 1): sr,url,downloaded. Quotes only where a value needs them.
  * With `onlyPending` just the rows that are not downloaded; they keep their Sr.

@@ -1,4 +1,4 @@
-import { normalizeUrls, urlsToCsv } from "./lib.js";
+import { normalizeUrls, parseSrList, urlsToCsv } from "./lib.js";
 import { folderState, clearFolder } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
@@ -47,6 +47,7 @@ function readSettings() {
   return {
     fromSr: srValue("fromSr"),
     toSr: srValue("toSr"),
+    srList: $("srList").value.trim(),
     linkSelector: $("linkSelector").value.trim(),
     svgSelector: $("svgSelector").value.trim(),
     piecesSelector: $("piecesSelector").value.trim(),
@@ -58,6 +59,16 @@ const saveSettings = () => chrome.storage.local.set({ settings: readSettings() }
 function saveSettingsSoon() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveSettings, 300);
+}
+
+/** Something is typed in "Only these Sr": the range is not used. */
+const hasSrList = () => {
+  const { numbers, bad } = parseSrList($("srList").value);
+  return numbers.length + bad.length > 0;
+};
+
+function lockRange() {
+  for (const id of ["fromSr", "toSr", "allRange"]) $(id).disabled = hasSrList();
 }
 
 function say(id, text, kind = "") {
@@ -78,6 +89,7 @@ function badSelector(sel) {
 // ---------- the URL table ----------
 let urlList = []; // [{url, done}] in the order they were added
 let runningUrl = ""; // row being downloaded right now
+let onlyPending = false; // the table shows only rows that are not downloaded
 
 const getUrls = async () => normalizeUrls((await chrome.storage.local.get("urls")).urls);
 
@@ -102,14 +114,21 @@ function shortLink(u) {
 
 function renderUrls() {
   const pending = urlList.filter((x) => !x.done).length;
-  $("count").textContent = urlList.length ? `(${urlList.length}, ${pending} to download)` : "";
-  $("empty").hidden = urlList.length > 0;
-  $("urlTable").hidden = urlList.length === 0;
+  const shown = onlyPending ? pending : urlList.length;
+  $("countAll").textContent = urlList.length;
+  $("countPending").textContent = pending;
+  $("showAll").setAttribute("aria-pressed", String(!onlyPending));
+  $("showPending").setAttribute("aria-pressed", String(onlyPending));
+  $("filter").hidden = urlList.length === 0;
+  $("empty").hidden = shown > 0;
+  $("empty").textContent = urlList.length ? "Every URL in the list is downloaded." : "No URLs yet. Parse a page to fill the list.";
+  $("urlTable").hidden = shown === 0;
   $("clear").hidden = urlList.length === 0;
   const rows = $("rows");
   rows.replaceChildren();
   for (let i = urlList.length - 1; i >= 0; i--) { // newest first
     const { url, done } = urlList[i];
+    if (onlyPending && done) continue; // the others keep their Sr
     const tr = document.createElement("tr");
     tr.dataset.url = url;
     if (url === runningUrl) tr.className = "now";
@@ -167,6 +186,13 @@ function setUrlList(list) {
   renderUrls();
 }
 
+function setFilter(pendingOnly) {
+  onlyPending = pendingOnly;
+  chrome.storage.local.set({ onlyPending }); // the popup closes often: keep the choice
+  renderUrls();
+  $("urlTable").parentElement.scrollTop = 0;
+}
+
 // ---------- step 1 ----------
 async function parse() {
   const sel = $("linkSelector").value.trim();
@@ -197,17 +223,17 @@ async function parse() {
   say("parseMsg", `Added ${added} new${dup ? `, ${dup} already in the list` : ""}.`, "good");
 }
 
-function exportUrls(onlyPending) {
+function exportUrls(pendingOnly) {
   if (!urlList.length) return say("parseMsg", "Nothing to export: the list is empty.", "bad");
   const pending = urlList.filter((x) => !x.done).length;
-  if (onlyPending && !pending) return say("parseMsg", "Nothing to export: every URL is downloaded.", "good");
+  if (pendingOnly && !pending) return say("parseMsg", "Nothing to export: every URL is downloaded.", "good");
   const day = new Date().toISOString().slice(0, 10);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["\ufeff" + urlsToCsv(urlList, onlyPending)], { type: "text/csv;charset=utf-8" })); // BOM so Excel reads UTF-8
-  a.download = `svg-urls-${onlyPending ? "not-downloaded-" : ""}${day}.csv`;
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + urlsToCsv(urlList, pendingOnly)], { type: "text/csv;charset=utf-8" })); // BOM so Excel reads UTF-8
+  a.download = `svg-urls-${pendingOnly ? "not-downloaded-" : ""}${day}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-  say("parseMsg", onlyPending
+  say("parseMsg", pendingOnly
     ? `Exported ${pending} URL${pending === 1 ? "" : "s"} not downloaded.`
     : `Exported ${urlList.length} URLs (${urlList.length - pending} downloaded, ${pending} not).`);
 }
@@ -224,7 +250,7 @@ async function start() {
   const s = readSettings();
   const problem = selectorProblem(s);
   if (problem) return say("startMsg", problem, "bad");
-  if (s.fromSr && s.toSr && s.fromSr > s.toSr) return say("startMsg", "From Sr must not be bigger than To Sr.", "bad");
+  if (!hasSrList() && s.fromSr && s.toSr && s.fromSr > s.toSr) return say("startMsg", "From Sr must not be bigger than To Sr.", "bad");
   await saveSettings();
   say("startMsg", "");
   const res = await chrome.runtime.sendMessage({ type: "start" });
@@ -301,7 +327,8 @@ async function renderFolder() {
 
 // ---------- init ----------
 async function init() {
-  const { urls, settings = {}, job = null } = await chrome.storage.local.get(["urls", "settings", "job"]);
+  const { urls, settings = {}, job = null, onlyPending: saved } = await chrome.storage.local.get(["urls", "settings", "job", "onlyPending"]);
+  onlyPending = !!saved;
   if (settings.linkSelector === "a[href]") delete settings.linkSelector; // the old default: take the new one
   const s = { ...DEFAULTS, ...settings };
   $("linkSelector").value = s.linkSelector;
@@ -309,6 +336,8 @@ async function init() {
   $("piecesSelector").value = s.piecesSelector;
   $("fromSr").value = s.fromSr || "";
   $("toSr").value = s.toSr || "";
+  $("srList").value = s.srList || "";
+  lockRange();
   runningUrl = job?.status === "running" ? job.current || "" : "";
   setUrlList(urls);
   renderJob(job);
@@ -319,23 +348,29 @@ async function init() {
   }
   renderFolder();
 
-  for (const id of ["linkSelector", "svgSelector", "piecesSelector", "fromSr", "toSr"]) $(id).addEventListener("input", saveSettingsSoon);
+  for (const id of ["linkSelector", "svgSelector", "piecesSelector", "fromSr", "toSr", "srList"]) $(id).addEventListener("input", saveSettingsSoon);
+  $("srList").addEventListener("input", () => {
+    lockRange();
+    say("startMsg", ""); // it was about the value before
+  });
   $("gear").addEventListener("click", () => {
     const open = $("settings").hidden;
     $("settings").hidden = !open;
     $("gear").setAttribute("aria-expanded", String(open));
   });
   $("allRange").addEventListener("click", () => {
-    const last = $("rows").children.length; // the highest Sr in the table
+    const last = urlList.length; // the highest Sr, also when the table is filtered
     $("fromSr").value = last ? 1 : "";
     $("toSr").value = last || "";
     saveSettingsSoon();
   });
   $("parse").addEventListener("click", parse);
+  $("showAll").addEventListener("click", () => setFilter(false));
+  $("showPending").addEventListener("click", () => setFilter(true));
   $("export").addEventListener("click", () => exportUrls(false));
   $("exportPending").addEventListener("click", () => exportUrls(true));
   $("clear").addEventListener("click", async () => {
-    const n = $("rows").children.length;
+    const n = urlList.length; // the whole list, also when the table is filtered
     if (!n || !confirm(`Clear the whole list (${n} URL${n === 1 ? "" : "s"})?`)) return;
     await chrome.storage.local.set({ urls: [] });
     say("parseMsg", "List cleared.");
