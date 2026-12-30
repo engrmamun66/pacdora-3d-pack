@@ -84,7 +84,14 @@ export const projectDocV1 = z.object({
     /** Raw user parameters (validated by the generator, not here). */
     params: z.record(z.string().max(60), paramValue),
     /** The board picked on the dieline page (ids of the app's material list). Absent in older files: then it is read from the thickness. */
-    material: z.object({ typeId: z.string().min(1).max(40), gradeId: z.string().min(1).max(40) }).optional(),
+    material: z
+      .object({
+        typeId: z.string().min(1).max(40),
+        gradeId: z.string().min(1).max(40),
+        /** The paper pattern the customer picked for this board (an id of the app's list). Absent = not picked: the one the site shows. */
+        pattern: z.string().min(1).max(40).optional(),
+      })
+      .optional(),
   }),
   /** Artwork placed on the dieline (see artwork.ts). */
   artwork: artworkSchema,

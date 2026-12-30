@@ -1,30 +1,13 @@
 import * as THREE from "three";
+import { ORIGINAL, type PaperPattern, type PaperTexture } from "@/lib/paper-patterns";
+import { blankTile, drawnTexture, isDrawn, random, TILE_MM, TILE_PX_PER_MM, wrapped } from "./paper-textures";
 
-/** Repeatable random numbers, so the paper looks the same every time. */
-function random(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Draw at (x, y) and again across the edges it crosses, so the tile repeats without a seam. */
-function wrapped(size: number, x: number, y: number, reach: number, draw: (x: number, y: number) => void): void {
-  const across = (v: number) => (v < reach ? [v, v + size] : v > size - reach ? [v, v - size] : [v]);
-  for (const at of across(x)) for (const down of across(y)) draw(at, down);
-}
-
-function blank(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  return [canvas, canvas.getContext("2d")!];
-}
+/**
+ * Puts a paper pattern (`lib/paper-patterns.ts`, docs/paper-patterns.md) on a sheet: `paintPaper` its colour, `paperRelief` what
+ * the light feels. The "old-" textures are drawn here and are the look from before there were patterns: leave them as they are.
+ */
 
 const GRAIN_PX = 1024;
-const GRAIN_PX_PER_MM = 8;
 const grainTiles = new Map<string, HTMLCanvasElement>();
 
 /** What the fibres add to the board colour (see-through tile, 128 mm wide): brown pulp with dark specks, or the faint grey of white card. */
@@ -32,7 +15,7 @@ function grainTile(kraft: boolean): HTMLCanvasElement {
   const key = kraft ? "kraft" : "white";
   const known = grainTiles.get(key);
   if (known) return known;
-  const [canvas, c] = blank(GRAIN_PX);
+  const [canvas, c] = blankTile(GRAIN_PX);
   const rnd = random(kraft ? 0x9e3779b9 : 0x51ed270b);
   const dark = kraft ? "74,46,16" : "70,70,72";
   const light = kraft ? "255,236,200" : "255,255,255";
@@ -75,29 +58,55 @@ function grainTile(kraft: boolean): HTMLCanvasElement {
   return canvas;
 }
 
-/** Lay the fibres over a board colour at their real size. `strength` 0 to 1: up to 0.3 it is white card, above that unbleached kraft. */
-export function paintGrain(c: CanvasRenderingContext2D, w: number, h: number, strength: number, pxPerMm: number): void {
-  const pattern = c.createPattern(grainTile(strength > 0.3), "repeat");
+const colourTile = (id: PaperTexture): HTMLCanvasElement => (isDrawn(id) ? drawnTexture(id).colour : grainTile(id === "old-fibres"));
+
+/** Brown fibres stand out much more on a light colour than on kraft: how much of them is left on this board colour, 1 on brown and dark ones down to 0.4 on white. */
+function onLight(color: string): number {
+  const n = /^#[0-9a-f]{6}$/i.test(color) ? parseInt(color.slice(1), 16) : 0;
+  const light = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return 1 - 0.6 * Math.min(1, Math.max(0, (light - 0.72) / 0.23));
+}
+const BROWN: ReadonlySet<PaperTexture> = new Set<PaperTexture>(["natural", "smooth", "ribbed", "recycled"]);
+
+/** Paint a pattern over a sheet that is filled with the board colour `color`, at its real size. `thickness` (mm) sets the distance of the core's waves. */
+export function paintPaper(c: CanvasRenderingContext2D, w: number, h: number, paper: PaperPattern, pxPerMm: number, color: string, thickness: number): void {
+  if (!paper.colour) return;
+  const pattern = c.createPattern(colourTile(paper.colour), "repeat");
   if (!pattern) return;
-  pattern.setTransform(new DOMMatrix().scale(pxPerMm / GRAIN_PX_PER_MM));
+  pattern.setTransform(new DOMMatrix().scale(pxPerMm / TILE_PX_PER_MM));
   c.save();
-  c.globalAlpha = Math.min(1, strength);
+  c.globalAlpha = Math.min(1, paper.strength) * (BROWN.has(paper.colour) ? onLight(color) : 1);
   c.fillStyle = pattern;
   c.fillRect(0, 0, w, h);
+  if (paper.bands) {
+    // The waves of the core, lit from the left like the fibres: a dark and a light side each. They lie on the waves of the relief.
+    const pitch = flutePitch(thickness) * pxPerMm;
+    c.globalAlpha = Math.min(1, paper.bands) * onLight(color);
+    const wave = c.createLinearGradient(0, 0, pitch, 0);
+    for (const [at, ink] of [[0, "255,236,196,0.1"], [0.25, "66,40,14,0.2"], [0.5, "66,40,14,0.1"], [0.75, "255,236,196,0.26"], [1, "255,236,196,0.1"]] as const) wave.addColorStop(at, `rgba(${ink})`);
+    c.fillStyle = wave;
+    for (let x = 0; x < w; x += pitch) {
+      c.setTransform(1, 0, 0, 1, x, 0);
+      c.fillRect(0, 0, pitch, h);
+    }
+  }
   c.restore();
 }
+
+/**
+ * The paper under a design: give it to `renderArtwork` as `paintBoard`, or the board is a flat colour there. Undefined for the
+ * original pattern: a design always lay on a flat colour, and that look stays until an admin picks a pattern.
+ */
+export const paperUnder = (paper: PaperPattern, color: string, thickness: number) => (paper.id === ORIGINAL || !paper.colour ? undefined : (c: CanvasRenderingContext2D, w: number, h: number, pxPerMm: number) => paintPaper(c, w, h, paper, pxPerMm, color, thickness));
 
 const RELIEF_PX = 512;
 /** Waves of the flute in one relief tile. */
 const WAVES = 8;
 const reliefs = new Map<string, THREE.CanvasTexture>();
 
-/** Height picture of the paper surface: grey is level. With `flute`, the waves of the corrugated core press through the liner. */
-function reliefTile(flute: boolean): THREE.CanvasTexture {
-  const key = flute ? "flute" : "fibre";
-  const known = reliefs.get(key);
-  if (known) return known;
-  const [canvas, c] = blank(RELIEF_PX);
+/** The old height picture: grey is level. With `flute`, the waves of the corrugated core press through the liner. */
+function oldRelief(flute: boolean): HTMLCanvasElement {
+  const [canvas, c] = blankTile(RELIEF_PX);
   const rnd = random(0x2545f491);
   c.fillStyle = "#808080";
   c.fillRect(0, 0, RELIEF_PX, RELIEF_PX);
@@ -132,20 +141,31 @@ function reliefTile(flute: boolean): THREE.CanvasTexture {
       c.stroke();
     });
   }
-  const tex = new THREE.CanvasTexture(canvas);
+  return canvas;
+}
+
+function reliefTile(id: PaperPattern["relief"]): THREE.CanvasTexture {
+  const known = reliefs.get(id);
+  if (known) return known;
+  const tex = new THREE.CanvasTexture(isDrawn(id) ? drawnTexture(id).relief : oldRelief(id === "waves"));
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  reliefs.set(key, tex);
+  reliefs.set(id, tex);
   return tex;
 }
 
 /** Distance (mm) between two waves of the core for a board this thick: about 6.4 for B-flute, 3.4 for E, 2.5 for F. */
 export const flutePitch = (thickness: number): number => Math.max(1.6, thickness * 2.3);
 
+/** What makes a relief another one: the pattern's texture and, for waves, the thickness that sets their distance. */
+export const reliefKey = (paper: PaperPattern, thickness: number): string => (paper.relief === "waves" ? `waves ${thickness}` : paper.relief);
+
 /** The relief at its real size over a sheet of `width` x `height` mm. The caller disposes it. */
-export function paperRelief(width: number, height: number, flute: boolean, thickness: number, anisotropy: number): THREE.Texture {
-  const tile = flute ? flutePitch(thickness) * WAVES : 48;
-  const tex = reliefTile(flute).clone(); // the picture is shared, only its scale is this sheet's own
+export function paperRelief(width: number, height: number, paper: PaperPattern, thickness: number, anisotropy: number): THREE.Texture {
+  const own = isDrawn(paper.relief);
+  const tile = own ? TILE_MM : paper.relief === "waves" ? flutePitch(thickness) * WAVES : 48;
+  const tex = reliefTile(paper.relief).clone(); // the picture is shared, only its scale is this sheet's own
   tex.repeat.set(width / tile, height / tile);
+  if (own) tex.offset.y = 1 - ((height / tile) % 1); // starts at the top of the sheet, as the colour does, so the two lie on each other
   tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
   return tex;

@@ -33,6 +33,7 @@ import { MaterialInfoButton } from "./material-info";
 import { MaterialPicker, ParamField, ThicknessField } from "./settings-fields";
 import { DIELINE_TOGGLES, SheetCanvas, type ViewToggles } from "./sheet-canvas";
 import { DOWNLOAD_FORMATS, FormatCard, FoldPreview, type DownloadFormat } from "./side-cards";
+import { PatternPicker } from "./pattern-picker";
 import { materialsFor, openingMaterial, toDisplay, withUnitLabels, type MaterialChoice, type Unit } from "./units";
 
 type Values = Record<string, string>;
@@ -134,6 +135,8 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     const t = Number(initialParams.thickness);
     return openingMaterial(initialMaterial, Number.isFinite(t) && t > 0 ? t : 0.5, materialTypes.length ? materialTypes : undefined);
   });
+  /** The paper pattern picked for each board family, so going back to a material finds its pattern again. Only the one of the chosen material is saved. */
+  const [patterns, setPatterns] = useState<Readonly<Record<string, string>>>(() => (initialMaterial?.pattern ? { [initialMaterial.typeId]: initialMaterial.pattern } : {}));
   const [format, setFormat] = useState<DownloadFormat>("pdf");
   const [profile, setProfile] = useState("cc");
   const [busy, setBusy] = useState(false);
@@ -328,6 +331,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     setThickness(g.thickness);
   };
   const boardColor = materialType?.color ?? "#c9a574";
+  const pattern = (materialType && patterns[materialType.id]) ?? null;
   /** Sent with a save, so the design page and the shared pages show the same board. */
   const materialField = !split && hasThickness && materialType && materialGrade ? `${materialType.id}/${materialGrade.id}` : "";
 
@@ -338,6 +342,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     fd.set("name", name);
     fd.set("params", JSON.stringify(input));
     fd.set("material", materialField);
+    fd.set("pattern", pattern ?? "");
     fd.set("windows", windows.length > 0 ? JSON.stringify(windows) : "");
     return fd;
   };
@@ -723,6 +728,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
         <input type="hidden" name="name" value={name} />
         <input type="hidden" name="params" value={JSON.stringify(input)} />
         <input type="hidden" name="material" value={materialField} />
+        <input type="hidden" name="pattern" value={pattern ?? ""} />
         <input type="hidden" name="windows" value={windows.length > 0 ? JSON.stringify(windows) : ""} />
       </form>
 
@@ -757,7 +763,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
       <div ref={stageHost} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {stageOn && boxGeo ? (
         <div ref={stage} style={{ position: "absolute", visibility: "hidden", left: 0, top: 0, width: 0, height: 0 }} className="z-20 flex flex-col" inert={windowsView === "open"}>
-          <FoldPreview large unit={unit} onPanelHover={lightPanel} onReady={sw.markReady} materialId={materialType?.id} thickness={bt ?? 0} watermark={watermark ?? null} initialView={initialView} geo={boxGeo} progress={progress} onProgress={setProgress} color={boardColor} viewRef={viewRef} {...(stageBox ?? {})} />
+          <FoldPreview large unit={unit} onPanelHover={lightPanel} onReady={sw.markReady} materialId={materialType?.id} pattern={pattern} thickness={bt ?? 0} watermark={watermark ?? null} initialView={initialView} geo={boxGeo} progress={progress} onProgress={setProgress} color={boardColor} viewRef={viewRef} {...(stageBox ?? {})} />
         </div>
       ) : null}
       <div
@@ -851,6 +857,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
                       <MaterialInfoButton />
                     </div>
                     <MaterialPicker types={materialTypes} typeId={material.typeId} gradeId={material.gradeId} unit={unit} onPick={pickMaterial} />
+                    {materialType ? <PatternPicker family={materialType.id} picked={pattern} color={boardColor} thickness={bt ?? 0} onPick={(id) => setPatterns((all) => ({ ...all, [materialType.id]: id }))} /> : null}
                     <ThicknessField
                       p={thickness}
                       value={values.thickness || (typeof resolved.thickness === "number" ? String(resolved.thickness) : "")}
@@ -955,7 +962,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
                 </div>
               ) : (
               <div className="flex min-h-[40vh] min-w-0 flex-1 basis-0 flex-col gap-2 p-4 lg:min-h-0">
-                <FoldPreview large unit={unit} onPanelHover={lightPanel} onReady={() => splitDone("box")} materialId={materialType?.id} thickness={bt ?? 0} watermark={watermark ?? null} initialView={initialView} geo={shown} progress={progress} onProgress={setProgress} color={boardColor} viewRef={viewRef} />
+                <FoldPreview large unit={unit} onPanelHover={lightPanel} onReady={() => splitDone("box")} materialId={materialType?.id} pattern={pattern} thickness={bt ?? 0} watermark={watermark ?? null} initialView={initialView} geo={shown} progress={progress} onProgress={setProgress} color={boardColor} viewRef={viewRef} />
               </div>
               )}
             </div>
@@ -1027,6 +1034,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
               closeWindows();
             }}
             materialId={materialType?.id}
+            pattern={pattern}
             boardColor={boardColor}
             thickness={bt ?? 0}
             watermark={watermark ?? null}

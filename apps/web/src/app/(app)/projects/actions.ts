@@ -16,6 +16,7 @@ import { storage } from "@/server/storage";
 import { randomUUID } from "node:crypto";
 import { readViewSettings } from "@/lib/view-settings";
 import { readMaterial } from "@/components/dielines/units";
+import { hasPattern } from "@/lib/paper-patterns";
 
 export type DesignState = { ok: boolean; message: string | null; issues: { path: string; message: string }[] };
 
@@ -49,10 +50,15 @@ function readWindows(formData: FormData): WindowDoc[] | null | undefined {
   }
 }
 
-/** The board picked on the dieline page, as the part of the project's template it is kept in; nothing when none (or no known one) was sent. */
+/**
+ * The board picked on the dieline page and its paper pattern (field `pattern`, empty = not picked), as the part of the project's template
+ * they are kept in; nothing when no board (or no known one) was sent.
+ */
 function sentMaterial(formData: FormData) {
   const material = readMaterial(String(formData.get("material") ?? ""));
-  return material ? { material } : {};
+  if (!material) return {};
+  const pattern = String(formData.get("pattern") ?? "");
+  return { material: hasPattern(material.typeId, pattern) ? { ...material, pattern } : material };
 }
 
 /** The windows must all fit on the dieline these params make (the engine decides); one that does not stops the save. */

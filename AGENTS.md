@@ -7,6 +7,7 @@ This npm-workspace monorepo contains reusable TypeScript packages in `packages/*
 - `packages/dieline-engine` owns validated packaging geometry and templates; renderer, artwork, 3D, schema, and import packages build on that domain.
 - Package implementation lives in `src/`; colocated Vitest tests live in `test/` (for example, `packages/render-svg/test/svg.test.ts`).
 - `apps/web/src/app` contains App Router routes, `components/` contains feature and UI components, and `lib/` and `server/` contain shared/client-safe and server logic respectively.
+- The paper surfaces of the 3D views are patterns the admin chooses (Settings > Paper patterns). Read `docs/paper-patterns.md` before touching `apps/web/src/lib/paper-patterns.ts` or `components/viewer3d/paper*`.
 - Prisma schema, migrations, and seed scripts are in `apps/web/prisma`; infrastructure lives in `infra`; design and operational notes are in `docs/` and `how-to/`.
 
 ## Build, Test, and Development Commands

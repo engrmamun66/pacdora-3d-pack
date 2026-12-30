@@ -10,6 +10,8 @@ import { RememberCameFrom } from "@/components/app/came-from";
 import { getSiteIdentity } from "@/server/site-identity";
 import { getSeoSettings } from "@/server/seo-settings";
 import { getSceneBackdrop } from "@/server/scene-backdrop";
+import { getPaperChoice } from "@/server/paper-patterns";
+import { PaperPatternProvider } from "@/components/viewer3d/paper-pattern-provider";
 import { env } from "@/server/env";
 import { withSite } from "@/lib/seo-settings";
 import { backdropVars } from "@/lib/scene-backdrop";
@@ -49,7 +51,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const backdrop = await getSceneBackdrop();
+  const [backdrop, papers] = await Promise.all([getSceneBackdrop(), getPaperChoice()]);
   return (
     <html
       lang="en"
@@ -58,7 +60,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       style={backdropVars(backdrop) as CSSProperties}
     >
       <body className="min-h-full flex flex-col">
-        {children}
+        {/* The paper of every 3D view (Settings > Paper patterns). */}
+        <PaperPatternProvider choice={papers}>{children}</PaperPatternProvider>
         {/* All pop-up messages (success, error, info, warning) appear here. See lib/notify.ts. */}
         <Toaster position="bottom-center" richColors closeButton />
         <ConfirmHost />

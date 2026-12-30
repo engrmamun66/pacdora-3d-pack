@@ -245,6 +245,8 @@ export interface PortalScene {
   threeD: ProjectDoc["threeD"];
   /** The board family saved with the design; null = read it from the thickness. */
   material: string | null;
+  /** The paper pattern the Client picked for it; null = the one of the site. */
+  pattern: string | null;
   initialView: ViewSettings | null;
   watermark: WatermarkSpec | null;
   /** The design samples (3D pictures the Client kept): the cover one first (it is the one open when the page loads), then the newest. */
@@ -261,7 +263,7 @@ export interface PortalCapture {
 }
 
 /** The design a sample was taken with: what replaces the template's own box size, windows, artwork and colours while the sample is shown. */
-export type CaptureDesign = Pick<PortalScene, "params" | "windows" | "artwork" | "threeD" | "material">;
+export type CaptureDesign = Pick<PortalScene, "params" | "windows" | "artwork" | "threeD" | "material" | "pattern">;
 
 /**
  * The 3D scene of a template the Client shares, the layouts (ids) they took off its page and the one they chose to be selected first. Null when the project file cannot
@@ -292,6 +294,7 @@ export async function loadPortalScene(owner: PortalOwner, projectId: string): Pr
     artwork: doc.artwork,
     threeD: doc.threeD,
     material: doc.template.material?.typeId ?? null,
+    pattern: doc.template.material?.pattern ?? null,
     initialView: readViewSettings(row.template.viewSettings),
     watermark: await getWatermark(),
     captures,
@@ -305,6 +308,7 @@ const captureDesignSchema = z.object({
   artwork: artworkSchema,
   threeD: projectDocV1.shape.threeD,
   material: z.string().max(40).nullable().default(null), // samples taken before the material was kept have none
+  pattern: z.string().max(40).nullable().default(null),
 });
 
 /**

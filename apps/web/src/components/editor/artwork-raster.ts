@@ -24,13 +24,14 @@ export function rasterRect(geo: DielineGeometry): RasterRect {
 
 /**
  * Render the artwork in flat-sheet space onto a new canvas, using exactly the
- * editor's object mapping. `background` fills the whole raster (board colour).
+ * editor's object mapping. `background` fills the whole raster (board colour);
+ * `paintBoard` draws on it before anything of the design (the paper of a 3D view: `paperUnder`).
  * Hidden objects are skipped; images that fail to load are left out.
  */
 export async function renderArtwork(
   geo: DielineGeometry,
   artwork: Artwork,
-  opts: { pxPerMm: number; background: string; maxPx?: number; maxArea?: number },
+  opts: { pxPerMm: number; background: string; paintBoard?: ((c: CanvasRenderingContext2D, w: number, h: number, pxPerMm: number) => void) | undefined; maxPx?: number; maxArea?: number },
 ): Promise<{ canvas: HTMLCanvasElement; rect: RasterRect; pxPerMm: number }> {
   const rect = rasterRect(geo);
   const maxPx = opts.maxPx ?? 4096;
@@ -58,6 +59,7 @@ export async function renderArtwork(
   const octx = out.getContext("2d")!;
   octx.fillStyle = opts.background;
   octx.fillRect(0, 0, w, h);
+  opts.paintBoard?.(octx, w, h, s);
   // Face colours: single panels poured with a colour, on the board colour and under every picture.
   const faces = facesOf(artwork);
   if (Object.keys(faces).length > 0) {

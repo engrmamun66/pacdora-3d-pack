@@ -11,6 +11,8 @@ import { GridToggle } from "./grid-toggle";
 import { RotationControls } from "./rotation-controls";
 import { RangeSlider } from "@/components/ui/range-slider";
 import { boardColors, boardOf } from "@/lib/board-look";
+import { paperUnder } from "./paper";
+import { usePaperPattern } from "./paper-pattern-provider";
 import type { LayoutItem } from "@/lib/scene-layout";
 import { CaptureBar } from "./capture-bar";
 
@@ -29,6 +31,7 @@ export function Preview3D({
   rigid = null,
   artwork,
   material = null,
+  pattern = null,
   settings,
   onSettings,
   viewRef,
@@ -59,6 +62,8 @@ export function Preview3D({
   artwork: Artwork;
   /** The board family saved with the project; null = read it from the thickness. */
   material?: string | null;
+  /** The paper pattern saved with the project; null = the one of the site. */
+  pattern?: string | null;
   settings: ThreeDSettings;
   onSettings: (s: ThreeDSettings) => void;
   viewRef?: React.RefObject<CartonViewHandle | null>;
@@ -70,6 +75,7 @@ export function Preview3D({
   const anim = useRef<number | null>(null);
   const board = useMemo(() => boardOf(geo, material), [geo, material]);
   const colors = boardColors(settings, board);
+  const paper = usePaperPattern(board.family, rigid !== null, pattern);
   /** Only a box with papers inside has pictures there. */
   const rigidInside = rigid ? colors.inside : "";
   const frame = useFollowFold(inner, rigid?.geo ?? geo, progress, rigid !== null && !layoutId);
@@ -79,7 +85,7 @@ export function Preview3D({
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(() => {
-      void renderArtwork(geo, artwork, { pxPerMm: 6, background: rigid ? "transparent" : colors.outside }).then((r) => {
+      void renderArtwork(geo, artwork, { pxPerMm: 6, background: rigid ? "transparent" : colors.outside, paintBoard: rigid ? undefined : paperUnder(paper, colors.outside, board.thickness) }).then((r) => {
         if (cancelled) return;
         if (!rigid) return setRaster({ canvas: r.canvas, rect: r.rect });
         const made = rigidPictures(rigid, r.canvas, r.rect, { outside: colors.outside, inside: rigidInside });
@@ -90,7 +96,7 @@ export function Preview3D({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [geo, rigid, artwork, colors.outside, rigidInside]);
+  }, [geo, rigid, artwork, colors.outside, rigidInside, paper, board.thickness]);
 
   useEffect(() => () => {
     if (anim.current) cancelAnimationFrame(anim.current);
@@ -121,9 +127,8 @@ export function Preview3D({
         outsideColor={colors.outside}
         insideColor={colors.inside}
         thickness={rigid?.thickness ?? board.thickness}
-        boardGrain={rigid ? 0 : board.look.grain}
+        paper={paper}
         boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }}
-        surface={board.look.surface}
         watermark={watermark}
         {...(rigid ? { onReady: frame } : {})}
         layout={layout}

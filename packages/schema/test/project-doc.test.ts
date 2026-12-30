@@ -64,6 +64,8 @@ describe("ProjectDoc", () => {
     const material = { typeId: "kraft-paperboard", gradeId: "custom" };
     expect(d.template.material).toBeUndefined();
     expect(parseProjectDoc({ ...d, template: { ...d.template, material } }).template.material).toEqual(material);
+    const patterned = { ...material, pattern: "ribbed" };
+    expect(parseProjectDoc({ ...d, template: { ...d.template, material: patterned } }).template.material).toEqual(patterned);
   });
 
   it("rejects an empty name", () => {

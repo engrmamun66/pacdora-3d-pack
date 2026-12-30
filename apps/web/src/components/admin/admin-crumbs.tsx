@@ -15,7 +15,7 @@ const LABELS: Record<string, string> = {
 };
 const LAST: Record<string, string> = { new: "Add template", edit: "Edit", templates: "Client Templates", orders: "Client Orders", customers: "Clients Customers" };
 /** The same for the tabs of Settings. */
-const SETTINGS_LAST: Record<string, string> = { templates: "Templates page", "header-footer": "Header and footer", identity: "Site Identity", seo: "SEO", "svg-colors": "SVG Dieline Color", "3d-view": "3D view", watermark: "Watermark", notifications: "Notifications", system: "System status" };
+const SETTINGS_LAST: Record<string, string> = { templates: "Templates page", "header-footer": "Header and footer", identity: "Site Identity", seo: "SEO", "svg-colors": "SVG Dieline Color", "3d-view": "3D view", "paper-patterns": "Paper patterns", watermark: "Watermark", notifications: "Notifications", system: "System status" };
 
 /** Where you are, in the top bar: Admin / Section / (Add template | Edit). */
 export function AdminCrumbs() {

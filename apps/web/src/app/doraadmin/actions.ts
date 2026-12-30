@@ -14,6 +14,8 @@ import { SEO_TAG } from "@/server/seo-settings";
 import { watermarkSchema } from "@/lib/watermark-settings";
 import { sceneBackdropSchema } from "@/lib/scene-backdrop";
 import { SCENE_BACKDROP_KEY, SCENE_BACKDROP_TAG } from "@/server/scene-backdrop";
+import { paperChoiceSchema } from "@/lib/paper-patterns";
+import { PAPER_PATTERNS_KEY, PAPER_PATTERNS_TAG } from "@/server/paper-patterns";
 import { SITE_TITLE_MAX } from "@/lib/site-identity";
 import { IDENTITY_TAG, readSiteIdentity, writeSiteIdentity } from "@/server/site-identity";
 
@@ -146,6 +148,21 @@ export async function saveSceneBackdrop(value: unknown): Promise<{ ok: boolean; 
   updateTag(SCENE_BACKDROP_TAG);
   revalidatePath("/", "layout"); // the colours are on the <html> of every page
   return { ok: true, message: "Saved. Every 3D view now has this background." };
+}
+
+/** Save which paper pattern each board family shows in 3D (Settings > Paper patterns). */
+export async function savePaperPatterns(value: unknown): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireSuperAdmin();
+  const parsed = paperChoiceSchema.safeParse(value);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Pick a pattern from the list." };
+  await db.siteSetting.upsert({
+    where: { key: PAPER_PATTERNS_KEY },
+    create: { key: PAPER_PATTERNS_KEY, value: parsed.data, updatedById: admin.id },
+    update: { value: parsed.data, updatedById: admin.id },
+  });
+  updateTag(PAPER_PATTERNS_TAG);
+  revalidatePath("/", "layout"); // the choice is given to every page by the root layout
+  return { ok: true, message: "Saved. Every 3D view now shows these papers." };
 }
 
 export type IdentityFormState = { ok: boolean; message: string | null };

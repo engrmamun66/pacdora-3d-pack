@@ -154,6 +154,7 @@ export function WindowEditor({
   onDone,
   onCancel,
   materialId,
+  pattern = null,
   boardColor,
   thickness,
   watermark,
@@ -166,6 +167,8 @@ export function WindowEditor({
   onDone: (windows: WindowSpec[]) => void;
   onCancel: () => void;
   materialId: string | undefined;
+  /** The paper pattern picked for that board; null = the one of the site. */
+  pattern?: string | null;
   boardColor: string;
   thickness: number;
   watermark: WatermarkSpec | null;
@@ -1437,7 +1440,7 @@ export function WindowEditor({
           </div>
           {sw.mounted === "3d" ? (
             <div className="absolute inset-0 flex flex-col p-4">
-              <FoldPreview large onReady={sw.markReady} geo={boxGeo} progress={progress} onProgress={setProgress} color={boardColor} thickness={thickness} watermark={watermark} viewRef={previewRef} {...(materialId ? { materialId } : {})} />
+              <FoldPreview large onReady={sw.markReady} geo={boxGeo} progress={progress} onProgress={setProgress} color={boardColor} thickness={thickness} watermark={watermark} viewRef={previewRef} pattern={pattern} {...(materialId ? { materialId } : {})} />
             </div>
           ) : null}
           {sw.switching && sw.tab === "3d" ? <ViewSkeleton kind="box" label="Loading the 3D view" /> : null}
@@ -1447,7 +1450,7 @@ export function WindowEditor({
         <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto border-t p-3 lg:border-t-0 lg:border-l" aria-label="Window details">
           <div className="relative shrink-0 rounded-2xl">
             {sw.mounted === "dieline" && !settled ? <div className="h-72" aria-hidden /> : sw.mounted === "dieline" ? (
-              <FoldPreview onReady={sw.markReady} geo={boxGeo} progress={progress} onProgress={setProgress} color={boardColor} thickness={thickness} watermark={watermark} viewRef={previewRef} {...(materialId ? { materialId } : {})} />
+              <FoldPreview onReady={sw.markReady} geo={boxGeo} progress={progress} onProgress={setProgress} color={boardColor} thickness={thickness} watermark={watermark} viewRef={previewRef} pattern={pattern} {...(materialId ? { materialId } : {})} />
             ) : (
               <MiniSheet box={box} src={src} windows={draft} problemOf={problemOf} selected={selected} onSelect={setSelected} />
             )}

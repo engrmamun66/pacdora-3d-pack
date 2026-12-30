@@ -9,16 +9,16 @@ import { buildCartonModel, disposeCartonModel, type CartonModel, type TextureRec
 import { cameraToView, STANDARD_VIEW, viewToCamera, type ViewSettings } from "@/lib/view-settings";
 import { layoutInstances, layoutView, type LayoutSpec } from "@/lib/scene-layout";
 import { drawWatermark } from "@/lib/watermark-canvas";
-import type { BoardSurface } from "@/lib/board-look";
-import { fluteEdge, flutePitch, paintGrain, paperRelief } from "./paper";
+import { PLAIN_PAPER, type PaperPattern } from "@/lib/paper-patterns";
+import { fluteEdge, flutePitch, paintPaper, paperRelief, reliefKey } from "./paper";
 import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type FloorWeights, studioBackdrop, studioEnvironment } from "./studio";
 
 /**
- * The outside and inside of the carton as pictures: artwork (outside) or the board colour, with the board grain
+ * The outside and inside of the carton as pictures: artwork (outside) or the board colour, with the paper pattern
  * and the watermark on them. `rect` is the part of the flat sheet (mm) both cover. The inside has the watermark
  * mirrored, so it reads the right way from inside the box.
  */
-function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HTMLCanvasElement | null, artRect: TextureRect | null, outsideColor: string, insideColor: string, grain: number, insideArt: HTMLCanvasElement | null = null): { outside: HTMLCanvasElement; inside: HTMLCanvasElement; rect: TextureRect } {
+function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HTMLCanvasElement | null, artRect: TextureRect | null, outsideColor: string, insideColor: string, paper: PaperPattern | null, thickness: number, insideArt: HTMLCanvasElement | null = null): { outside: HTMLCanvasElement; inside: HTMLCanvasElement; rect: TextureRect } {
   let rect: TextureRect;
   let w: number;
   let h: number;
@@ -42,7 +42,7 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
     else {
       c.fillStyle = color;
       c.fillRect(0, 0, w, h);
-      if (grain > 0) paintGrain(c, w, h, grain, pxPerMm);
+      if (paper) paintPaper(c, w, h, paper, pxPerMm, color, thickness);
     }
     if (spec) drawWatermark(c, geo, spec, rect, pxPerMm, mirror);
     return canvas;
@@ -55,9 +55,6 @@ function sheetRect(geo: DielineGeometry): TextureRect {
   const { min, max } = geo.cutBounds;
   return { minX: min.x - 2, minY: min.y - 2, width: max.x - min.x + 4, height: max.y - min.y + 4 };
 }
-
-/** A view that is not told what the board is: matt paper with a light tooth. */
-const PLAIN_PAPER: BoardSurface = { roughness: 0.75, insideRoughness: 0.9, gloss: 0, relief: 0.5 };
 
 /** The cut edge for the model: its colour and, on corrugated board, the flutes at their real distance. */
 function edgeOptions(edge: { color: string; flute?: boolean; wrapped?: boolean } | undefined, thickness: number) {
@@ -84,12 +81,13 @@ export interface CartonViewProps {
   thickness?: number;
   /** Printed faintly on the outside of the box (over the artwork, if any). null/absent = none. */
   watermark?: WatermarkSpec | null;
-  /** Fine board grain on the plain board colour (no artwork): 0 = none (default), 1 = kraft-like fibre. `true` = 1. */
-  boardGrain?: number | boolean;
+  /**
+   * The paper: what is painted on the plain board colour (not on artwork: see `paperUnder`), and how it takes the light. Get it with
+   * `usePaperPattern(family)`, never a fixed one, so the view follows the admin's choice (docs/paper-patterns.md). Default: plain matt paper.
+   */
+  paper?: PaperPattern | undefined;
   /** The cut edge of the board (with a thickness): its colour, and whether it shows corrugation. Default: a darker board colour. */
   boardEdge?: { color: string; flute?: boolean; /** The outside paper goes around it. */ wrapped?: boolean };
-  /** How the paper takes the light: matt or glossy, smooth or fibrous. Default: plain matt paper. */
-  surface?: BoardSurface | undefined;
   /** What is behind the box: the photo studio in the colours of Settings > 3D view (default) or the plain light colour of the pages, for pictures that lie on it. Read once, when the view is created. */
   backdrop?: "studio" | "plain";
   className?: string;
@@ -228,12 +226,13 @@ const FLOOR = 0.5;
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
-  const grainAmount = boardGrain === true ? 1 : boardGrain === false ? 0 : boardGrain;
-  const paper = surface ?? PLAIN_PAPER;
+  /** The pattern, when it has a colour to paint on the board. */
+  const painted = paper.colour ? paper : null;
+  const surface = paper.surface;
   const transparentAtStart = useRef(transparent);
   const backdropAtStart = useRef(backdrop);
   const shadowsAtStart = useRef(shadows);
@@ -330,7 +329,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     tex: THREE.CanvasTexture | null;
     texSource: HTMLCanvasElement | null;
     /** The outside picture with the watermark on it, kept until something it is made from changes. */
-    wm: { outside: THREE.CanvasTexture; inside: THREE.CanvasTexture; rect: TextureRect; geo: DielineGeometry; art: HTMLCanvasElement | null; insideArt: HTMLCanvasElement | null; artRect: TextureRect | null; spec: WatermarkSpec | null; color: string; inColor: string; grain: number } | null;
+    wm: { outside: THREE.CanvasTexture; inside: THREE.CanvasTexture; rect: TextureRect; geo: DielineGeometry; art: HTMLCanvasElement | null; insideArt: HTMLCanvasElement | null; artRect: TextureRect | null; spec: WatermarkSpec | null; color: string; inColor: string; paper: PaperPattern | null; bandsAt: number } | null;
   } | null>(null);
   /** Geometry the camera was last framed for (reset when the renderer is recreated). */
   const lastGeo = useRef<DielineGeometry | null>(null);
@@ -1459,7 +1458,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       let temp: { model: CartonModel; tex: THREE.CanvasTexture[] } | null = null;
       if (watermark) {
         // A copy of the model whose outside carries the watermark (and the artwork under it).
-        const pics = boardPictures(geo, watermark, t.texSource, textureRect, outsideColor, insideColor, grainAmount, insideArt);
+        const pics = boardPictures(geo, watermark, t.texSource, textureRect, outsideColor, insideColor, painted, thickness, insideArt);
         const rect = pics.rect;
         const tex = new THREE.CanvasTexture(pics.outside);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -1468,7 +1467,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         inTex.colorSpace = THREE.SRGBColorSpace;
         tex.userData.mimeType = inTex.userData.mimeType = "image/jpeg";
         const { p, hp } = lastBuild.current;
-        model = buildCartonModel(geo, { progress: p, ...(hp ? { hingeProgress: hp } : {}), ...(onlyHinges ? { onlyHinges } : {}), outsideTexture: tex, textureRect: rect, outsideColor: 0xffffff, insideTexture: inTex, insideColor, thickness, ...edgeOptions(boardEdge, thickness), surface: { roughness: paper.roughness, insideRoughness: paper.insideRoughness, gloss: paper.gloss } });
+        model = buildCartonModel(geo, { progress: p, ...(hp ? { hingeProgress: hp } : {}), ...(onlyHinges ? { onlyHinges } : {}), outsideTexture: tex, textureRect: rect, outsideColor: 0xffffff, insideTexture: inTex, insideColor, thickness, ...edgeOptions(boardEdge, thickness), surface: { roughness: surface.roughness, insideRoughness: surface.insideRoughness, gloss: surface.gloss } });
         temp = { model, tex: [tex, inTex] };
       }
       const flats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
@@ -1777,16 +1776,17 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       }
       t.texSource = texture;
     }
-    // With a watermark or board grain the faces are pictures (artwork or board colour, with the grain and watermark on them).
+    // With a watermark or a paper pattern the faces are pictures (artwork or board colour, with the pattern and watermark on them).
     let outsideTex = t.tex;
     let outsideRect = textureRect;
     let insideTex: THREE.CanvasTexture | null = null;
-    if (watermark || grainAmount > 0 || insideArt) {
+    const bandsAt = painted?.bands ? thickness : 0; // only the bands of a pattern move with the thickness
+    if (watermark || painted || insideArt) {
       let wm = t.wm;
-      if (!wm || wm.geo !== geo || wm.art !== texture || wm.insideArt !== insideArt || wm.artRect !== textureRect || wm.spec !== watermark || wm.color !== outsideColor || wm.inColor !== insideColor || wm.grain !== grainAmount) {
+      if (!wm || wm.geo !== geo || wm.art !== texture || wm.insideArt !== insideArt || wm.artRect !== textureRect || wm.spec !== watermark || wm.color !== outsideColor || wm.inColor !== insideColor || wm.paper !== painted || wm.bandsAt !== bandsAt) {
         wm?.outside.dispose();
         wm?.inside.dispose();
-        const made = boardPictures(geo, watermark, texture, textureRect, outsideColor, insideColor, grainAmount, insideArt);
+        const made = boardPictures(geo, watermark, texture, textureRect, outsideColor, insideColor, painted, thickness, insideArt);
         const outside = new THREE.CanvasTexture(made.outside);
         outside.colorSpace = THREE.SRGBColorSpace;
         outside.anisotropy = t.renderer.capabilities.getMaxAnisotropy();
@@ -1794,7 +1794,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         inside.colorSpace = THREE.SRGBColorSpace;
         inside.anisotropy = outside.anisotropy;
         outside.userData.mimeType = inside.userData.mimeType = "image/jpeg"; // for the GLB file: the fibres make a PNG of it very large
-        wm = { outside, inside, rect: made.rect, geo, art: texture, insideArt, artRect: textureRect, spec: watermark, color: outsideColor, inColor: insideColor, grain: grainAmount };
+        wm = { outside, inside, rect: made.rect, geo, art: texture, insideArt, artRect: textureRect, spec: watermark, color: outsideColor, inColor: insideColor, paper: painted, bandsAt };
         t.wm = wm;
       }
       outsideTex = wm.outside;
@@ -1807,11 +1807,10 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     }
     const useTex = Boolean(outsideTex && outsideRect);
     const sheet = (useTex ? outsideRect : null) ?? sheetRect(geo);
-    const flute = Boolean(boardEdge?.flute);
-    const reliefKey = `${sheet.width}|${sheet.height}|${flute ? thickness : ""}`;
-    if (t.relief?.key !== reliefKey) {
+    const felt = `${sheet.width}|${sheet.height}|${reliefKey(paper, thickness)}`;
+    if (t.relief?.key !== felt) {
       t.relief?.tex.dispose();
-      t.relief = { key: reliefKey, tex: paperRelief(sheet.width, sheet.height, flute, thickness, t.renderer.capabilities.getMaxAnisotropy()) };
+      t.relief = { key: felt, tex: paperRelief(sheet.width, sheet.height, paper, thickness, t.renderer.capabilities.getMaxAnisotropy()) };
     }
     const relief = t.relief.tex;
     // With the view kept, note where the camera is (measured against the box that is still shown) before the box is replaced.
@@ -1831,7 +1830,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         ...(onlyHinges ? { onlyHinges } : {}),
         outsideTexture: useTex ? outsideTex : null,
         textureRect: sheet,
-        surface: { roughness: paper.roughness, insideRoughness: paper.insideRoughness, gloss: paper.gloss, relief, reliefScale: paper.relief },
+        surface: { roughness: surface.roughness, insideRoughness: surface.insideRoughness, gloss: surface.gloss, relief, reliefScale: surface.relief },
         outsideColor: useTex ? 0xffffff : outsideColor, // the texture already contains the board colour
         ...(useTex && insideTex ? { insideTexture: insideTex } : {}),
         insideColor,
@@ -1859,7 +1858,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     }
   // `frame` only reads frameMm, which stays constant for the life of a view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geo, texture, textureRect, insideArt, progress, onlyHinges, outsideColor, insideColor, thickness, watermark, grainAmount, boardEdge?.color, boardEdge?.flute, boardEdge?.wrapped, paper]);
+  }, [geo, texture, textureRect, insideArt, progress, onlyHinges, outsideColor, insideColor, thickness, watermark, boardEdge?.color, boardEdge?.flute, boardEdge?.wrapped, paper]);
 
   // A different layout (or none): arrange the copies and glide the camera to the layout's view (or back to the standard one).
   useEffect(() => {

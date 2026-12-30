@@ -10,6 +10,7 @@ import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/templat
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
+import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { boardOf } from "@/lib/board-look";
 import { SCENE_BACKDROP_CSS } from "@/lib/scene-backdrop";
 import { notify } from "@/lib/notify";
@@ -141,6 +142,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   }
 
   const board = useMemo(() => (built.geo ? boardOf(built.geo) : null), [built.geo]);
+  const paper = usePaperPattern(board?.family);
 
   const geo = built.geo;
   const artworkId = artwork?.id ?? null;
@@ -177,9 +179,8 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               outsideColor={board.color}
               insideColor={board.look.inside}
               thickness={board.thickness}
-              boardGrain={board.look.grain}
+              paper={paper}
               boardEdge={{ color: board.look.edge, flute: board.look.flute }}
-              surface={board.look.surface}
               watermark={clean ? null : watermark}
               initialView={startView}
               onViewChange={(v) => setLive((old) => ({ ...v, progress: old.progress }))}

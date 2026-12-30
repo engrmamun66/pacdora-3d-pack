@@ -7,6 +7,7 @@ import { ILLUSTRATOR_PROFILES } from "@packaging/render-print/profiles";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { boardLookOf } from "@/lib/board-look";
 import { useFollowFold } from "@/components/viewer3d/follow-fold";
+import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
 import type { ViewSettings } from "@/lib/view-settings";
@@ -85,6 +86,7 @@ export function FoldPreview({
   thickness = 0,
   watermark = null,
   materialId,
+  pattern,
   unit,
   onReady,
   onPanelHover,
@@ -104,8 +106,10 @@ export function FoldPreview({
   onPanelClick?: (id: string) => void;
   /** The unit the sizes tool (bottom right) shows; its own mm | in switch when absent. */
   unit?: "mm" | "in";
-  /** Board family (units.ts id): decides the look of the inside, the cut edge and the surface grain. */
+  /** Board family (units.ts id): decides the look of the inside, the cut edge and the paper pattern. */
   materialId?: string;
+  /** The paper pattern the customer picked for that board; none = the one of the site. */
+  pattern?: string | null;
   /** Board thickness in mm, shown as the thickness of the panels in 3D. */
   thickness?: number;
   /** Printed faintly on the outside of the box; null = none. */
@@ -120,6 +124,7 @@ export function FoldPreview({
   viewRef: React.RefObject<CartonViewHandle | null>;
 }) {
   const look = boardLookOf(materialId);
+  const paper = usePaperPattern(materialId, wrapped, pattern);
   const anim = useRef<number | null>(null);
   const frame = useFollowFold(viewRef, geo, progress, stops !== undefined);
   const glide = (from: number, to: number, ms: number) => {
@@ -139,7 +144,7 @@ export function FoldPreview({
   const play = () => glide(progress >= 0.99 ? 0 : progress, 1, full);
   return (
     <section aria-label="3D preview" className={`relative overflow-hidden rounded-2xl border bg-muted/40 ${large ? "flex min-h-0 flex-1 flex-col" : "shrink-0"}`}>
-      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} {...(onPanelClick ? { onPanelClick } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} boardGrain={wrapped ? 0 : look.grain} boardEdge={wrapped ? { color } : { color: look.edge, flute: look.flute }} surface={look.surface} initialView={initialView} onReady={() => {
+      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} {...(onPanelClick ? { onPanelClick } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={wrapped ? { color } : { color: look.edge, flute: look.flute }} initialView={initialView} onReady={() => {
         if (stops) frame();
         onReady?.();
       }} />

@@ -273,6 +273,7 @@ export function ArtworkEditor({
   favoriteIds = [],
   threeD: initialThreeD,
   material = null,
+  pattern = null,
   watermark = null,
   layouts = [],
   hiddenLayouts: initialHiddenLayouts = [],
@@ -304,6 +305,8 @@ export function ArtworkEditor({
   threeD: ThreeDSettings;
   /** The board family picked on the dieline page; null = read it from the thickness. */
   material?: string | null;
+  /** The paper pattern picked there; null = the one of the site. */
+  pattern?: string | null;
   /** Put into the PNG and 3D downloads (the server adds it to the other files); null = none. */
   watermark?: WatermarkSpec | null;
   /** The layouts customers' boxes can be shown in (Sample 1, Sample 2 ...), for the 3D pictures. */
@@ -1156,7 +1159,7 @@ export function ArtworkEditor({
             {/* Clipped drawer: the preview keeps its full width while the column grows, so it slides in instead of being squeezed (no re-layout of the 3D canvas per frame). */}
             <div className={`absolute inset-0 overflow-hidden border-l transition-opacity motion-reduce:transition-none ${animating ? "duration-300" : "duration-0"} ${show3d && expanded ? "opacity-100" : "opacity-0"}`}>
               <div className="absolute inset-y-0 right-0" style={{ width: openW }}>
-                <Preview3D initialView={initialView} geo={geo} rigid={rigid} artwork={artworkForPreview} material={material} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
+                <Preview3D initialView={initialView} geo={geo} rigid={rigid} artwork={artworkForPreview} material={material} pattern={pattern} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
               </div>
             </div>
           </section>

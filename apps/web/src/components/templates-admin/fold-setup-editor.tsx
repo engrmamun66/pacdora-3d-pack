@@ -28,6 +28,7 @@ import { pathData } from "@/lib/template-import";
 import { importedStartParams } from "@/lib/imported-start";
 import { materialFor, materialsFor, MATERIAL_TYPES, type Unit } from "@/components/dielines/units";
 import { boardLookOf } from "@/lib/board-look";
+import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { WindowEditorModal } from "./window-editor-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createSize } from "@/lib/saved-size";
@@ -387,6 +388,7 @@ export function FoldSetupEditor({
   const boardThickness = geo.thickness ?? 0;
   const boardTypeId = pickedMaterial ?? materialFor(boardThickness || 0.5, materialsFor(THICKNESS_RANGE.min, THICKNESS_RANGE.max)).typeId;
   const boardLook = boardLookOf(boardTypeId);
+  const paper = usePaperPattern(boardTypeId);
   const boardColor = MATERIAL_TYPES.find((t) => t.id === boardTypeId)?.color ?? "#c9a574";
   // Blink Mode: the panel under the mouse on the flat sheet blinks on the 3D box (the box keeps it across rebuilds).
   const sortLine = quick && sortHover ? queue.find((q) => q.key === sortHover)?.id : undefined;
@@ -891,7 +893,7 @@ export function FoldSetupEditor({
         <div className="flex min-w-0 flex-col gap-2 xl:min-w-0 xl:flex-1 xl:basis-0 xl:pl-2">
           <div className="relative overflow-hidden rounded-xl border bg-muted/40">
             {geo.geo ? (
-              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} boardGrain={boardLook.grain} boardEdge={{ color: boardLook.edge, flute: boardLook.flute }} surface={boardLook.surface} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
+              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} paper={paper} boardEdge={{ color: boardLook.edge, flute: boardLook.flute }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
             ) : (
               <p className="grid h-48 place-items-center px-4 text-center text-sm text-muted-foreground">{geo.error ?? "Fix the problems above to see the 3D preview."}</p>
             )}

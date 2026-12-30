@@ -157,6 +157,8 @@ export function materialFor(thickness: number, types: readonly MaterialType[] = 
 export interface MaterialChoice {
   readonly typeId: string;
   readonly gradeId: string;
+  /** The paper pattern picked for it (lib/paper-patterns.ts); absent = the one the site shows. */
+  readonly pattern?: string | undefined;
 }
 
 /** A material as sent with a form ("type/grade"), or null when there is no such material. */

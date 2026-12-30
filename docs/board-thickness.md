@@ -38,7 +38,7 @@ Related: `docs/thickness.md` (the list of materials and their thicknesses), `doc
 | Slots: detection and editing | `.../imported-resize.ts` | `Slot`, `findSlots`, `slotEdits`, `PartSizes.slotDelta`, `SLOT_MAX`, `SLOT_ROLES` |
 | Applying it | `.../imported.ts` | `slotEdits(plan, sizes, map)` used for cut loops, fold lines (`segs(..., true)`), panel polygons, hinges; resolved `params` carry `thickness`, `sizeMode`, `allowanceFactor`, `cutGapFactor`, `slotDelta`; the "Cut gap" check |
 | 3D board | `packages/model3d/src/index.ts` | `thickness` and `insideTexture` options, `addRoundedFolds`, layer offset, `size + 2t` |
-| 3D view props | `apps/web/src/components/viewer3d/carton-view.tsx` | `thickness`, `watermark`, `boardGrain`; `boardPictures`, `paintGrain`; picture cache (`wm`) so the fold slider does not redraw them |
+| 3D view props | `apps/web/src/components/viewer3d/carton-view.tsx` | `thickness`, `watermark`, `paper` (the pattern, see [paper-patterns.md](paper-patterns.md)); `boardPictures`, `paintPaper`; picture cache (`wm`) so the fold slider does not redraw them |
 | Dieline page | `components/dielines/workspace.tsx`, `side-cards.tsx` (`FoldPreview`), `settings-fields.tsx` (`ThicknessField` help) | thickness passed as `bt` from the resolved params |
 | Watermark drawing | `apps/web/src/lib/watermark-canvas.ts` | `mirrorText`: the inside picture flips each text vertically (do not "fix" it to horizontal) |
 | Admin help | `components/templates-admin/construction-editor.tsx` | Cut gap help text |
@@ -71,20 +71,21 @@ same point of the drawing, and a pointwise map sends one input point to one outp
   it, print to the box centre. What hangs from it (the flange on the floor) follows. Only a flap that folds later goes over it.
 - Rounded fold: a strip of radius t about the hinge line (on the inside face) from the parent's printed normal to the
   child's, plus sector caps at both ends; skipped for hinges whose panels are stacked flaps, and for tiny angles.
-- Pictures: outside = artwork (or board colour) + board grain + watermark; inside = inside colour + grain + flipped watermark.
+- Pictures: outside = artwork (or board colour + paper pattern) + watermark; inside = inside colour + pattern + flipped watermark.
 - No dark outline lines when there is a real thickness (the board's own silhouette shows the edge); the thin outline
   only belongs to paper-thin panels (`thickness` 0).
 - Rounded folds use the SAME outside picture as the panels: UV runs from the parent's side of the hinge to the child's
   over the curved length (board x angle), so colour, grain and watermark wrap around the corner without a seam. Without
   a picture the strip takes the outside colour. Never give them a flat lighter colour (looked like a highlighted seam).
-- Material decides the look (`apps/web/src/lib/board-look.ts`, by board family id): inside colour, cut-edge colour, grain
-  strength (kraft/corrugated 1, white card 0.2, art paper 0), corrugation on the cut edge and `surface` (roughness, gloss,
-  relief). The outside colour is the family's own colour in `units.ts`. New board family = add it to both files. A page
+- Material decides the look (`apps/web/src/lib/board-look.ts`, by board family id): inside colour, cut-edge colour and
+  corrugation on the cut edge. The outside colour is the family's own colour in `units.ts`. The paper surface (grain, relief,
+  shine) is NOT here: it is a pattern the admin chooses, see [paper-patterns.md](paper-patterns.md). New board family = add it
+  to `units.ts`, `board-look.ts` and `lib/paper-patterns.ts` (a test fails until it has patterns). A page
   without a material picker (editor, portal, starting view) uses `boardOf(geo, materialId)`: the material saved with the
   project, or, when none was picked, the board that fits the thickness.
-- Paper (`components/viewer3d/paper.ts`): the fibre colour tile and the relief tile are drawn once and repeated at their real
-  size (mm), so they do not grow with the box. On corrugated board the relief also has the waves of the core, at the same
-  distance as on the cut edge (`flutePitch`). The relief is left out of the GLB file.
+- Paper (`components/viewer3d/paper.ts`): the colour tile and the relief tile of a pattern are drawn once and repeated at their
+  real size (mm), so they do not grow with the box. A pattern with `relief: "waves"` (corrugated Original and Washboard) has the
+  waves of the core at the same distance as on the cut edge (`flutePitch`). The relief is left out of the GLB file.
 - Studio (`components/viewer3d/studio.ts`): backdrop (grey, or the colours of Settings > 3D view), soft box environment, one main light (`sun`, the one the Global
   light tool moves) and five weak fill lights whose shadows darken the inside of the box. The floor shows the main light's
   shadow only (`FloorShadow`), plus a blurred contact shadow (`ContactShadow`). Both are pictures, drawn again only when the
