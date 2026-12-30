@@ -6,10 +6,11 @@ import { applyWindows, generateDieline } from "@packaging/dieline-engine";
 import { ShadowTool } from "@/components/viewer3d/shadow-menu";
 import { CameraViewTool } from "@/components/viewer3d/camera-view-menu";
 import { DimensionTool } from "@/components/viewer3d/dimension-tool";
+import { useSceneTheme } from "@/components/viewer3d/scene-theme";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { paperUnder } from "@/components/viewer3d/paper";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
-import { SCENE_BACKDROP_CSS } from "@/lib/scene-backdrop";
+import { sceneBackdropCss } from "@/lib/scene-backdrop";
 import { boardColors, boardOf, wrapOf } from "@/lib/board-look";
 import { rigidPictures } from "@/lib/rigid-art";
 import { rigidBoxOf } from "@/lib/rigid-box";
@@ -29,6 +30,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(scene.initialView?.progress ?? scene.threeD.foldProgress);
   const view = useRef<CartonViewHandle>(null);
+  const theme = useSceneTheme();
   const anim = useRef<number | null>(null);
 
   // Effects run in order, so this is set before the texture below asks for the pictures.
@@ -112,11 +114,11 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   return (
     <div className="flex h-full flex-col">
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
-      <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : SCENE_BACKDROP_CSS }}>
+      <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : sceneBackdropCss(theme) }}>
         <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} {...(rigid ? { onReady: frame } : {})} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} paper={paper} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />
-        <DimensionTool viewRef={view} />
+        <DimensionTool viewRef={view} background={!backgroundUrl} />
       </div>
       <div className="flex flex-wrap items-center gap-3 border-t bg-background/80 px-3 py-2 text-xs">
         {foldable ? (

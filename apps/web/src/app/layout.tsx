@@ -9,7 +9,7 @@ import { InstantTip } from "@/components/ui/instant-tip";
 import { RememberCameFrom } from "@/components/app/came-from";
 import { getSiteIdentity } from "@/server/site-identity";
 import { getSeoSettings } from "@/server/seo-settings";
-import { getSceneBackdrop } from "@/server/scene-backdrop";
+import { getSceneBackdrops } from "@/server/scene-backdrop";
 import { getPaperChoice } from "@/server/paper-patterns";
 import { PaperPatternProvider } from "@/components/viewer3d/paper-pattern-provider";
 import { env } from "@/server/env";
@@ -51,13 +51,13 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const [backdrop, papers] = await Promise.all([getSceneBackdrop(), getPaperChoice()]);
+  const [backdrops, papers] = await Promise.all([getSceneBackdrops(), getPaperChoice()]);
   return (
     <html
       lang="en"
       className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
-      // The background colour of every 3D view (Settings > 3D view).
-      style={backdropVars(backdrop) as CSSProperties}
+      // The light and the dark background of every 3D view (Settings > 3D view).
+      style={backdropVars(backdrops) as CSSProperties}
     >
       <body className="min-h-full flex flex-col">
         {/* The paper of every 3D view (Settings > Paper patterns). */}

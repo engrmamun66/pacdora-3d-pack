@@ -12,6 +12,7 @@ import { drawWatermark } from "@/lib/watermark-canvas";
 import { PLAIN_PAPER, type PaperPattern } from "@/lib/paper-patterns";
 import { fluteEdge, flutePitch, paintPaper, paperRelief, reliefKey } from "./paper";
 import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type FloorWeights, studioBackdrop, studioEnvironment } from "./studio";
+import { onSceneTheme, sceneTheme } from "./scene-theme";
 
 /**
  * The outside and inside of the carton as pictures: artwork (outside) or the board colour, with the paper pattern
@@ -58,6 +59,11 @@ const STUDIO_LIGHT = { sun: 1.3, room: 0.7, overhead: 1, fill: 0.35 };
 /** The harder light the layout icons were drawn in. Fixed: saved icons must keep matching new ones. */
 const ICON_LIGHT = { sun: 1.75, room: 0.44, overhead: 3.2, fill: 0.5 };
 
+/** Colours of the floor grid on each background: the two lines through the middle, and the others. */
+const GRID = { light: [0x8f8f8a, 0xc4c4bf], dark: [0x8a8a90, 0x5c5d63] } as const;
+/** Colour of the arrows that show the outside sizes: on the dark background a lighter blue, still dark enough to cross a white box. */
+const SIZE_LINES = { light: 0x1d4ed8, dark: 0x4f8ff7 } as const;
+
 /** The part of the flat sheet (mm) the pictures cover when there is no artwork: the cut outline and a little around it. */
 function sheetRect(geo: DielineGeometry): TextureRect {
   const { min, max } = geo.cutBounds;
@@ -96,7 +102,7 @@ export interface CartonViewProps {
   paper?: PaperPattern | undefined;
   /** The cut edge of the board (with a thickness): its colour, and whether it shows corrugation. Default: a darker board colour. */
   boardEdge?: { color: string; flute?: boolean; /** The outside paper goes around it. */ wrapped?: boolean };
-  /** What is behind the box: the photo studio in the colours of Settings > 3D view (default) or the plain light colour of the pages, for pictures that lie on it. Read once, when the view is created. */
+  /** What is behind the box: the photo studio in the colours of Settings > 3D view, light or dark as the visitor chose (default), or the plain light colour of the pages, for pictures that lie on it. Read once, when the view is created. */
   backdrop?: "studio" | "plain";
   className?: string;
   /** Slowly orbit the camera (the user can still drag). Default off. */
@@ -422,6 +428,9 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     return v ? { x: v.elevationDeg, y: v.azimuthDeg, z: v.rollDeg } : null;
   };
 
+  /** The background behind this view: light or dark. */
+  const themeNow = () => (backdropAtStart.current === "plain" ? "light" : sceneTheme());
+
   /** (Re)build the floor grid, or remove it. Cells are round millimetre sizes, so they read as a scale. */
   const rebuildGrid = () => {
     const t = three.current;
@@ -436,7 +445,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     // 40 cells across; more when a part of the model lies outside that (a second or third part set aside), so the floor always covers it.
     const step = gridStep.current;
     const cells = Math.max(40, Math.ceil((gridReach.current * 1.15 * 2) / step / 2) * 2);
-    const g = new THREE.GridHelper(step * cells, cells, 0x8f8f8a, 0xc4c4bf);
+    const [middle, line] = GRID[themeNow()];
+    const g = new THREE.GridHelper(step * cells, cells, middle, line);
     const m = g.material as THREE.LineBasicMaterial;
     m.transparent = true;
     m.opacity = 0.8;
@@ -1234,7 +1244,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         tagAt(fmtDim(size.getComponent(it.axis), cfg.unit), it.a.clone().add(it.b).multiplyScalar(0.5), "out", names ? names[it.axis]! : null);
       });
       const geom = new THREE.BufferGeometry().setFromPoints(pts);
-      const lines = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color: 0x1d4ed8, depthTest: false, transparent: true }));
+      const lines = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color: SIZE_LINES[themeNow()], depthTest: false, transparent: true }));
+      lines.name = "outside-sizes";
       lines.renderOrder = 999;
       group.add(lines);
 
@@ -1565,8 +1576,22 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     renderer.domElement.style.display = "block";
 
     const scene = new THREE.Scene();
-    const backdropTex = !transparentAtStart.current && backdropAtStart.current === "studio" ? studioBackdrop(el) : null;
-    if (!transparentAtStart.current) scene.background = backdropTex ?? new THREE.Color(0xf4f4f2);
+    let backdropTex: THREE.CanvasTexture | null = null;
+    const paintBackdrop = () => {
+      if (transparentAtStart.current) return;
+      backdropTex?.dispose();
+      backdropTex = backdropAtStart.current === "studio" ? studioBackdrop(el, sceneTheme()) : null;
+      scene.background = backdropTex ?? new THREE.Color(0xf4f4f2);
+    };
+    paintBackdrop();
+    // The sun / moon button changes every view on the page at once; the next frame shows it.
+    const stopTheme = onSceneTheme(() => {
+      paintBackdrop();
+      rebuildGrid();
+      dimGroup.current?.traverse((o) => {
+        if (o.name === "outside-sizes") ((o as THREE.LineSegments).material as THREE.LineBasicMaterial).color.setHex(SIZE_LINES[themeNow()]);
+      });
+    });
     const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -1720,6 +1745,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       renderer.render(scene, camera);
     });
     return () => {
+      stopTheme();
       ro.disconnect();
       cancelAnimationFrame(hoverFrame);
       renderer.domElement.removeEventListener("pointermove", onMove);
@@ -1763,7 +1789,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       three.current = null;
       lastGeo.current = null;
     };
-    // getView only reads refs and three.current, so the first render's copy stays correct.
+    // getView, rebuildGrid and themeNow only read refs and three.current, so the first render's copies stay correct.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

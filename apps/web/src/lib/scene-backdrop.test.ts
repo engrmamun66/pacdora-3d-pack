@@ -1,18 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { backdropVars, DEFAULT_SCENE_BACKDROP, parseSceneBackdrop, sceneBackdropSchema } from "./scene-backdrop";
+import { backdropVars, DEFAULT_SCENE_BACKDROPS, parseSceneBackdrops, sceneBackdropCss, sceneBackdropSchema, sceneBackdropsSchema } from "./scene-backdrop";
 
-describe("backdrop of the 3D views", () => {
-  it("is the studio grey when nothing usable is stored", () => {
-    for (const raw of [null, undefined, {}, "red", { style: "gradient", top: "#fff", bottom: "#000000" }, { style: "stripes", top: "#ffffff", bottom: "#000000" }]) expect(parseSceneBackdrop(raw)).toEqual(DEFAULT_SCENE_BACKDROP);
+const light = { style: "gradient", top: "#f0f0f0", bottom: "#bfbfbf" } as const;
+const dark = { style: "solid", top: "#101010", bottom: "#202020" } as const;
+
+describe("backgrounds of the 3D views", () => {
+  it("reads anything unusable as the defaults", () => {
+    for (const raw of [null, undefined, {}, "red", [], { light: null, dark: 3 }, { style: "gradient", top: "#fff", bottom: "#000000" }, { style: "stripes", top: "#ffffff", bottom: "#000000" }]) expect(parseSceneBackdrops(raw)).toEqual(DEFAULT_SCENE_BACKDROPS);
   });
 
-  it("gives both colours of a gradient, and one colour twice", () => {
-    const two = parseSceneBackdrop({ style: "gradient", top: "#AABBCC", bottom: "#112233" });
-    expect(backdropVars(two)).toEqual({ "--scene-top": "#aabbcc", "--scene-bottom": "#112233" });
-    expect(backdropVars({ ...two, style: "solid" })).toEqual({ "--scene-top": "#aabbcc", "--scene-bottom": "#aabbcc" });
+  it("keeps a background saved before there were two themes as the light one", () => {
+    expect(parseSceneBackdrops(light)).toEqual({ light, dark: DEFAULT_SCENE_BACKDROPS.dark });
   });
 
-  it("takes nothing but plain hex colours, because they end up in a style attribute", () => {
-    for (const top of ["red", "#12345", "#1234567", "#ffffff;color:red", "url(x)", ""]) expect(sceneBackdropSchema.safeParse({ style: "solid", top, bottom: "#000000" }).success).toBe(false);
+  it("reads both themes, and one broken theme does not lose the other", () => {
+    expect(parseSceneBackdrops({ light, dark })).toEqual({ light, dark });
+    expect(parseSceneBackdrops({ light: { ...light, top: "x" }, dark })).toEqual({ light: DEFAULT_SCENE_BACKDROPS.light, dark });
+    expect(parseSceneBackdrops({ light })).toEqual({ light, dark: DEFAULT_SCENE_BACKDROPS.dark });
+  });
+
+  it("gives the colours of both themes to the page, and the same one twice for a single colour", () => {
+    expect(backdropVars(parseSceneBackdrops({ light: { ...light, top: "#AABBCC" }, dark }))).toEqual({ "--scene-light-top": "#aabbcc", "--scene-light-bottom": "#bfbfbf", "--scene-dark-top": "#101010", "--scene-dark-bottom": "#101010" });
+    expect(sceneBackdropCss("dark")).toContain("var(--scene-dark-top,");
+  });
+
+  it("refuses what is not a plain colour code, as it goes into the page's style", () => {
+    for (const top of ["red", "#12345", "#1234567", "#ffffff;color:red", "url(x)", ""]) {
+      expect(sceneBackdropSchema.safeParse({ style: "solid", top, bottom: "#000000" }).success).toBe(false);
+      expect(sceneBackdropsSchema.safeParse({ light, dark: { ...dark, top } }).success).toBe(false);
+    }
   });
 });
