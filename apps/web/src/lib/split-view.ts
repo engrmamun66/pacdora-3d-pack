@@ -39,6 +39,21 @@ export function surfacePath(p: PieceDrawing): string {
   return biggest >= p.w * p.h * 0.45 ? linesPath(closed) : `M0 0H${p.w}V${p.h}H0Z`;
 }
 
+/** Is the point (from the corner of the piece) on its surface? */
+export function pieceHolds(p: PieceDrawing, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x > p.w || y > p.h) return false;
+  const closed = p.cut.filter((l) => l.closed);
+  if (Math.max(0, ...closed.map((l) => boxOf(l.pts)).map((b) => b.w * b.h)) < p.w * p.h * 0.45) return true;
+  let inside = false;
+  for (const { pts } of closed) {
+    for (let i = 0, j = pts.length - 2; i < pts.length; j = i, i += 2) {
+      const [ax, ay, bx, by] = [pts[i]!, pts[i + 1]!, pts[j]!, pts[j + 1]!];
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /** A stack in the Merged view: where it is on the picture, and how far its layers move when they are pulled apart. */
 export interface StackCell {
   stack: PieceStack;

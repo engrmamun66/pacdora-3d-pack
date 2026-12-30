@@ -151,8 +151,8 @@ function FloorGridSketch({ label }: { label: string }) {
   );
 }
 
-/** Placeholder for the Split view: the same two looks side by side (dieline left, 3D right), at the width the split will have. */
-export function SplitSkeleton({ pct, label }: { pct: number; label: string }) {
+/** Placeholder for the Split view: the same two looks side by side (dieline left; right the 3D box, or a second dieline), at the width the split will have. */
+export function SplitSkeleton({ pct, label, right = "box" }: { pct: number; label: string; right?: "sheet" | "box" }) {
   return (
     <div role="status" aria-live="polite" style={{ "--split": `${pct}%` } as React.CSSProperties} className="absolute inset-0 z-10 flex flex-col bg-background lg:flex-row">
       <span className="sr-only">{label}</span>
@@ -160,7 +160,7 @@ export function SplitSkeleton({ pct, label }: { pct: number; label: string }) {
         <ViewSkeleton kind="sheet" label="Loading the dieline" />
       </div>
       <div className="relative min-h-0 flex-1">
-        <ViewSkeleton kind="box" label="Loading the 3D view" />
+        <ViewSkeleton kind={right} label={right === "box" ? "Loading the 3D view" : "Loading the merged view"} />
       </div>
     </div>
   );
@@ -173,7 +173,7 @@ const FADE_MS = 280;
  * The placeholder over a view that is loading: Dieline and 3D show their own look, Split shows both side by side.
  * It stays until `show` ends and then fades away as one piece, so both halves of Split go together.
  */
-export function SkeletonOverlay({ show, tab, pct }: { show: boolean; tab: "dieline" | "3d" | "split"; pct: number }) {
+export function SkeletonOverlay({ show, tab, pct, right }: { show: boolean; tab: "dieline" | "3d" | "split"; pct: number; /** What the right half of Split shows; the 3D box when absent. */ right?: "sheet" | "box" }) {
   const [last, setLast] = useState(tab);
   if (show && last !== tab) setLast(tab);
   const [wasShown, setWasShown] = useState(show);
@@ -191,7 +191,7 @@ export function SkeletonOverlay({ show, tab, pct }: { show: boolean; tab: "dieli
   if (!show && !linger) return null;
   return (
     <div className={`absolute inset-0 z-10 transition-opacity ease-out ${show ? "opacity-100" : "pointer-events-none opacity-0"}`} style={{ transitionDuration: `${FADE_MS}ms` }}>
-      {last === "split" ? <SplitSkeleton pct={pct} label="Loading the split view" /> : <ViewSkeleton kind={last === "dieline" ? "sheet" : "box"} label={last === "3d" ? "Loading the 3D view" : "Loading the dieline"} />}
+      {last === "split" ? <SplitSkeleton pct={pct} label="Loading the split view" {...(right ? { right } : {})} /> : <ViewSkeleton kind={last === "dieline" ? "sheet" : "box"} label={last === "3d" ? "Loading the 3D view" : "Loading the dieline"} />}
     </div>
   );
 }

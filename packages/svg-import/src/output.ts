@@ -164,6 +164,8 @@ export interface FlatDielineData {
   crease: { pts: number[]; closed: boolean }[];
   bleed: { pts: number[]; closed: boolean }[];
   guide: { pts: number[]; closed: boolean }[];
+  /** Split template: the size of the box as the size arrows of the file say it (see split-resize.ts). */
+  sizes?: { length: number; width: number; height: number };
 }
 
 /**

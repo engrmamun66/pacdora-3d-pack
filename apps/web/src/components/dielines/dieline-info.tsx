@@ -35,7 +35,7 @@ export function DielineInfo({
   modelId: string;
   unit: Unit;
   stats: DielineStats | null;
-  /** Null for a dieline without width, depth and height (an imported one). */
+  /** Null for a dieline without width, depth and height (an imported one of one size). */
   sizes: BoxSizes | null;
   /** Overall sheet size without bleed, mm. */
   overall: { w: number; h: number } | null;
@@ -60,13 +60,14 @@ export function DielineInfo({
             <Item label="Manufacturing" value={fmtSize(sizes.manufacturing, unit)} />
             <Item label="Inner" value={fmtSize(sizes.inner, unit)} />
             <Item label="Outer" value={fmtSize(sizes.outer, unit)} />
-            <p className="text-xs text-muted-foreground">Width × depth × height. Inner and outer follow the thickness allowance rule; confirm them with your printer.</p>
+            <p className="text-xs text-muted-foreground">{pieces > 0 ? "Length × width × height of the box itself, without the cover or the lid around it." : "Width × depth × height. Inner and outer follow the thickness allowance rule; confirm them with your printer."}</p>
           </Group>
-        ) : pieces > 0 ? (
+        ) : null}
+        {pieces > 0 ? (
           <Group title="Made of">
             <Item label="Separate pieces" value={String(pieces)} />
           </Group>
-        ) : overall ? (
+        ) : overall && !sizes ? (
           <Group title="Dimensions">
             <Item label="Overall" value={fmtSize([overall.w, overall.h], unit)} />
           </Group>

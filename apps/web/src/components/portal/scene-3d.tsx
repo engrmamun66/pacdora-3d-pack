@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Play, RotateCcw } from "lucide-react";
-import { applyWindows, createImportedGenerator, generateDieline } from "@packaging/dieline-engine";
+import { applyWindows, generateDieline } from "@packaging/dieline-engine";
 import { ShadowTool } from "@/components/viewer3d/shadow-menu";
 import { CameraViewTool } from "@/components/viewer3d/camera-view-menu";
 import { DimensionTool } from "@/components/viewer3d/dimension-tool";
@@ -11,6 +11,7 @@ import { SCENE_BACKDROP_CSS } from "@/lib/scene-backdrop";
 import { boardColors, boardOf } from "@/lib/board-look";
 import { rigidPictures } from "@/lib/rigid-art";
 import { rigidBoxOf } from "@/lib/rigid-box";
+import { importedGenerator } from "@/lib/split-sheet";
 import { useFollowFold } from "@/components/viewer3d/follow-fold";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
@@ -37,7 +38,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
 
   const geo = useMemo(() => {
     try {
-      const base = scene.imported ? createImportedGenerator(scene.imported.templateId, scene.imported.flat, scene.imported.fold ?? null).generate(scene.params) : generateDieline(scene.generatorId, scene.params);
+      const base = scene.imported ? importedGenerator(scene.imported).generate(scene.params) : generateDieline(scene.generatorId, scene.params);
       return applyWindows(base, scene.windows).geo;
     } catch {
       return null;

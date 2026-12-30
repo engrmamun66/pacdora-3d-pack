@@ -62,6 +62,7 @@ export function SheetCanvas<T extends Record<string, boolean>>({
   onReady,
   picture,
   labels = [],
+  arrows = [],
   wheelZoom = true,
   clearBottom = 0,
 }: {
@@ -73,6 +74,8 @@ export function SheetCanvas<T extends Record<string, boolean>>({
   picture?: React.ReactNode;
   /** Names written over the sheet, each just above the point (x, y) in sheet mm and not wider than `w` mm. Their letters keep their size when zooming. */
   labels?: readonly { x: number; y: number; w: number; text: string; color?: string; lit?: boolean }[];
+  /** Size arrows between two points (sheet mm), each with its size in the middle. Lines and letters keep their size when zooming. */
+  arrows?: readonly { x1: number; y1: number; x2: number; y2: number; text: string }[];
   /** false = the mouse wheel scrolls the page, as usual; the zoom buttons stay. */
   wheelZoom?: boolean;
   /** Pixels at the bottom that a fitted sheet leaves free, so the tool bar does not cover it. */
@@ -118,6 +121,8 @@ export function SheetCanvas<T extends Record<string, boolean>>({
     else done();
   };
   const [view, setView] = useState<View | null>(null);
+  /** The last view that `fit` made: `view` is still this one as long as the user did not pan or zoom. */
+  const fitted = useRef<View | null>(null);
   const drag = useRef<{ id: number; x: number; y: number; vx: number; vy: number } | null>(null);
   const vb = bounds;
   const named = labels.length > 0;
@@ -131,15 +136,19 @@ export function SheetCanvas<T extends Record<string, boolean>>({
       const k = Math.min(w / vb.width, h / vb.height) * 0.92;
       return { k, x: (w - vb.width * k) / 2, y: top + (h - vb.height * k) / 2 };
     };
-    // On a narrow screen the sheet can reach under the legend, and the names over its top row would run into it.
+    // In a narrow view the sheet can reach under the legend, and the names over its top row would run into it.
     const v = place(0);
-    setView(named && w < 640 && v.x < 100 ? place(84) : v);
+    const next = named && v.x < 100 && (w < 640 || v.y < 84) ? place(84) : v;
+    const old = fitted.current;
+    if (!old || old.k !== next.k || old.x !== next.x || old.y !== next.y) fitted.current = next;
+    setView(fitted.current);
   }, [vb.width, vb.height, clearBottom, named]);
 
-  // Fit once the container has a size; later edits keep the user's pan and zoom (Fit button resets).
+  // Fit once the container has a size; later edits keep the user's pan and zoom (Fit button resets). A sheet of
+  // several pieces grows a lot with its box, so that one is fitted again until the user pans or zooms.
   useLayoutEffect(() => {
-    if (!view) fit();
-  }, [view, fit]);
+    if (!view || (named && view === fitted.current)) fit();
+  }, [view, fit, named]);
 
   const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
     setView((v) => {
@@ -270,6 +279,7 @@ export function SheetCanvas<T extends Record<string, boolean>>({
         {/* Not inside the sheet, which clips: on a small screen the names of the top row reach over its edge. */}
         {view ? (
           <div className="pointer-events-none absolute left-0 top-0 select-none" style={{ width: vb.width * view.k, height: vb.height * view.k, transform: `translate(${view.x}px, ${view.y}px)` }}>
+            {arrows.length > 0 ? <SizeArrows arrows={arrows} k={view.k} minX={vb.minX ?? 0} minY={vb.minY ?? 0} /> : null}
             {labels.map((l, i) => (
               <span
                 key={i}
@@ -369,5 +379,30 @@ function Tip({ label, hidden = false, children }: { label: string; hidden?: bool
         </span>
       )}
     </span>
+  );
+}
+
+const HEAD = 6;
+/** Under this many pixels between the ends of the longest arrow there is no room for the three labels. */
+const ROOM = 90;
+function SizeArrows({ arrows, k, minX, minY }: { arrows: readonly { x1: number; y1: number; x2: number; y2: number; text: string }[]; k: number; minX: number; minY: number }) {
+  if (Math.max(...arrows.map((a) => Math.hypot(a.x2 - a.x1, a.y2 - a.y1))) * k < ROOM) return null;
+  return (
+    <svg aria-hidden className="absolute inset-0 size-full overflow-visible">
+      {arrows.map((a, i) => {
+        const [x1, y1, x2, y2] = [(a.x1 - minX) * k, (a.y1 - minY) * k, (a.x2 - minX) * k, (a.y2 - minY) * k];
+        const length = Math.hypot(x2 - x1, y2 - y1);
+        if (length < 1) return null;
+        const [ux, uy] = [(x2 - x1) / length, (y2 - y1) / length];
+        const head = Math.min(HEAD, length / 3);
+        const tip = (x: number, y: number, s: 1 | -1) => `M${x + s * ux * head - uy * head * 0.5} ${y + s * uy * head + ux * head * 0.5}L${x} ${y}L${x + s * ux * head + uy * head * 0.5} ${y + s * uy * head - ux * head * 0.5}`;
+        return (
+          <g key={i}>
+            <path d={`M${x1} ${y1}L${x2} ${y2}${tip(x1, y1, 1)}${tip(x2, y2, -1)}`} fill="none" stroke="#2f6bff" strokeWidth={1.25} strokeLinejoin="round" strokeLinecap="round" />
+            <text x={(x1 + x2) / 2} y={(y1 + y2) / 2} dy="0.35em" textAnchor="middle" fontSize={11} fontWeight={600} fill="#1f55d6" stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">{a.text}</text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }

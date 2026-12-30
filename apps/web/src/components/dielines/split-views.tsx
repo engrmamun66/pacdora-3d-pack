@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { WatermarkSpec } from "@packaging/dieline-engine";
 import { STYLE } from "@packaging/render-svg";
 import { stackPieces, type PieceDrawing, type PieceKind } from "@packaging/svg-import";
 import { RangeSlider } from "@/components/ui/range-slider";
-import { LAYER_ORDER, PIECE_LOOK, layerOf, layoutStacks, linesPath, surfacePath } from "@/lib/split-view";
+import { LAYER_ORDER, PIECE_LOOK, layerOf, layoutStacks, linesPath, pieceHolds, surfacePath } from "@/lib/split-view";
 import { fmtSize } from "./info-math";
 import { SheetCanvas } from "./sheet-canvas";
 import type { Unit } from "./units";
@@ -42,15 +42,43 @@ const LINE = { fill: "none", strokeWidth: 1, vectorEffect: "non-scaling-stroke",
  * Merged view of a split template: the papers and boards of each part of the box laid on each other, seen from the inside. The slider pulls
  * the layers apart. A piece that does not lie flat on another one (a strip around the walls, a ribbon) is shown on its own.
  */
-export function MergedView({ pieces, watermark, lit = null, wheelZoom = true }: { pieces: readonly PieceDrawing[]; watermark?: WatermarkSpec | null; lit?: number | null; wheelZoom?: boolean }) {
+export function MergedView({ pieces, thickness, watermark, lit = null, onLit, onReady, wheelZoom = true }: {
+  pieces: readonly PieceDrawing[];
+  /** Of the boards, mm; the usual 2 when absent. */
+  thickness?: number;
+  watermark?: WatermarkSpec | null;
+  /** The piece that is lit, by its number (from 0). */
+  lit?: number | null;
+  /** Called with the piece under the mouse. */
+  onLit?: (i: number | null) => void;
+  /** Called once the view is on the screen. */
+  onReady?: () => void;
+  wheelZoom?: boolean;
+}) {
   const [merged, setMerged] = useState(100);
   const [hidden, setHidden] = useState<readonly PieceKind[]>([]);
   const [toggles, setToggles] = useState({ bleed: true });
-  const { cells, width, height } = useMemo(() => layoutStacks(stackPieces(pieces)), [pieces]);
+  const { cells, width, height } = useMemo(() => layoutStacks(stackPieces(pieces, thickness)), [pieces, thickness]);
+  const ready = useRef(onReady);
+  useEffect(() => {
+    let id = requestAnimationFrame(() => (id = requestAnimationFrame(() => ready.current?.())));
+    return () => cancelAnimationFrame(id);
+  }, []);
   const kinds = LAYER_ORDER.filter((k) => pieces.some((p) => p.kind === k));
   const alone = cells.some((c) => c.stack.pieces.length === 1);
   const apart = 1 - merged / 100;
   const numberOf = (p: PieceDrawing) => pieces.indexOf(p) + 1;
+
+  /** The piece on top at a point of the picture. */
+  const pieceAt = (pt: { x: number; y: number }) => {
+    for (const c of cells) {
+      for (const q of [...c.stack.pieces].reverse()) {
+        const shift = layerOf(q.piece.kind) * apart;
+        if (!hidden.includes(q.piece.kind) && pieceHolds(q.piece, pt.x - (c.x - c.box.x) - q.x - c.step.x * shift, pt.y - (c.y - c.box.y) - q.y - c.step.y * shift)) return numberOf(q.piece) - 1;
+      }
+    }
+    return null;
+  };
 
   const picture = (
     <svg aria-label="The pieces laid on each other" role="img" viewBox={`0 0 ${width} ${height}`} className="absolute inset-0 size-full">
@@ -109,6 +137,7 @@ export function MergedView({ pieces, watermark, lit = null, wheelZoom = true }: 
           onToggles={setToggles}
           legend={[{ label: "Cut", color: STYLE.cut.stroke }, { label: "Crease", color: STYLE.crease.stroke, dashed: true }, ...(toggles.bleed ? [{ label: "Bleed", color: STYLE.bleed.stroke, dashed: true }] : [])]}
           wheelZoom={wheelZoom}
+          {...(onLit ? { onHoverMm: (pt: { x: number; y: number } | null) => onLit(pt && pieceAt(pt)) } : {})}
           clearBottom={56}
         />
         {alone ? <p className="pointer-events-none absolute right-4 bottom-4 max-w-56 text-right text-xs text-muted-foreground max-lg:hidden">Pieces that do not lie flat on another one stand alone.</p> : null}

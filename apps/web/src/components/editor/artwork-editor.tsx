@@ -32,9 +32,10 @@ import {
   Undo2,
   SlidersHorizontal,
 } from "lucide-react";
-import { applyWindows, createImportedGenerator, generateDieline, type FlatDieline, type FoldSetup, type WatermarkSpec, type WindowSpec } from "@packaging/dieline-engine";
+import { applyWindows, generateDieline, type FoldSetup, type WatermarkSpec, type WindowSpec } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
 import { rigidBoxOf } from "@/lib/rigid-box";
+import { importedGenerator } from "@/lib/split-sheet";
 import type { ViewSettings } from "@/lib/view-settings";
 import { type Artwork, type ArtworkObject, type BoxBackground, MAX_BACKGROUNDS, backgroundsOf, facesOf } from "@packaging/schema";
 import { saveArtwork, saveThreeD, setFirstLayout, setLayoutsShown } from "@/app/editor/[id]/actions";
@@ -322,7 +323,7 @@ export function ArtworkEditor({
   const windowsKey = JSON.stringify(windows);
   const geo = useMemo(() => {
     try {
-      const base = imported ? createImportedGenerator(imported.templateId, imported.flat as FlatDieline, imported.fold ?? null).generate(JSON.parse(paramsKey)) : generateDieline(generatorId, JSON.parse(paramsKey));
+      const base = imported ? importedGenerator(imported).generate(JSON.parse(paramsKey)) : generateDieline(generatorId, JSON.parse(paramsKey));
       return applyWindows(base, JSON.parse(windowsKey) as WindowSpec[]).geo;
     } catch {
       return null;

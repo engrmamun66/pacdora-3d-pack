@@ -3,7 +3,7 @@
 import { useActionState, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Box, CircleAlert, CircleEllipsis, Ruler, type LucideIcon } from "lucide-react";
-import { ParamValidationError, applyWindows, type WatermarkSpec, type WindowSpec, createImportedGenerator, creaseSizesOf, scaleImportedPaths, getGenerator, type DielineGeometry, type FlatDieline, type FoldSetup, type ParamDescriptor, type ParamGroup } from "@packaging/dieline-engine";
+import { ParamValidationError, applyWindows, type WatermarkSpec, type WindowSpec, creaseSizesOf, scaleImportedPaths, THICKNESS_RANGE, getGenerator, type DielineGeometry, type FlatDieline, type FoldSetup, type ParamDescriptor, type ParamGroup } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
 import { STYLE, dielineViewBox, outlinePathD, renderDielineSvg } from "@packaging/render-svg";
 import { notify } from "@/lib/notify";
@@ -18,8 +18,9 @@ import { computeParamPanels, type ParamPanels } from "@/lib/param-panels";
 import { MERGED_VIEW, withViewTab, type ViewTab } from "@/lib/view-tab";
 import { rigidBox, rigidStops, WRAP_COLOR } from "@/lib/rigid-box";
 import { PIECE_LOOK, linesPath, sheetDrawings } from "@/lib/split-view";
+import { importedGenerator, splitSheet, splitSizes } from "@/lib/split-sheet";
 import { DielineInfo } from "./dieline-info";
-import { boxSizes, dielineStats } from "./info-math";
+import { boxSizes, dielineStats, fmtSize } from "./info-math";
 import { DielineTopBar } from "./dieline-top-bar";
 import { WindowEditor } from "./window-editor";
 import { SWAP_EASE, SWAP_MS, SkeletonOverlay, SwapIn, ViewSkeleton, useViewSwitch } from "./view-switch";
@@ -32,7 +33,7 @@ import { MaterialInfoButton } from "./material-info";
 import { MaterialPicker, ParamField, ThicknessField } from "./settings-fields";
 import { DIELINE_TOGGLES, SheetCanvas, type ViewToggles } from "./sheet-canvas";
 import { DOWNLOAD_FORMATS, FormatCard, FoldPreview, type DownloadFormat } from "./side-cards";
-import { materialsFor, openingMaterial, withUnitLabels, type MaterialChoice, type Unit } from "./units";
+import { materialsFor, openingMaterial, toDisplay, withUnitLabels, type MaterialChoice, type Unit } from "./units";
 
 type Values = Record<string, string>;
 type Mode = { kind: "create"; presetId: string } | { kind: "edit"; projectId: string };
@@ -106,7 +107,7 @@ const SIDEBAR_MS = 520;
 
 export function DielineWorkspace({ mode, generatorId, imported, initialView = null, initialTab = "dieline", initialMerged = false, title, description, initialName, initialParams, initialSizeDefaults, initialMaterial = null, modelId, watermark, viewer = null, saveOptions = null, sourceUrl = null, initialWindows = [] }: Props) {
   const router = useRouter();
-  const gen = useMemo(() => (imported ? createImportedGenerator(imported.templateId, imported.flat as FlatDieline, imported.fold ?? null) : getGenerator(generatorId)), [generatorId, imported]);
+  const gen = useMemo(() => (imported ? importedGenerator(imported) : getGenerator(generatorId)), [generatorId, imported]);
   const [values, setValues] = useState<Values>(() =>
     Object.fromEntries(
       gen.params.map((p) => {
@@ -114,6 +115,8 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
         const defaultValue = initialSizeDefaults?.[p.key];
         // On a fresh template, dimensions begin as empty inputs with their template values shown as placeholders.
         const isTemplateDefault = mode.kind === "create" && p.group === "Dimensions" && p.kind === "number" && initial !== undefined && initial === defaultValue;
+        // Boxes in separate pieces have no size mode of their own to start with.
+        if (initial === undefined && p.kind === "enum" && imported?.pieces) return [p.key, p.options[0]!.value];
         return [p.key, initial === undefined || isTemplateDefault ? "" : String(initial)];
       }),
     ),
@@ -124,7 +127,9 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   const [toggles, setToggles] = useState<ViewToggles>({ bleed: true, safe: false, glue: true, dimensions: true, partSizes: true, labels: Boolean(imported?.pieces), reference: false });
   const [progress, setProgress] = useState(initialView?.progress ?? 1);
   const thickness = gen.params.find((p): p is ParamDescriptor & { kind: "number" } => p.key === "thickness" && p.kind === "number");
-  const materialTypes = useMemo(() => (thickness ? materialsFor(thickness.min, thickness.max) : []), [thickness]);
+  // A box in separate pieces has a hard board of its own thickness; its look in 3D still comes from the material list.
+  const materialTypes = useMemo(() => (thickness ? materialsFor(thickness.min, thickness.max) : imported?.pieces ? materialsFor(THICKNESS_RANGE.min, THICKNESS_RANGE.max) : []), [thickness, imported]);
+  const board = gen.params.find((p): p is ParamDescriptor & { kind: "number" } => p.key === "board" && p.kind === "number");
   const [material, setMaterial] = useState(() => {
     const t = Number(initialParams.thickness);
     return openingMaterial(initialMaterial, Number.isFinite(t) && t > 0 ? t : 0.5, materialTypes.length ? materialTypes : undefined);
@@ -182,14 +187,21 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   }, [windowsView]);
   const windowResult = useMemo(() => (base ? applyWindows(base, windows) : null), [base, windows]);
   const shown = windowResult?.geo ?? base;
-  // Split template: separate pieces next to each other (Pieces), laid on each other (Merged), or put together (3D, for the kinds of box lib/rigid-box.ts knows). It has one size.
+  // Split template: separate pieces next to each other (Pieces), laid on each other (Merged), or put together (3D, for the kinds of box lib/rigid-box.ts knows).
   const split = imported?.pieces ?? null;
   const sheetWidth = (shown?.params as { width?: number } | undefined)?.width;
-  const pieces = useMemo(() => (split && imported && typeof sheetWidth === "number" ? sheetDrawings(imported.flat, split, sheetWidth) : []), [split, imported, sheetWidth]);
+  const splitNow = useMemo(() => {
+    if (!imported?.pieces || !shown || typeof sheetWidth !== "number") return null;
+    const { flat, pieces: areas, arrows, thickness: boards } = splitSheet(imported, shown.params as Record<string, unknown>);
+    const spots = arrows ? scaleImportedPaths(flat as FlatDieline, sheetWidth, [arrows.length, arrows.width, arrows.height].map((pts) => ({ closed: false, pts }))) : [];
+    return { pieces: sheetDrawings(flat, areas, sheetWidth), boards, spots, sizes: splitSizes(imported, shown.params as Record<string, unknown>) };
+  }, [imported, shown, sheetWidth]);
+  const pieces = useMemo(() => splitNow?.pieces ?? [], [splitNow]);
+  const boards = splitNow?.boards;
   const [merged, setMerged] = useState(initialMerged);
   const [litPiece, setLitPiece] = useState<number | null>(null);
   const showMerged = split !== null && merged;
-  const rigid = useMemo(() => (pieces.length > 0 ? rigidBox(pieces) : null), [pieces]);
+  const rigid = useMemo(() => (pieces.length > 0 ? rigidBox(pieces, boards) : null), [pieces, boards]);
   /** What folds in the 3D view: the dieline, or the boards of a split template. */
   const boxGeo = split ? (rigid?.geo ?? null) : shown;
   /** Dielines with a 3D fold have the Dieline | 3D | Split tabs; others only show the sheet (a `?view=` for them is ignored). */
@@ -233,10 +245,12 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   );
 
   // Dieline | 3D. The tab changes at once; the slow view is built behind a placeholder, and the tabs wait until it is drawn.
-  const sw = useViewSwitch<ViewTab>(split && initialTab === "split" ? "dieline" : initialTab, (from, to) => (from === "split" || to === "split" ? SIDEBAR_MS : 0), (from, to) => from !== "split" && to !== "split");
-  const centre = foldable ? sw.mounted : "dieline";
+  const sw = useViewSwitch<ViewTab>(initialTab, (from, to) => (from === "split" || to === "split" ? SIDEBAR_MS : 0), (from, to) => from !== "split" && to !== "split");
+  // A split template always has Split (Pieces next to Merged), also when its box cannot be put together.
+  const canShow = (t: ViewTab) => foldable || (split !== null && t === "split");
+  const centre = canShow(sw.mounted) ? sw.mounted : "dieline";
   /** The Split tab is chosen (at once, before its views are built): the sidebars start to close. */
-  const splitTab = foldable && sw.tab === "split";
+  const splitTab = canShow("split") && sw.tab === "split";
   // Split: sheet and 3D box side by side, both sidebars hidden. Blinking is always on, in every tab: the panel under the mouse on the sheet (or on the small dieline in the 3D tab) blinks on the 3D box.
   const [hoverPanel, setHoverPanel] = useState<string | null>(null);
   /** Split: share (%) of the width the sheet takes; the divider between the two halves is dragged with the mouse. */
@@ -252,13 +266,13 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   // Pointing at a panel (on the sheet or on the 3D box) lights the settings that change it; being on a setting (mouse or keyboard) makes the panels it changes blink on the sheet.
   const relRef = useRef<{ gen: typeof gen; rel: ParamPanels } | null>(null);
   const relations = (): ParamPanels | null => {
-    if (!result.geo) return null;
+    if (!result.geo || split) return null;
     if (relRef.current?.gen !== gen) relRef.current = { gen, rel: computeParamPanels((p) => gen.generate(p), input, gen.params, result.geo.params as Record<string, unknown>) };
     return relRef.current.rel;
   };
   const hasGeo = Boolean(result.geo);
   useEffect(() => {
-    if (!hasGeo) return;
+    if (!hasGeo || split) return;
     const t = window.setTimeout(() => relations(), 500);
     return () => window.clearTimeout(t);
     // The relations only depend on the template; they are worked out again if it changes.
@@ -466,7 +480,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
 
   // Imported dielines are flat: no glue areas or panels to show, and no 3D.
   const toggleDefs = split
-    ? [...(pieces.some((p) => p.bleed.length > 0) ? [{ key: "bleed" as const, label: "Bleed" }] : []), { key: "labels" as const, label: "Names" }, ...(hasReference ? [{ key: "reference" as const, label: "Reference" }] : [])]
+    ? [...(pieces.some((p) => p.bleed.length > 0) ? [{ key: "bleed" as const, label: "Bleed" }] : []), { key: "labels" as const, label: "Names" }, ...(splitNow?.spots.length ? [{ key: "dimensions" as const, label: "Box size" }] : []), ...(hasReference ? [{ key: "reference" as const, label: "Reference" }] : [])]
     : imported
     ? [...DIELINE_TOGGLES.filter((t) => t.key === "partSizes" || t.key === "dimensions" || t.key === "bleed" || (t.key === "safe" && (shown?.safeAreas.length ?? 0) > 0)), ...(hasReference ? [{ key: "reference" as const, label: "Reference" }] : [])]
     : DIELINE_TOGGLES;
@@ -618,23 +632,24 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
       ))}
     </div>
   );
-  // Pieces | Merged | 3D: the same place, for a split template. 3D only when the box is of a kind that can be put together.
-  const pieceTab = foldable && sw.tab === "3d" ? "3d" : merged ? MERGED_VIEW : "dieline";
+  // Pieces | Merged | Split | 3D: the same place, for a split template. 3D only when the box is of a kind that can be put together.
+  const pieceTab = splitTab ? "split" : foldable && sw.tab === "3d" ? "3d" : merged ? MERGED_VIEW : "dieline";
   const pieceTabs = (
     <div role="tablist" aria-label="What to show" aria-busy={sw.switching} className="flex rounded-lg border bg-background/90 p-0.5 text-xs shadow-xs backdrop-blur">
-      {([["dieline", "Pieces"], [MERGED_VIEW, "Merged"], ...(foldable ? [["3d", "3D"] as const] : [])] as const).map(([id, text]) => (
+      {([["dieline", "Pieces"], [MERGED_VIEW, "Merged"], ["split", "Split"], ...(foldable ? [["3d", "3D"] as const] : [])] as const).map(([id, text]) => (
         <button
           key={id}
           type="button"
           role="tab"
           aria-selected={pieceTab === id}
+          disabled={sw.switching && !quickPair}
           onClick={() => {
-            if (id !== "3d") setMerged(id === MERGED_VIEW);
+            if (id === "dieline" || id === MERGED_VIEW) setMerged(id === MERGED_VIEW);
             setLitPiece(null);
-            if (foldable) pickTab(id === "3d" ? "3d" : "dieline");
+            pickTab(id === "3d" || id === "split" ? id : "dieline");
             window.history.replaceState(window.history.state, "", withViewTab(window.location.href, id));
           }}
-          className={`rounded-md px-3 py-1 font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${pieceTab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+          className={`rounded-md px-3 py-1 font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${pieceTab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground enabled:hover:bg-muted enabled:hover:text-foreground"} ${sw.switching && !quickPair ? "cursor-wait" : ""}`}
         >
           {text}
         </button>
@@ -649,6 +664,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     ? {
         clearBottom: 56,
         labels: toggles.labels ? pieces.map((p, i) => ({ x: p.area.x, y: p.area.y, w: p.area.w, text: `${i + 1}. ${p.name}`, color: PIECE_LOOK[p.kind].color, lit: litPiece === i })) : [],
+        arrows: toggles.dimensions ? (splitNow?.spots ?? []).map(({ pts }, i) => ({ x1: pts[0]!, y1: pts[1]!, x2: pts[2]!, y2: pts[3]!, text: `${"LWH"[i]} ${toDisplay(String(splitNow?.sizes?.manufacture[i] ?? 0), unit)}` })) : [],
         highlights: pieces.flatMap((p, i) => (i === litPiece ? [[{ x: p.x, y: p.y }, { x: p.x + p.w, y: p.y }, { x: p.x + p.w, y: p.y + p.h }, { x: p.x, y: p.y + p.h }]] : [])),
       }
     : { highlights: litPolys };
@@ -778,14 +794,44 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
             {activeTab === "dielines" ? (
               <TemplatePicker currentId={mode.kind === "create" ? mode.presetId : ""} currentProjectId={mode.kind === "edit" ? mode.projectId : null} mode={mode.kind} />
             ) : activeTab === "basic" && split ? (
-              <section aria-labelledby="sec-pieces" className="flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <h2 id="sec-pieces" className="font-semibold">{pieces.length} pieces</h2>
-                  {unitSwitch}
-                </div>
-                <p className="text-xs text-muted-foreground">Every piece is cut on its own. The papers are then glued on the hard boards by hand. This box is made in one size.</p>
-                <PieceList pieces={pieces} unit={unit} lit={litPiece ?? litBoard} onLit={setLitPiece} />
-              </section>
+              <>
+                {board ? (
+                  <section aria-labelledby="sec-size" className="flex flex-col gap-3">
+                    <div className="flex items-center justify-between">
+                      <h2 id="sec-size" className="font-semibold">Custom size</h2>
+                      {unitSwitch}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">{sizeFields}</div>
+                    <ThicknessField
+                      p={board}
+                      value={values.board || (typeof resolved.board === "number" ? String(resolved.board) : "")}
+                      unit={unit}
+                      grade={{ id: "hard-board", name: "Hard board", thickness: boards ?? 2, fixed: false, suggest: [board.min, board.max] }}
+                      step={board.step}
+                      help="The hard board the box is made of. The cover, the lid and all the papers follow it."
+                      {...(issueFor("board") ? { error: issueFor("board")! } : {})}
+                      onChange={(v) => setValues((s) => ({ ...s, board: v }))}
+                    />
+                    {sizeMode}
+                    {splitNow?.sizes ? (
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                        <dt>Inside</dt>
+                        <dd>{fmtSize(splitNow.sizes.inner, unit)}</dd>
+                        <dt>Outside</dt>
+                        <dd>{fmtSize(splitNow.sizes.outer, unit)}</dd>
+                      </dl>
+                    ) : null}
+                  </section>
+                ) : null}
+                <section aria-labelledby="sec-pieces" className={`flex flex-col gap-3 ${board ? "border-t pt-5" : ""}`}>
+                  <div className="flex items-center justify-between">
+                    <h2 id="sec-pieces" className="font-semibold">{pieces.length} pieces</h2>
+                    {board ? null : unitSwitch}
+                  </div>
+                  <p className="text-xs text-muted-foreground">Every piece is cut on its own. The papers are then glued on the hard boards by hand.{board ? "" : " This box is made in one size."}</p>
+                  <PieceList pieces={pieces} unit={unit} lit={litPiece ?? litBoard} onLit={setLitPiece} />
+                </section>
+              </>
             ) : activeTab === "basic" ? (
               <>
                 <section aria-labelledby="sec-size" className="flex flex-col gap-3">
@@ -825,7 +871,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
                 modelId={modelId}
                 unit={unit}
                 stats={shown ? dielineStats(shown) : null}
-                sizes={boxDims}
+                sizes={boxDims ?? (splitNow?.sizes ? { manufacturing: splitNow.sizes.manufacture, inner: splitNow.sizes.inner, outer: splitNow.sizes.outer } : null)}
                 overall={sheet}
                 pieces={split ? pieces.length : 0}
                 checks={split ? [] : (shown?.checks ?? [])}
@@ -856,17 +902,17 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
         <main ref={mainBox} className="relative flex min-h-[55vh] min-w-0 flex-col lg:min-h-0">
           {/* Small screens: the tabs stay here; from lg up they are in the middle of the header. */}
           {shown && (foldable || split) ? <div className="absolute top-3 right-4 z-20 lg:hidden">{split ? pieceTabs : viewTabs}</div> : null}
-          {shown && foldable && centre === "split" ? (
+          {shown && centre === "split" ? (
             <div ref={splitBox} style={{ "--split": `${splitPct}%` } as React.CSSProperties} className="flex min-h-0 flex-1 flex-col max-lg:pt-14 lg:flex-row">
               <div className="relative flex min-h-[40vh] min-w-0 flex-1 basis-0 flex-col lg:min-h-0 lg:flex-none lg:basis-(--split)">
                 {src ? (
-                  <SheetCanvas onReady={() => splitDone("sheet")} onWindows={openWindows} windowCount={windows.length} {...(watermark === undefined ? {} : { watermark: watermark?.text ?? "" })} {...(watermark ? { watermarkStyle: watermark } : {})} bounds={dielineViewBox(shown, 22)} watermarkClip={shown.cutLoops.map(outlinePathD).join(" ")} src={src} toggles={toggles} toggleDefs={toggleDefs} onToggles={setToggles} legend={legend} onHoverMm={hoverAt} highlights={litPolys} />
+                  <SheetCanvas onReady={() => splitDone("sheet")} {...(split ? {} : { onWindows: openWindows, windowCount: windows.length })} {...(watermark === undefined ? {} : { watermark: watermark?.text ?? "" })} {...(watermark ? { watermarkStyle: watermark } : {})} bounds={dielineViewBox(shown, 22)} watermarkClip={shown.cutLoops.map(outlinePathD).join(" ")} src={src} toggles={toggles} toggleDefs={toggleDefs} onToggles={setToggles} legend={legend} onHoverMm={hoverAt} {...pieceMarks} />
                 ) : null}
               </div>
               <div
                 role="separator"
                 aria-orientation="vertical"
-                aria-label="Drag to resize the dieline and the 3D view (double click to reset)"
+                aria-label={`Drag to resize the ${split ? "pieces and the merged view" : "dieline and the 3D view"} (double click to reset)`}
                 aria-valuemin={20}
                 aria-valuemax={80}
                 aria-valuenow={Math.round(splitPct)}
@@ -903,16 +949,22 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
                   <span className="size-[3px] rounded-full bg-muted-foreground/70" />
                 </span>
               </div>
+              {split ? (
+                <div className="flex min-h-[40vh] min-w-0 flex-1 basis-0 flex-col lg:min-h-0">
+                  <MergedView pieces={pieces} {...(boards === undefined ? {} : { thickness: boards })} lit={litPiece} onLit={setLitPiece} onReady={() => splitDone("box")} {...(watermark === undefined ? {} : { watermark })} />
+                </div>
+              ) : (
               <div className="flex min-h-[40vh] min-w-0 flex-1 basis-0 flex-col gap-2 p-4 lg:min-h-0">
                 <FoldPreview large unit={unit} onPanelHover={lightPanel} onReady={() => splitDone("box")} materialId={materialType?.id} thickness={bt ?? 0} watermark={watermark ?? null} initialView={initialView} geo={shown} progress={progress} onProgress={setProgress} color={boardColor} viewRef={viewRef} />
               </div>
+              )}
             </div>
           ) : shown && foldable && centre === "3d" ? (
             <div className="flex min-h-0 flex-1 flex-col p-4 max-lg:pt-16">
               <div ref={centreTarget} className="min-h-0 flex-1" />
             </div>
           ) : shown && showMerged ? (
-            <MergedView pieces={pieces} lit={litPiece} {...(watermark === undefined ? {} : { watermark })} />
+            <MergedView pieces={pieces} {...(boards === undefined ? {} : { thickness: boards })} lit={litPiece} onLit={setLitPiece} {...(watermark === undefined ? {} : { watermark })} />
           ) : shown && src ? (
             <SwapIn className="flex min-h-0 flex-1 flex-col" getFrom={() => swapFrom.current?.aside}>
               <SheetCanvas {...(split ? {} : { onWindows: openWindows, windowCount: windows.length })} {...(watermark === undefined ? {} : { watermark: watermark?.text ?? "" })} {...(watermark ? { watermarkStyle: watermark } : {})} bounds={dielineViewBox(shown, 22)} watermarkClip={shown.cutLoops.map(outlinePathD).join(" ")} src={src} toggles={toggles} toggleDefs={toggleDefs} onToggles={setToggles} legend={legend} onHoverMm={hoverAt} {...pieceMarks} />
@@ -921,7 +973,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
             <p className="p-6 text-sm text-muted-foreground">Enter valid dimensions to see the dieline.</p>
           )}
           {!result.geo && shown ? <p role="status" className="border-t px-4 py-1.5 text-xs text-destructive">Showing the last valid shape.</p> : null}
-          <SkeletonOverlay show={sw.switching && !quickPair} tab={sw.tab} pct={splitPct} />
+          <SkeletonOverlay show={sw.switching && !quickPair} tab={sw.tab} pct={splitPct} {...(split ? { right: "sheet" as const } : {})} />
         </main>
 
         {/* Right: 3D + file formats */}

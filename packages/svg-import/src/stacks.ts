@@ -14,7 +14,7 @@ export interface PieceStack {
 }
 
 /** How far (mm) a line of a board may be from the line of the paper it belongs to: a paper turns around the thickness of the board. */
-const TOLERANCE = 4.5;
+const reachOf = (thickness: number) => 4.5 + Math.max(0, thickness - 2) * 2.75;
 /** Two lines this close are one. */
 const SAME = 0.3;
 
@@ -47,7 +47,9 @@ function linesOf(p: PieceDrawing, axis: Axis): Lines {
   add(p.crease, across * 0.1);
   const folds = distinct(at);
   at = [0, size(p, axis), ...folds];
-  add(p.cut, across * 0.5);
+  // The sides of a window say nothing: how long they are beside the piece differs between a board and its paper.
+  const window = ({ pts, closed }: PieceDrawing["cut"][number]) => closed && [0, 1].every((k) => pts.every((v, i) => i % 2 !== k || (v > SAME && v < size(p, k as Axis) - SAME)));
+  add(p.cut.filter((l) => !window(l)), across * 0.5);
   return { folds, all: distinct(at) };
 }
 
@@ -65,14 +67,14 @@ const nearest = (lines: readonly number[], at: number) => lines.reduce((q, a) =>
  * Where a board can lie on a paper along one axis, from the best place down: every fold line of the board (its ends, when it has no folds) meets
  * a line of the paper, and so do most of its other lines. `room` = how much longer the paper is.
  */
-function shifts(board: Lines, paper: Lines, length: number, room: number, plain: boolean): Shift[] {
+function shifts(board: Lines, paper: Lines, length: number, room: number, plain: boolean, reach: number): Shift[] {
   const out: Shift[] = [];
   const must = plain ? [0, length] : board.folds;
   // A paper that does not reach all around (a wall without paper) may leave a part of a folded board bare.
-  const bare = board.folds.length > 1 ? length * 0.3 : TOLERANCE;
+  const bare = board.folds.length > 1 ? length * 0.3 : reach;
   for (const start of [room / 2, ...board.all.flatMap((b) => paper.all.map((a) => a - b))]) {
-    const off = board.all.map((b) => nearest(paper.all, b + start)).filter((v) => Math.abs(v) <= TOLERANCE);
-    if (off.length < 2 || off.length < board.all.length * 0.6 || must.some((b) => Math.abs(nearest(paper.all, b + start)) > TOLERANCE)) continue;
+    const off = board.all.map((b) => nearest(paper.all, b + start)).filter((v) => Math.abs(v) <= reach);
+    if (off.length < 2 || off.length < board.all.length * 0.6 || must.some((b) => Math.abs(nearest(paper.all, b + start)) > reach)) continue;
     const mid = (Math.min(...off) + Math.max(...off)) / 2;
     const at = start + mid;
     if (at < Math.min(0, room) - bare || at > Math.max(0, room) + bare) continue;
@@ -97,9 +99,9 @@ function holds(paper: PieceDrawing, x: number, y: number): boolean {
 }
 
 /** The place of a board on the paper that wraps it, or null. `taken` = the boards that lie on this paper already. */
-function onPaper(board: PieceDrawing, paper: PieceDrawing, taken: readonly Area[]): { x: number; y: number; worst: number } | null {
+function onPaper(board: PieceDrawing, paper: PieceDrawing, taken: readonly Area[], reach: number): { x: number; y: number; worst: number } | null {
   const plain = board.crease.length === 0;
-  const along = (axis: Axis) => shifts(linesOf(board, axis), linesOf(paper, axis), size(board, axis), size(paper, axis) - size(board, axis), plain);
+  const along = (axis: Axis) => shifts(linesOf(board, axis), linesOf(paper, axis), size(board, axis), size(paper, axis) - size(board, axis), plain, reach);
   const xs = along(0);
   const ys = xs.length > 0 ? along(1) : [];
   let best: { x: number; y: number; met: number; worst: number } | null = null;
@@ -118,9 +120,9 @@ function onPaper(board: PieceDrawing, paper: PieceDrawing, taken: readonly Area[
 }
 
 /** Shift of an inside paper on a board along one axis: by its fold lines; without any, the middle of the board's widest panel. */
-function insideShift(paper: PieceDrawing, board: PieceDrawing, axis: Axis): Shift | null {
+function insideShift(paper: PieceDrawing, board: PieceDrawing, axis: Axis, reach: number): Shift | null {
   const [p, b] = [size(paper, axis), size(board, axis)];
-  if (p > b + TOLERANCE) return null;
+  if (p > b + reach) return null;
   const { folds } = linesOf(paper, axis);
   const lines = linesOf(board, axis).all;
   if (folds.length > 0) {
@@ -128,9 +130,9 @@ function insideShift(paper: PieceDrawing, board: PieceDrawing, axis: Axis): Shif
     for (const f of folds) {
       for (const l of lines) {
         const off = folds.map((v) => nearest(lines, v + l - f));
-        if (off.some((v) => Math.abs(v) > TOLERANCE)) continue;
+        if (off.some((v) => Math.abs(v) > reach)) continue;
         const at = l - f + (Math.min(...off) + Math.max(...off)) / 2;
-        if (at < -TOLERANCE || at + p > b + TOLERANCE) continue;
+        if (at < -reach || at + p > b + reach) continue;
         const worst = (Math.max(...off) - Math.min(...off)) / 2;
         if (!best || worst < best.worst) best = { at, met: folds.length, worst };
       }
@@ -141,14 +143,16 @@ function insideShift(paper: PieceDrawing, board: PieceDrawing, axis: Axis): Shif
   for (let i = 0; i + 1 < lines.length; i++) if (lines[i + 1]! - lines[i]! > lines[k + 1]! - lines[k]! + SAME) k = i;
   const panel = lines[k + 1]! - lines[k]!;
   // Wider than the widest panel: it covers more than one of them, so it goes in the middle of the board.
-  return { at: p <= panel + TOLERANCE ? (lines[k]! + lines[k + 1]! - p) / 2 : (b - p) / 2, met: 0, worst: 0 };
+  return { at: p <= panel + reach ? (lines[k]! + lines[k + 1]! - p) / 2 : (b - p) / 2, met: 0, worst: 0 };
 }
 
 /**
  * Lay the pieces of a split template on each other. The lines decide, not the number of pieces: a board goes on the paper whose fold lines run
  * along its own, with the papers of its own group first (a few drawings name the wrong part). What fits nowhere stays alone.
+ * `thickness` = of the boards, mm.
  */
-export function stackPieces(pieces: readonly PieceDrawing[]): PieceStack[] {
+export function stackPieces(pieces: readonly PieceDrawing[], thickness = 2): PieceStack[] {
+  const reach = reachOf(thickness);
   const byArea = (a: PieceDrawing, b: PieceDrawing) => b.w * b.h - a.w * a.h;
   const boards = pieces.filter((p) => p.kind === "board").sort(byArea);
   const papers = pieces.filter((p) => p.kind === "outside");
@@ -161,7 +165,7 @@ export function stackPieces(pieces: readonly PieceDrawing[]): PieceStack[] {
       for (const paper of papers) {
         const there = on.get(paper) ?? [];
         if (own ? paper.group !== board.group : there.length > 0) continue;
-        const spot = onPaper(board, paper, there.map((q) => ({ x: q.x, y: q.y, w: q.piece.w, h: q.piece.h })));
+        const spot = onPaper(board, paper, there.map((q) => ({ x: q.x, y: q.y, w: q.piece.w, h: q.piece.h })), reach);
         if (spot && (!best || spot.worst < best.worst)) best = { paper, ...spot };
       }
       if (!best) continue;
@@ -186,8 +190,8 @@ export function stackPieces(pieces: readonly PieceDrawing[]): PieceStack[] {
     let best: { board: PieceDrawing; x: number; y: number; worst: number } | null = null;
     for (const board of boards) {
       if (board.group !== paper.group) continue;
-      const x = insideShift(paper, board, 0);
-      const y = insideShift(paper, board, 1);
+      const x = insideShift(paper, board, 0, reach);
+      const y = insideShift(paper, board, 1, reach);
       const worst = x && y ? Math.max(x.worst, y.worst) : Infinity;
       if (x && y && (!best || worst < best.worst)) best = { board, x: x.at, y: y.at, worst };
     }

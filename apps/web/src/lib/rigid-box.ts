@@ -1,5 +1,6 @@
 import { detectFoldSetup, type DielineGeometry, type FlatDieline, type FoldPart, type Hinge, type Panel, type PartRest, type Vec2 } from "@packaging/dieline-engine";
-import { stackPieces, type FlatDielineData, type PieceDrawing, type SheetPiece } from "@packaging/svg-import";
+import { stackPieces, type PieceDrawing } from "@packaging/svg-import";
+import { splitSheet, type ImportedLike } from "./split-sheet";
 import { layoutStacks, sheetDrawings } from "./split-view";
 
 /**
@@ -215,7 +216,7 @@ function bookBox(tray: Tray, cover: Body, t: number): Assembly | null {
   const middle = (row.length - 1) / 2;
   const off = (i: number) => Math.abs(row[i]!.size - (tray.height + 2.5 * t)) + Math.abs(i - middle) / 10;
   const spine = row.slice(1, -1).map((_, i) => i + 1).reduce((a, b) => (off(b) < off(a) ? b : a));
-  if (row[spine]!.size < tray.height || row[spine]!.size > tray.height + 8 * t) return null;
+  if (row[spine]!.size < tray.height || row[spine]!.size > tray.height + 4 * t + 8) return null;
   // The panels next to it are the bottom and the top. The bottom is the one at the end, or the one with the shorter flap.
   const flap = (i: number) => (row[i]?.size ?? 0);
   const bottom = flap(spine + 2) <= flap(spine - 2) ? spine + 1 : spine - 1;
@@ -242,7 +243,7 @@ function bookBox(tray: Tray, cover: Body, t: number): Assembly | null {
 
 /** The 3D box of a split template, or null when its kind of box is not known yet. `pieces` in the order of the file. */
 export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THICKNESS): RigidBox | null {
-  const { cells } = layoutStacks(stackPieces(pieces));
+  const { cells } = layoutStacks(stackPieces(pieces, thickness));
   const bodies: Body[] = [];
   const marks: Vec2[] = [];
   for (const c of cells) {
@@ -306,8 +307,9 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
 export const rigidStops = (box: RigidBox) => [{ label: "Flat", at: 0 }, { label: "Open", at: box.openAt }, { label: "Closed", at: 1 }];
 
 /** The 3D box of a template as the pages load it, for the sheet they generated. Null for an ordinary dieline and for boxes that cannot be put together yet. */
-export function rigidBoxOf(imported: { flat: unknown; pieces?: readonly SheetPiece[] | null } | null | undefined, sheet: DielineGeometry | null): RigidBox | null {
+export function rigidBoxOf(imported: ImportedLike | null | undefined, sheet: DielineGeometry | null): RigidBox | null {
   const width = (sheet?.params as { width?: unknown } | undefined)?.width;
   if (!imported?.pieces?.length || typeof width !== "number") return null;
-  return rigidBox(sheetDrawings(imported.flat as FlatDielineData, imported.pieces, width));
+  const { flat, pieces, thickness } = splitSheet(imported, sheet!.params as Record<string, unknown>);
+  return rigidBox(sheetDrawings(flat, pieces, width), thickness);
 }

@@ -345,7 +345,13 @@ export function ThicknessField({
   sizeMode,
   error,
   onChange,
+  step = 0.1,
+  help,
 }: {
+  /** What one press on the buttons adds, mm. */
+  step?: number;
+  /** Replaces the text behind the help icon. */
+  help?: string;
   /** "manufacture" or "inner": only inner lets the thickness change the sheet. */
   sizeMode?: string;
   /** The engine's thickness parameter (limits in mm). */
@@ -360,7 +366,7 @@ export function ThicknessField({
   const [draft, setDraft] = useState<string | null>(null);
   const locked = grade?.fixed ?? false;
   const mm = Number(value);
-  const stepMm = unit === "mm" ? 0.1 : MM_PER_INCH * 0.004;
+  const stepMm = unit === "mm" || step !== 0.1 ? step : MM_PER_INCH * 0.004;
   const digits = unit === "in" ? 4 : 3; // a board is a fraction of a millimetre: show a digit or two more than a length
   const bump = (dir: 1 | -1) => {
     const base = Number.isFinite(mm) ? mm : (grade?.thickness ?? p.min);
@@ -377,11 +383,11 @@ export function ThicknessField({
           {locked ? "Thickness" : "Custom thickness"}
           {grade?.suggest ? <span className="font-normal text-muted-foreground"> ({fmtRange(grade.suggest, unit)})</span> : null}
         </label>
-        <FieldHelp label="Thickness">{(locked ? "Set by the material. " : "") +
+        <FieldHelp label="Thickness">{help ?? ((locked ? "Set by the material. " : "") +
             "A thicker board moves the fold lines outward, so the flat sheet and the 3D box both change and the inside of the box stays the same. " +
             (sizeMode === "inner"
               ? "Sizes you type are the inside of the box."
-              : "A size you type is taken as the fold-to-fold size, so it does not move. Clear it to follow the thickness.")}
+              : "A size you type is taken as the fold-to-fold size, so it does not move. Clear it to follow the thickness."))}
         </FieldHelp>
       </div>
       <div className="flex items-center gap-2">
