@@ -42,7 +42,7 @@ export async function renderArtwork(
   const idx = anchorIndex(geo);
 
   const visible = artwork.objects.filter((o) => o.visible);
-  await Promise.all(visible.map((o) => (o.type === "text" ? ensureFont(o.fontFamily, o.fontWeight, o.fontStyle) : null)));
+  await Promise.all(visible.map((o) => (o.type === "text" ? ensureFont(o.fontFamily, o.fontWeight, o.fontStyle, o.text) : null)));
   const objects = (await Promise.allSettled(visible.map((o) => toFabric(o, idx)))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 
   // Objects render on a transparent canvas, so the board colour and the box background can sit under them.

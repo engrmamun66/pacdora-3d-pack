@@ -3,7 +3,7 @@
  * It does what a super admin does on the Add template page: read the SVG, leave out the size arrows, give every line a role,
  * detect the 3D fold (or the separate pieces of a rigid box), choose the categories. The template starts as a Draft.
  * Finished templates go to another site with Export and Import on the admin's Templates page.
- * Address, categories and "imported" come from docs/svg-templates-mapping.md.
+ * Address, categories and "imported" come from docs/svg-templates-mapping.md. A split template always gets SPLIT_CATEGORY.
  * A template that is not in the database is made again, also when the mapping says "imported".
  *   npm run db:import-svg -w web -- <file name>
  *   npm run db:import-svg -w web -- --list <start-from> <limit>   (imports nothing: which rows are in the database)
@@ -14,7 +14,7 @@ import { config } from "dotenv";
 import { Client } from "pg";
 import { detectFoldSetup, type FlatDieline } from "@packaging/dieline-engine";
 import { excludePaths, findPieces, importSvg, looksSplit, stripAppLayers, suggestRoles, toFlatDieline } from "@packaging/svg-import";
-import { SEED_CATEGORIES } from "../src/lib/category-data";
+import { SEED_CATEGORIES, SPLIT_CATEGORY } from "../src/lib/category-data";
 import { slugify } from "../src/lib/slug";
 import { colorRoles, parseSvgColors } from "../src/lib/svg-colors";
 import { markImported, parseMapping, templateNameAndSlug } from "../src/lib/svg-template-file";
@@ -110,6 +110,8 @@ async function main() {
       ? `${geometry.fold.panels.length} panels, ${geometry.fold.hinges.length} folds`
       : `none, flat only (${withFold && !withFold.ok ? withFold.message : "no panels found"})`;
 
+    const categories = geometry.pieces ? [SPLIT_CATEGORY] : row.categories;
+
     // All or nothing: the template with its categories.
     await db.query("BEGIN");
     try {
@@ -118,7 +120,7 @@ async function main() {
          VALUES ($1, 'svg-import', $2, 'imported', '', $3, 1, '{}', 'draft', false, 'svg', $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)`,
         [slug, name, row.url, JSON.stringify(geometry), geometry.dieline.widthMm, geometry.dieline.heightMm, thumbnail, geometry.fold !== null, geometry.pieces?.length ?? 0],
       );
-      for (const c of row.categories) {
+      for (const c of categories) {
         const order = (SEED_CATEGORIES[c.kind].findIndex((n) => slugify(n) === c.slug) + 1) * 10;
         await db.query(`INSERT INTO "template_category" ("id", "kind", "slug", "name", "sortOrder", "updatedAt") VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP) ON CONFLICT ("kind", "slug") DO NOTHING`, [`seed-${c.kind}-${c.slug}`, c.kind, c.slug, c.name, order]);
         await db.query(`INSERT INTO "_TemplateToTemplateCategory" ("A", "B") SELECT $1, "id" FROM "template_category" WHERE "kind" = $2 AND "slug" = $3`, [slug, c.kind, c.slug]);
@@ -135,7 +137,7 @@ name        ${name}
 address     ${slug}${renamed ? "\nnote        The file carries the title of another page, so the name comes from its URL." : ""}
 ${row.imported ? "note        Made again: the mapping said imported, but the template was not in the database.\n" : ""}size        ${geometry.dieline.widthMm.toFixed(1)} x ${geometry.dieline.heightMm.toFixed(1)} mm (flat sheet)
 ${geometry.pieces ? `pieces      ${geometry.pieces.length}, cut on their own: ${[...new Set(geometry.pieces.map((p) => p.group))].join(", ")}\n` : ""}3D fold     ${foldNote}
-categories  ${row.categories.map((c) => c.name).join(", ")}
+categories  ${categories.map((c) => c.name).join(", ")}
 status      Draft
 source      ${row.url}
 edit        /doraadmin/templates/${slug}/edit`);

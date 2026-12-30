@@ -20,3 +20,6 @@ export const SEED_CATEGORIES: Record<CategoryKind, string[]> = {
     "Sleeves", "Folders", "Cards & Tags", "Polygonal Boxes", "Sphere Boxes", "Triangle Boxes", "Pouches", "Others",
   ],
 };
+
+/** A split template (a box of several separate pieces) always gets this category, and only this one. */
+export const SPLIT_CATEGORY = { kind: "model", slug: "storage-boxes", name: "Storage Boxes" } as const satisfies { kind: CategoryKind; slug: string; name: string };

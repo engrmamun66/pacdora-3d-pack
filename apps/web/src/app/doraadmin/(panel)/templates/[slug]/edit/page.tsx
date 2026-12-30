@@ -18,7 +18,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
   if (slug.length > 80) notFound();
   const [t, categories] = await Promise.all([
     db.template.findUnique({ where: { id: slug }, select: { id: true, name: true, description: true, sourceUrl: true, status: true, published: true, sortOrder: true, defaultThickness: true, generatorId: true, backgroundKey: true, viewSettings: true, windows: true, updatedAt: true, source: true, geometry: true, categories: { select: { id: true } } } }),
-    db.templateCategory.findMany({ orderBy: [{ kind: "asc" }, { sortOrder: "asc" }, { name: "asc" }], select: { id: true, kind: true, name: true } }),
+    db.templateCategory.findMany({ orderBy: [{ kind: "asc" }, { sortOrder: "asc" }, { name: "asc" }], select: { id: true, kind: true, slug: true, name: true } }),
   ]);
   if (!t) notFound();
   const g = t.source === "svg" ? (t.geometry as unknown as { dieline: ImportedDieline; full?: ImportedDieline; excluded?: number[]; roles: Record<string, Role>; options: { unit: "auto" | "mm" | "cm" | "in" | "pt" | "px"; scale: number; pxPerInch: number }; fold?: FoldSetup | null; referenceStyles?: string[]; pieces?: DielinePiece[] } | null) : null;
@@ -36,7 +36,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
         svgColors={svgColors}
         watermark={watermark}
         version={t.updatedAt.getTime()}
-        categories={categories.map((c) => ({ id: c.id, kind: c.kind as "use" | "model", name: c.name }))}
+        categories={categories.map((c) => ({ id: c.id, kind: c.kind as "use" | "model", slug: c.slug, name: c.name }))}
         initial={{
           slug: t.id,
           name: t.name,

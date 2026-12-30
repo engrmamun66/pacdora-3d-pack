@@ -21,6 +21,8 @@ An SVG counts as split only when it has at least two such groups that do not lie
 
 Files that are downloaded go to `assets/svg-templates/split/`. `/import-svg` looks there too.
 
+A split template always gets the category **Storage Boxes** and no other (`SPLIT_CATEGORY` in `apps/web/src/lib/category-data.ts`). The importer does it, and the page "Add template" selects it as soon as a split file is chosen.
+
 ## Merged view
 `stackPieces` finds where each piece lies, from the lines only:
 1. A board lies on the outside paper whose fold lines meet its own (4.5 mm of play for the board thickness). A board without folds must have paper under all four corners. The own part of the box is tried first.

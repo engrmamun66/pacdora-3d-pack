@@ -6,6 +6,7 @@ import { type Artwork, type ArtworkObject, type BoxBackground, type FaceColor, M
 import { panelFillPath, paintFaces } from "@/lib/panel-fill";
 import { panelAt as panelUnder, panelShapes, type PanelShape } from "@/lib/panel-hit";
 import { loadBackgroundImage, paintBackground } from "./background";
+import "./fonts"; // here, next to ensureFont: every page that draws a design needs them, not only the editor
 import { applyLock, assetUrl, fromFabric, metaOf, retag, toFabric } from "./fabric-map";
 import { installSelectionStyle, styleFrame } from "./selection-style";
 
@@ -62,11 +63,11 @@ const polyPath = (poly: readonly { x: number; y: number }[]) => {
   return p;
 };
 
-/** Loads a font face before Fabric measures text with it. */
-export async function ensureFont(family: string, weight: string, style: string) {
+/** Loads a font face before Fabric measures text with it. The files are split by script: `text` brings the ones its letters need (default: Latin). */
+export async function ensureFont(family: string, weight: string, style: string, text?: string) {
   if (typeof document === "undefined" || !document.fonts) return;
   try {
-    await document.fonts.load(`${style} ${weight === "bold" ? 700 : 400} 16px "${family}"`);
+    await document.fonts.load(`${style} ${weight === "bold" ? 700 : 400} 16px "${family}"`, text);
   } catch {
     /* the browser falls back to another font; text stays editable */
   }
@@ -879,7 +880,7 @@ export class EditorController {
     this.busy = true;
     try {
       await Promise.all(
-        artwork.objects.filter((o) => o.type === "text").map((o) => o.type === "text" && ensureFont(o.fontFamily, o.fontWeight, o.fontStyle)),
+        artwork.objects.filter((o) => o.type === "text").map((o) => o.type === "text" && ensureFont(o.fontFamily, o.fontWeight, o.fontStyle, o.text)),
       );
       const objs = await Promise.all(artwork.objects.map((o) => this.create(o)));
       await this.applyBackgrounds(backgroundsOf(artwork));
@@ -1157,7 +1158,7 @@ export class EditorController {
       return;
     }
     const next = parsed.data;
-    if (next.type === "text") await ensureFont(next.fontFamily, next.fontWeight, next.fontStyle);
+    if (next.type === "text") await ensureFont(next.fontFamily, next.fontWeight, next.fontStyle, next.text);
     const wasActive = this.canvas.getActiveObjects().includes(o);
     const index = this.canvas.getObjects().indexOf(o);
     const fresh = await this.create(next);

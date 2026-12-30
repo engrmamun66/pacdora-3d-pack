@@ -2,7 +2,6 @@
 
 import { isBackgroundCategory } from "@/lib/artwork-meta";
 import { notify } from "@/lib/notify";
-import "./fonts";
 import Link from "next/link";
 import { site } from "@/config/site";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

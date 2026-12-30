@@ -1,5 +1,6 @@
 "use client";
 
+import { SPLIT_CATEGORY } from "@/lib/category-data";
 import { templateNameFromFile } from "@/lib/template-name";
 import { createPref } from "@/lib/local-pref";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -79,6 +80,7 @@ export interface WizardInitial {
 export interface WizardCategory {
   id: string;
   kind: "use" | "model";
+  slug: string;
   name: string;
 }
 
@@ -337,6 +339,13 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     setLineEdits({});
     setSplitChoice(null);
     setPieceEdits({});
+    // A box of several pieces always goes to one category, whatever was chosen before the file.
+    const read = tryImport(t, opts);
+    const splitCategory = categories.find((c) => c.kind === SPLIT_CATEGORY.kind && c.slug === SPLIT_CATEGORY.slug);
+    if (read.ok && splitCategory && looksSplit(findPieces(read.dieline, { ...suggestRoles(read.dieline.styles), ...colorRoles(read.dieline.styles, svgColors) }))) {
+      setCategoryIds([splitCategory.id]);
+      notify.info(`Split template: category set to ${splitCategory.name}`);
+    }
     if (!name.trim() && mode === "create") {
       const guess = templateNameFromFile(file.name);
       setName(guess);
