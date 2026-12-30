@@ -106,7 +106,7 @@ export function FoldPreview({
   onPanelClick?: (id: string) => void;
   /** The unit the sizes tool (bottom right) shows; its own mm | in switch when absent. */
   unit?: "mm" | "in";
-  /** Board family (units.ts id): decides the look of the inside, the cut edge and the paper pattern. */
+  /** Board family, or the paper around hard boards (units.ts id): decides the look of the inside, the cut edge and the paper pattern. */
   materialId?: string;
   /** The paper pattern the customer picked for that board; none = the one of the site. */
   pattern?: string | null;
@@ -123,8 +123,8 @@ export function FoldPreview({
   color: string;
   viewRef: React.RefObject<CartonViewHandle | null>;
 }) {
-  const look = boardLookOf(materialId);
-  const paper = usePaperPattern(materialId, wrapped, pattern);
+  const look = wrapped ? { inside: color, edge: color, flute: false } : boardLookOf(materialId);
+  const paper = usePaperPattern(materialId, pattern);
   const anim = useRef<number | null>(null);
   const frame = useFollowFold(viewRef, geo, progress, stops !== undefined);
   const glide = (from: number, to: number, ms: number) => {
@@ -144,7 +144,7 @@ export function FoldPreview({
   const play = () => glide(progress >= 0.99 ? 0 : progress, 1, full);
   return (
     <section aria-label="3D preview" className={`relative overflow-hidden rounded-2xl border bg-muted/40 ${large ? "flex min-h-0 flex-1 flex-col" : "shrink-0"}`}>
-      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} {...(onPanelClick ? { onPanelClick } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={wrapped ? { color, wrapped: true } : { color: look.edge, flute: look.flute }} initialView={initialView} onReady={() => {
+      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} {...(onPanelClick ? { onPanelClick } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={{ color: look.edge, flute: look.flute, wrapped }} initialView={initialView} onReady={() => {
         if (stops) frame();
         onReady?.();
       }} />

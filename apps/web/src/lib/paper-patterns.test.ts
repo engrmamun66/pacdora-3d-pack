@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MATERIAL_TYPES } from "@/components/dielines/units";
-import { DEFAULT_PAPER_CHOICE, ORIGINAL, PAPER_FAMILIES, PAPER_PATTERNS, hasPattern, paperChoiceSchema, paperPatternOf, parsePaperChoice, patternsOf, wrapPaperOf } from "./paper-patterns";
+import { DEFAULT_PAPER_CHOICE, ORIGINAL, PAPER_FAMILIES, PAPER_PATTERNS, hasPattern, paperChoiceSchema, paperPatternOf, parsePaperChoice, patternsOf } from "./paper-patterns";
 
 describe("paper patterns", () => {
   it("every board family has patterns", () => {
@@ -66,9 +66,5 @@ describe("paper patterns", () => {
     expect(hasPattern(undefined, "original")).toBe(false);
     expect(patternsOf("corrugated").map((p) => p.id)).toContain("washboard");
     expect(patternsOf("no-such-board")).toEqual([]);
-  });
-
-  it("a board wrapped in paper has nothing of the board's pattern painted on it", () => {
-    for (const f of [...PAPER_FAMILIES, undefined]) expect(wrapPaperOf(f)).toMatchObject({ colour: null, relief: "old-relief" });
   });
 });

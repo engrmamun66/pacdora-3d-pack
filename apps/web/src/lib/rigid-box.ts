@@ -17,8 +17,6 @@ export { closeBridges } from "./rigid-boards";
 
 /** Usual grey board of rigid boxes, mm. */
 export const RIGID_THICKNESS = 2;
-/** The paper around the boards in the 3D view, until it has a design. */
-export const WRAP_COLOR = "#e4dccd";
 
 export interface RigidBox {
   /** The boards, laid out as in the Merged view, with their folds. Only what the 3D view needs is filled in. */

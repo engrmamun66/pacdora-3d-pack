@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateDieline, type DielineGeometry } from "@packaging/dieline-engine";
 import { MATERIAL_TYPES } from "@/components/dielines/units";
-import { boardColors, boardLookOf, boardOf } from "./board-look";
+import { boardColors, boardLookOf, boardOf, wrapOf } from "./board-look";
 
 const geo = generateDieline("tuck-end-carton", { width: 100, depth: 50, height: 150 });
 const thick = (thickness: unknown): DielineGeometry => ({ ...geo, params: { thickness } });
@@ -31,5 +31,10 @@ describe("board look", () => {
 
   it("a dieline without a thickness is paper-thin white card", () => {
     for (const t of [undefined, 0, "x"]) expect(boardOf(thick(t))).toMatchObject({ thickness: 0, look: boardLookOf("white-paperboard") });
+  });
+
+  it("the paper around hard boards is seen inside and on the edges too", () => {
+    expect(wrapOf("kraft-paperboard")).toMatchObject({ family: "kraft-paperboard", color: "#c6a47c", look: { inside: "#c6a47c", edge: "#c6a47c", flute: false } });
+    for (const none of [null, undefined, "corrugated"]) expect(boardColors({}, wrapOf(none))).toEqual({ outside: "#fcfcfc", inside: "#fcfcfc" });
   });
 });

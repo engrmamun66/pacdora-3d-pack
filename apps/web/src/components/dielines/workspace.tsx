@@ -3,7 +3,7 @@
 import { useActionState, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Box, CircleAlert, CircleEllipsis, Ruler, type LucideIcon } from "lucide-react";
-import { ParamValidationError, applyWindows, type WatermarkSpec, type WindowSpec, creaseSizesOf, scaleImportedPaths, THICKNESS_RANGE, getGenerator, type DielineGeometry, type FlatDieline, type FoldSetup, type ParamDescriptor, type ParamGroup } from "@packaging/dieline-engine";
+import { ParamValidationError, applyWindows, type WatermarkSpec, type WindowSpec, creaseSizesOf, scaleImportedPaths, getGenerator, type DielineGeometry, type FlatDieline, type FoldSetup, type ParamDescriptor, type ParamGroup } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
 import { STYLE, dielineViewBox, outlinePathD, renderDielineSvg } from "@packaging/render-svg";
 import { notify } from "@/lib/notify";
@@ -16,7 +16,7 @@ import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { panelAt, panelShapes } from "@/lib/panel-hit";
 import { computeParamPanels, type ParamPanels } from "@/lib/param-panels";
 import { MERGED_VIEW, withViewTab, type ViewTab } from "@/lib/view-tab";
-import { rigidBoxOf, rigidStops, WRAP_COLOR } from "@/lib/rigid-box";
+import { rigidBoxOf, rigidStops } from "@/lib/rigid-box";
 import { PIECE_LOOK, linesPath, sheetDrawings } from "@/lib/split-view";
 import { importedGenerator, splitSheet, splitSizes } from "@/lib/split-sheet";
 import { DielineInfo } from "./dieline-info";
@@ -34,7 +34,7 @@ import { MaterialPicker, ParamField, ThicknessField } from "./settings-fields";
 import { DIELINE_TOGGLES, SheetCanvas, type ViewToggles } from "./sheet-canvas";
 import { DOWNLOAD_FORMATS, FormatCard, FoldPreview, type DownloadFormat } from "./side-cards";
 import { PatternPicker } from "./pattern-picker";
-import { materialsFor, openingMaterial, toDisplay, withUnitLabels, type MaterialChoice, type Unit } from "./units";
+import { materialsFor, openingMaterial, openingPaper, toDisplay, withUnitLabels, WRAP_PAPERS, type MaterialChoice, type Unit } from "./units";
 
 type Values = Record<string, string>;
 type Mode = { kind: "create"; presetId: string } | { kind: "edit"; projectId: string };
@@ -128,10 +128,11 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   const [toggles, setToggles] = useState<ViewToggles>({ bleed: true, safe: false, glue: true, dimensions: true, partSizes: true, labels: Boolean(imported?.pieces), reference: false });
   const [progress, setProgress] = useState(initialView?.progress ?? 1);
   const thickness = gen.params.find((p): p is ParamDescriptor & { kind: "number" } => p.key === "thickness" && p.kind === "number");
-  // A box in separate pieces has a hard board of its own thickness; its look in 3D still comes from the material list.
-  const materialTypes = useMemo(() => (thickness ? materialsFor(thickness.min, thickness.max) : imported?.pieces ? materialsFor(THICKNESS_RANGE.min, THICKNESS_RANGE.max) : []), [thickness, imported]);
+  // The material of a box in separate pieces is the paper around it; its hard board has a thickness of its own.
+  const materialTypes = useMemo(() => (imported?.pieces ? WRAP_PAPERS : thickness ? materialsFor(thickness.min, thickness.max) : []), [thickness, imported]);
   const board = gen.params.find((p): p is ParamDescriptor & { kind: "number" } => p.key === "board" && p.kind === "number");
   const [material, setMaterial] = useState(() => {
+    if (imported?.pieces) return openingPaper(initialMaterial);
     const t = Number(initialParams.thickness);
     return openingMaterial(initialMaterial, Number.isFinite(t) && t > 0 ? t : 0.5, materialTypes.length ? materialTypes : undefined);
   });
@@ -328,12 +329,12 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     const g = materialTypes.find((x) => x.id === typeId)?.grades.find((x) => x.id === gradeId);
     if (!g) return;
     setMaterial({ typeId, gradeId });
-    setThickness(g.thickness);
+    if (!split) setThickness(g.thickness);
   };
   const boardColor = materialType?.color ?? "#c9a574";
   const pattern = (materialType && patterns[materialType.id]) ?? null;
   /** Sent with a save, so the design page and the shared pages show the same board. */
-  const materialField = !split && hasThickness && materialType && materialGrade ? `${materialType.id}/${materialGrade.id}` : "";
+  const materialField = (split || hasThickness) && materialType && materialGrade ? `${materialType.id}/${materialGrade.id}` : "";
 
   const formData = (projectId?: string) => {
     const fd = new FormData();
@@ -662,7 +663,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
     </div>
   );
   const stageBox = split && rigid
-    ? { geo: rigid.geo, thickness: rigid.thickness, color: WRAP_COLOR, wrapped: true, stops: rigidStops(rigid), onPanelHover: lightBoard }
+    ? { geo: rigid.geo, thickness: rigid.thickness, wrapped: true, stops: rigidStops(rigid), onPanelHover: lightBoard }
     : null;
   /** A split template: the name over every piece, and the piece under the mouse (on the sheet or in the list) lit. */
   const pieceMarks = split
@@ -680,6 +681,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   const typedAllowance = Number(values.allowanceFactor);
   const allowance = (values.allowanceFactor ?? "").trim() !== "" && Number.isFinite(typedAllowance) ? typedAllowance : 1;
   const [bw, bd, bh, bt] = [num("width"), num("depth"), num("height"), num("thickness")];
+  const patternPicker = materialType ? <PatternPicker family={materialType.id} picked={pattern} color={boardColor} thickness={bt ?? 0} onPick={(id) => setPatterns((all) => ({ ...all, [materialType.id]: id }))} /> : null;
   const boxDims =
     bw !== null && bd !== null && bh !== null && bt !== null
       ? boxSizes([bw, bd, bh], typeof resolved.sizeMode === "string" ? resolved.sizeMode : "manufacture", bt, allowance)
@@ -829,11 +831,20 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
                     ) : null}
                   </section>
                 ) : null}
-                <section aria-labelledby="sec-pieces" className={`flex flex-col gap-3 ${board ? "border-t pt-5" : ""}`}>
-                  <div className="flex items-center justify-between">
-                    <h2 id="sec-pieces" className="font-semibold">{pieces.length} pieces</h2>
+                <section aria-labelledby="sec-material" className={`flex flex-col gap-3 ${board ? "border-t pt-5" : ""}`}>
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <h2 id="sec-material" className="font-semibold">Choose material</h2>
+                      <MaterialInfoButton />
+                    </div>
                     {board ? null : unitSwitch}
                   </div>
+                  <MaterialPicker types={materialTypes} typeId={material.typeId} gradeId={material.gradeId} unit={unit} onPick={pickMaterial} />
+                  {patternPicker}
+                  <p className="text-xs text-muted-foreground">The paper that is glued around the hard boards.</p>
+                </section>
+                <section aria-labelledby="sec-pieces" className="flex flex-col gap-3 border-t pt-5">
+                  <h2 id="sec-pieces" className="font-semibold">{pieces.length} pieces</h2>
                   <p className="text-xs text-muted-foreground">Every piece is cut on its own. The papers are then glued on the hard boards by hand.{board ? "" : " This box is made in one size."}</p>
                   <PieceList pieces={pieces} unit={unit} lit={litPiece ?? litBoard} onLit={setLitPiece} />
                 </section>
@@ -857,7 +868,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
                       <MaterialInfoButton />
                     </div>
                     <MaterialPicker types={materialTypes} typeId={material.typeId} gradeId={material.gradeId} unit={unit} onPick={pickMaterial} />
-                    {materialType ? <PatternPicker family={materialType.id} picked={pattern} color={boardColor} thickness={bt ?? 0} onPick={(id) => setPatterns((all) => ({ ...all, [materialType.id]: id }))} /> : null}
+                    {patternPicker}
                     <ThicknessField
                       p={thickness}
                       value={values.thickness || (typeof resolved.thickness === "number" ? String(resolved.thickness) : "")}

@@ -116,6 +116,17 @@ export const MATERIAL_TYPES: readonly MaterialType[] = [
   },
 ];
 
+/**
+ * The papers glued around a box of hard boards (a split template). There the material is this paper: the board under it is not seen and
+ * has a thickness field of its own. Each paper has the id of the board family it looks like, so it takes the look and the paper patterns
+ * of that family. The first one is the paper of a box nobody chose a paper for. The thickness is the caliper of the paper, to read only.
+ */
+export const WRAP_PAPERS: readonly MaterialType[] = [
+  { id: "art-paper", label: "Art paper", color: "#fcfcfc", grades: [fixed("wrap-ap-157", "157g art paper", 0.13), fixed("wrap-ap-128", "128g art paper", 0.11), fixed("wrap-ap-200", "200g art paper", 0.17)] },
+  { id: "white-paperboard", label: "Uncoated white paper", color: "#f6f5f2", grades: [fixed("wrap-wp-120", "120g uncoated white paper", 0.15), fixed("wrap-wp-150", "150g uncoated white paper", 0.18)] },
+  { id: "kraft-paperboard", label: "Kraft paper", color: "#c6a47c", grades: [fixed("wrap-kp-120", "120g kraft paper", 0.17), fixed("wrap-kp-100", "100g kraft paper", 0.14)] },
+];
+
 const trim = (n: number, digits: number) => String(Math.round(n * 10 ** digits) / 10 ** digits);
 
 /** A length in mm shown in the chosen unit: "0.27 mm" or "0.0106 in". */
@@ -164,7 +175,7 @@ export interface MaterialChoice {
 /** A material as sent with a form ("type/grade"), or null when there is no such material. */
 export function readMaterial(text: string): MaterialChoice | null {
   const [typeId, gradeId, ...more] = text.split("/");
-  const known = more.length === 0 && MATERIAL_TYPES.find((t) => t.id === typeId)?.grades.some((g) => g.id === gradeId);
+  const known = more.length === 0 && [...MATERIAL_TYPES, ...WRAP_PAPERS].some((t) => t.id === typeId && t.grades.some((g) => g.id === gradeId));
   return known ? { typeId: typeId!, gradeId: gradeId! } : null;
 }
 
@@ -172,4 +183,10 @@ export function readMaterial(text: string): MaterialChoice | null {
 export function openingMaterial(saved: MaterialChoice | null | undefined, thickness: number, types: readonly MaterialType[] = MATERIAL_TYPES): MaterialChoice {
   const grade = saved ? types.find((t) => t.id === saved.typeId)?.grades.find((g) => g.id === saved.gradeId) : undefined;
   return saved && grade && (!grade.fixed || Math.abs(grade.thickness - thickness) < 1e-9) ? saved : materialFor(thickness, types);
+}
+
+/** The paper a box of hard boards opens with: the one it was saved with, else the first. */
+export function openingPaper(saved: MaterialChoice | null | undefined): MaterialChoice {
+  const known = saved && WRAP_PAPERS.some((t) => t.id === saved.typeId && t.grades.some((g) => g.id === saved.gradeId));
+  return known ? saved : { typeId: WRAP_PAPERS[0]!.id, gradeId: WRAP_PAPERS[0]!.grades[0]!.id };
 }

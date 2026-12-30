@@ -5,7 +5,7 @@ A rigid box is not one sheet that folds. It is 1 to 4 mm hard board, cut in piec
 ## How a template is known to be split
 - Column `Template.splitPieces`: 0 = an ordinary template, else the number of pieces. The admin's Templates list shows it ("Split" column) and filters on it (source "Split (separate pieces)").
 - The pieces themselves are in the geometry JSON (`StoredGeometry.pieces`): name, kind, part of the box, and the numbers of the first and last line of the piece in the file.
-- A split template has no fold of its sheet, no material and no window holes. Its 3D box is worked out from the pieces, or set up by the admin (below).
+- A split template has no fold of its sheet and no window holes. Its material is the paper around the boards (below). Its 3D box is worked out from the pieces, or set up by the admin (below).
 - `StoredGeometry.flat.sizes` holds the numbers of the purple size arrows of the file (length, width, height). They only help to read the drawing (below).
 
 ## The file
@@ -84,6 +84,7 @@ Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another siz
 - The moving of a part to its place is a fold step of its own: `FoldPart.rest` in the engine (`fold-tree/types.ts`). The camera steps back while the boards lie apart (`viewer3d/follow-fold.ts`).
 
 ### How it looks
+- **Material** ("Choose material" on the dieline page) is the paper that is glued around the hard boards: `WRAP_PAPERS` in `components/dielines/units.ts`. The first one (white art paper) is what a box has until someone picks another. The thickness of the hard board is the field under the sizes; a paper does not change it. The choice is saved with the project (`template.material`), with its paper pattern (`docs/paper-patterns.md`), and the design page and the shared pages show it (`wrapOf`, `lib/board-look.ts`).
 - **Corners** (`rigid-corners.ts`). The drawing has the inside of the box, so between two boards that stand next to each other without a fold a corner of one board thickness stays open. One of them reaches over the edge of the other: the one further from the base, of two walls the one drawn longer, else the long one. Fingers as deep as the board is thick are filled; deeper cuts (for a thumb) stay. The flap of a cover that ends before the bottom stays short. Only the 3D box is changed, never the dieline.
 - **Folds** are sharp corners, and the paper goes around the edges of the boards (`wrappedEdges` of `buildCartonModel`). An ordinary carton keeps its round folds and bare edges.
 - **Light**: a wrapped box has softer light with less from above (`WRAPPED_LIGHT` in `carton-view.tsx`), so a white top shows on a white backdrop. The backdrop itself is Settings > 3D view.

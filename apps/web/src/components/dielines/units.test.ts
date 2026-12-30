@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUSTOM_GRADE, MATERIAL_TYPES, fmtLength, fmtRange, gradeLabel, toDisplay, materialFor, materialsFor, openingMaterial, readMaterial } from "./units";
+import { CUSTOM_GRADE, MATERIAL_TYPES, fmtLength, fmtRange, gradeLabel, toDisplay, materialFor, materialsFor, openingMaterial, openingPaper, readMaterial, WRAP_PAPERS } from "./units";
 
 describe("materials", () => {
   const grade = (type: string, id: string) => MATERIAL_TYPES.find((t) => t.id === type)!.grades.find((g) => g.id === id)!;
@@ -85,5 +85,24 @@ describe("toDisplay", () => {
     expect(toDisplay("abc", "mm")).toBe("abc");
     expect(toDisplay("0.33", "in", 4)).toBe("0.013");
     expect(toDisplay("0.325", "mm", 3)).toBe("0.325");
+  });
+
+  it("offers papers for boxes of hard boards, with the look of a board family but grades of their own", () => {
+    const families = MATERIAL_TYPES.map((t) => t.id);
+    const boards = MATERIAL_TYPES.flatMap((t) => t.grades.map((g) => g.id));
+    for (const p of WRAP_PAPERS) {
+      expect(families).toContain(p.id);
+      for (const g of p.grades) {
+        expect(boards).not.toContain(g.id);
+        expect(readMaterial(`${p.id}/${g.id}`)).toEqual({ typeId: p.id, gradeId: g.id });
+      }
+    }
+    expect(readMaterial("corrugated/wrap-kp-120")).toBeNull();
+  });
+
+  it("opens a box of hard boards with its saved paper, else with white art paper", () => {
+    const kraft = { typeId: "kraft-paperboard", gradeId: "wrap-kp-120", pattern: "ribbed" };
+    expect(openingPaper(kraft)).toBe(kraft);
+    for (const other of [null, undefined, { typeId: "corrugated", gradeId: "cb-e" }, { typeId: "art-paper", gradeId: "ap-350" }]) expect(openingPaper(other)).toEqual({ typeId: "art-paper", gradeId: "wrap-ap-157" });
   });
 });

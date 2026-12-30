@@ -12,7 +12,7 @@ import { patternsOf } from "@/lib/paper-patterns";
  */
 export function PatternPicker({ family, picked, color, thickness, onPick }: { family: string; picked: string | null; color: string; thickness: number; onPick: (id: string) => void }) {
   const uid = useId();
-  const shown = usePaperPattern(family, false, picked);
+  const shown = usePaperPattern(family, picked);
   const patterns = patternsOf(family);
   if (patterns.length < 2) return null;
   return (

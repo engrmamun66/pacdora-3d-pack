@@ -15,11 +15,12 @@ owner compares the patterns and chooses. A new look is a new pattern.
    longer exists falls back to Original (`parsePaperChoice`).
 3. **A 3D view gets its paper from the hook**, never from a constant: `paper={usePaperPattern(family)}` on `CartonView`. `family`
    is the material id (`boardOf(...).family` where there is no material picker). A view of a saved project also passes the pattern
-   picked for it: `usePaperPattern(family, wrapped, pattern)`.
+   picked for it: `usePaperPattern(family, pattern)`.
 4. **With a design on the box** the board under it comes from `renderArtwork`. Give it `paintBoard: paperUnder(paper, colour, thickness)`,
    or the pattern is missing there. Original gives `undefined` on purpose: a design always lay on a flat colour before.
-5. **Rigid boxes do not show the board's pattern** (`usePaperPattern(family, true)`): their boards are wrapped in paper, so the
-   board is not seen.
+5. **On a rigid box the family is the paper around the hard boards** (`wrapOf`, `lib/board-look.ts`; the papers are `WRAP_PAPERS` in
+   `components/dielines/units.ts`). A paper has the id of the board family it looks like, so it shows the pattern of that family. The
+   board under it is not seen. With a design on the box, give the pattern to `rigidPictures` as well.
 6. A pattern changes the surface only (grain, relief, shine). The board **colours** are in `components/dielines/units.ts`
    (outside) and `lib/board-look.ts` (inside, cut edge).
 7. All textures are drawn by our own code. No pictures from other sites.
@@ -52,7 +53,7 @@ The stored value is one id per family, for example
   page is open every material remembers its own pick; only the one of the chosen material is saved.
 - It goes on to the online design page (`Preview3D`), the shared pages (`PortalScene.pattern`) and the design kept with a 3D sample
   (`captureDesign`). A new page that shows a saved project must pass it too.
-- Not offered for boxes in separate pieces (their boards are wrapped, rule 5) and templates without a material.
+- For a box in separate pieces it is the pattern of the paper around the boards (rule 5). Not offered for templates without a material.
 
 ## The patterns
 

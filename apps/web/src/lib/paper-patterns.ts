@@ -123,10 +123,3 @@ export function paperPatternOf(family: string | undefined, choice: PaperChoice, 
   const all = PAPER_PATTERNS[family];
   return all.find((p) => p.id === picked) ?? all.find((p) => p.id === choice[family]) ?? all[0]!;
 }
-
-const wrapOf = (p: PaperPattern): PaperPattern => ({ ...p, id: "wrap", colour: null, strength: 0, relief: "old-relief" });
-const WRAPS = each((f) => wrapOf(PAPER_PATTERNS[f][0]!));
-const UNKNOWN_WRAP = wrapOf(UNKNOWN_PAPER);
-
-/** The paper around a hard board (a rigid box). The board is hidden under it, so the pattern chosen for the board does not count here. */
-export const wrapPaperOf = (family: string | undefined): PaperPattern => (isFamily(family) ? WRAPS[family] : UNKNOWN_WRAP);

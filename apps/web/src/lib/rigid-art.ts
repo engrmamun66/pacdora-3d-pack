@@ -1,5 +1,7 @@
 import type { RigidBox } from "./rigid-box";
 
+type PaintPaper = ((c: CanvasRenderingContext2D, w: number, h: number, pxPerMm: number) => void) | undefined;
+
 /** Part of a sheet (mm) a picture covers. */
 interface Rect {
   readonly minX: number;
@@ -11,8 +13,9 @@ interface Rect {
 /**
  * The design of a split template on its 3D box: every paper is cut out of the picture of the sheet and laid on its board, outside papers
  * on the outside, inside papers on the inside. `art` is the sheet with the design and nothing behind it, `rect` the part of the sheet it covers.
+ * `paper` paints the pattern of the paper over its colour (as `paperUnder` gives it).
  */
-export function rigidPictures(box: RigidBox, art: HTMLCanvasElement, rect: Rect, colors: { outside: string; inside: string }): { outside: HTMLCanvasElement; inside: HTMLCanvasElement; rect: Rect } {
+export function rigidPictures(box: RigidBox, art: HTMLCanvasElement, rect: Rect, colors: { outside: string; inside: string }, paper?: { outside?: PaintPaper; inside?: PaintPaper }): { outside: HTMLCanvasElement; inside: HTMLCanvasElement; rect: Rect } {
   const { min, max } = box.geo.cutBounds;
   const to: Rect = { minX: min.x - 2, minY: min.y - 2, width: max.x - min.x + 4, height: max.y - min.y + 4 };
   const px = art.width / rect.width;
@@ -39,6 +42,7 @@ export function rigidPictures(box: RigidBox, art: HTMLCanvasElement, rect: Rect,
         c.clip();
         c.fillStyle = colors.outside;
         c.fillRect(X(x), Y(y), aw * px, ah * px);
+        paper?.outside?.(c, c.canvas.width, c.canvas.height, px);
         c.transform(...flip);
         c.drawImage(art, (p.x - rect.minX) * px, (p.y - rect.minY) * px, p.w * px, p.h * px, X(p.toX), Y(p.toY), p.w * px, p.h * px);
         c.restore();
@@ -52,6 +56,7 @@ export function rigidPictures(box: RigidBox, art: HTMLCanvasElement, rect: Rect,
     const c = canvas.getContext("2d")!;
     c.fillStyle = colors[side];
     c.fillRect(0, 0, canvas.width, canvas.height);
+    paper?.[side]?.(c, canvas.width, canvas.height, px);
     if (side === "inside") turnIns(c);
     for (const p of box.prints) {
       if (p.side !== side) continue;

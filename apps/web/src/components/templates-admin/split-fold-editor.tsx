@@ -12,7 +12,8 @@ import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { assemblySteps, isHidden, nudgeItem, nudgeStep, partsOn, placeItem, seatOf, setLevel, setMainPart, setSeat, type AssemblyItem } from "@/lib/assembly-edit";
 import { confirmAction } from "@/lib/confirm";
 import { pieceMap, pieceNameOf, rootAt, rootsOf, setFront, setMainName, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
-import { drawnBoxOf, rigidBox, rigidStops, setupFits, WRAP_COLOR } from "@/lib/rigid-box";
+import { WRAP_PAPERS } from "@/components/dielines/units";
+import { drawnBoxOf, rigidBox, rigidStops, setupFits } from "@/lib/rigid-box";
 import { isTyping } from "@/lib/shortcut-target";
 import { InfoTip } from "./help-tip";
 
@@ -313,7 +314,7 @@ export function SplitFoldEditor({ source: given, assembly, onChange, watermark }
           <BoardsPicture setup={setup} stepOf={stepOf} selected={sel} lit={lit} onSelect={setSel} onLit={setLit} />
         </div>
         <div className="flex h-[28rem] min-w-0">
-          <FoldPreview large wrapped geo={shownBox.geo} thickness={shownBox.thickness} color={WRAP_COLOR} stops={rigidStops(shownBox)} progress={progress} onProgress={setProgress} watermark={watermark} viewRef={view} onPanelClick={setSel} />
+          <FoldPreview large wrapped geo={shownBox.geo} thickness={shownBox.thickness} materialId={WRAP_PAPERS[0]!.id} color={WRAP_PAPERS[0]!.color} stops={rigidStops(shownBox)} progress={progress} onProgress={setProgress} watermark={watermark} viewRef={view} onPanelClick={setSel} />
         </div>
       </div>
 

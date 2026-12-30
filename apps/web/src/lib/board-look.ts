@@ -1,5 +1,5 @@
 import type { DielineGeometry } from "@packaging/dieline-engine";
-import { MATERIAL_TYPES, materialFor } from "@/components/dielines/units";
+import { MATERIAL_TYPES, materialFor, WRAP_PAPERS } from "@/components/dielines/units";
 
 /**
  * How each board family looks in 3D: the colour of the unprinted inside, the cut edge of the board and whether the edge shows
@@ -44,6 +44,12 @@ export function boardOf(geo: DielineGeometry, materialId?: string | null): Board
   const thickness = Number.isFinite(t) && t > 0 ? t : 0;
   const type = MATERIAL_TYPES.find((m) => m.id === materialId) ?? MATERIAL_TYPES.find((m) => m.id === materialFor(thickness || 0.5).typeId);
   return { family: type?.id, thickness, color: type?.color ?? "#ffffff", look: boardLookOf(type?.id) };
+}
+
+/** The paper around a box of hard boards (a split template): the one saved with the project, else the usual one. The board under it is not seen, so its inside and its edges look like the paper. */
+export function wrapOf(materialId?: string | null): Board {
+  const paper = WRAP_PAPERS.find((m) => m.id === materialId) ?? WRAP_PAPERS[0]!;
+  return { family: paper.id, thickness: 0, color: paper.color, look: { inside: paper.color, edge: paper.color, flute: false } };
 }
 
 /** The colours a project's box is shown in: the ones the customer picked, else those of the board. */

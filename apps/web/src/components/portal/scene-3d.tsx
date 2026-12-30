@@ -10,7 +10,7 @@ import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-
 import { paperUnder } from "@/components/viewer3d/paper";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { SCENE_BACKDROP_CSS } from "@/lib/scene-backdrop";
-import { boardColors, boardOf } from "@/lib/board-look";
+import { boardColors, boardOf, wrapOf } from "@/lib/board-look";
 import { rigidPictures } from "@/lib/rigid-art";
 import { rigidBoxOf } from "@/lib/rigid-box";
 import { importedGenerator } from "@/lib/split-sheet";
@@ -47,13 +47,13 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     }
   }, [scene]);
 
-  const board = useMemo(() => (geo ? boardOf(geo, scene.material) : null), [geo, scene]);
-  const colors = board ? boardColors(scene.threeD, board) : null;
-  const sheetColor = colors?.outside;
   /** The box of a split template: `geo` is only the sheet with its pieces. */
   const rigid = useMemo(() => rigidBoxOf(scene.imported, geo), [scene, geo]);
+  const board = useMemo(() => (rigid ? wrapOf(scene.material) : geo ? boardOf(geo, scene.material) : null), [geo, rigid, scene]);
+  const colors = board ? boardColors(scene.threeD, board) : null;
+  const sheetColor = colors?.outside;
   const insideColor = rigid && colors ? colors.inside : "";
-  const paper = usePaperPattern(board?.family, rigid !== null, scene.pattern);
+  const paper = usePaperPattern(board?.family, scene.pattern);
   const thickness = board?.thickness ?? 0;
 
   useEffect(() => onFoldable(rigid !== null || (geo?.foldTree.hinges.length ?? 0) > 0), [geo, rigid, onFoldable]);
@@ -64,7 +64,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     renderArtwork(geo, scene.artwork, { pxPerMm: 6, background: rigid ? "transparent" : sheetColor, paintBoard: rigid ? undefined : paperUnder(paper, sheetColor, thickness) })
       .then((r) => {
         if (cancelled) return;
-        const made = rigid ? rigidPictures(rigid, r.canvas, r.rect, { outside: sheetColor, inside: insideColor }) : null;
+        const made = rigid ? rigidPictures(rigid, r.canvas, r.rect, { outside: sheetColor, inside: insideColor }, { outside: paperUnder(paper, sheetColor, 0), inside: paperUnder(paper, insideColor, 0) }) : null;
         setRaster(made ? { canvas: made.outside, inside: made.inside, rect: made.rect } : { canvas: r.canvas, rect: r.rect });
       })
       .catch(() => !cancelled && setFailed(true));

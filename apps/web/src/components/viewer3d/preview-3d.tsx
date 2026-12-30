@@ -10,7 +10,7 @@ import { CartonView, type CartonViewHandle } from "./carton-view";
 import { GridToggle } from "./grid-toggle";
 import { RotationControls } from "./rotation-controls";
 import { RangeSlider } from "@/components/ui/range-slider";
-import { boardColors, boardOf } from "@/lib/board-look";
+import { boardColors, boardOf, wrapOf } from "@/lib/board-look";
 import { paperUnder } from "./paper";
 import { usePaperPattern } from "./paper-pattern-provider";
 import type { LayoutItem } from "@/lib/scene-layout";
@@ -60,7 +60,7 @@ export function Preview3D({
   /** The box of a split template: `geo` is the sheet with its pieces, this is what they are put together to. */
   rigid?: RigidBox | null;
   artwork: Artwork;
-  /** The board family saved with the project; null = read it from the thickness. */
+  /** The board family saved with the project; null = read it from the thickness. For a split template the paper around its boards. */
   material?: string | null;
   /** The paper pattern saved with the project; null = the one of the site. */
   pattern?: string | null;
@@ -73,9 +73,9 @@ export function Preview3D({
   const localRef = useRef<CartonViewHandle>(null);
   const inner = viewRef ?? localRef;
   const anim = useRef<number | null>(null);
-  const board = useMemo(() => boardOf(geo, material), [geo, material]);
+  const board = useMemo(() => (rigid ? wrapOf(material) : boardOf(geo, material)), [geo, material, rigid]);
   const colors = boardColors(settings, board);
-  const paper = usePaperPattern(board.family, rigid !== null, pattern);
+  const paper = usePaperPattern(board.family, pattern);
   /** Only a box with papers inside has pictures there. */
   const rigidInside = rigid ? colors.inside : "";
   const frame = useFollowFold(inner, rigid?.geo ?? geo, progress, rigid !== null && !layoutId);
@@ -88,7 +88,7 @@ export function Preview3D({
       void renderArtwork(geo, artwork, { pxPerMm: 6, background: rigid ? "transparent" : colors.outside, paintBoard: rigid ? undefined : paperUnder(paper, colors.outside, board.thickness) }).then((r) => {
         if (cancelled) return;
         if (!rigid) return setRaster({ canvas: r.canvas, rect: r.rect });
-        const made = rigidPictures(rigid, r.canvas, r.rect, { outside: colors.outside, inside: rigidInside });
+        const made = rigidPictures(rigid, r.canvas, r.rect, { outside: colors.outside, inside: rigidInside }, { outside: paperUnder(paper, colors.outside, 0), inside: paperUnder(paper, rigidInside, 0) });
         setRaster({ canvas: made.outside, inside: made.inside, rect: made.rect });
       });
     }, 350);
