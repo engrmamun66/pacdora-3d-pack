@@ -18,7 +18,7 @@ import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type 
  * and the watermark on them. `rect` is the part of the flat sheet (mm) both cover. The inside has the watermark
  * mirrored, so it reads the right way from inside the box.
  */
-function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HTMLCanvasElement | null, artRect: TextureRect | null, outsideColor: string, insideColor: string, grain: number): { outside: HTMLCanvasElement; inside: HTMLCanvasElement; rect: TextureRect } {
+function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HTMLCanvasElement | null, artRect: TextureRect | null, outsideColor: string, insideColor: string, grain: number, insideArt: HTMLCanvasElement | null = null): { outside: HTMLCanvasElement; inside: HTMLCanvasElement; rect: TextureRect } {
   let rect: TextureRect;
   let w: number;
   let h: number;
@@ -38,7 +38,7 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
     canvas.width = w;
     canvas.height = h;
     const c = canvas.getContext("2d")!;
-    if (source) c.drawImage(source, 0, 0);
+    if (source) c.drawImage(source, 0, 0, w, h);
     else {
       c.fillStyle = color;
       c.fillRect(0, 0, w, h);
@@ -47,7 +47,7 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
     if (spec) drawWatermark(c, geo, spec, rect, pxPerMm, mirror);
     return canvas;
   };
-  return { outside: make(outsideColor, art && artRect ? art : null, false), inside: make(insideColor, null, true), rect };
+  return { outside: make(outsideColor, art && artRect ? art : null, false), inside: make(insideColor, art && artRect ? insideArt : null, true), rect };
 }
 
 /** The part of the flat sheet (mm) the pictures cover when there is no artwork: the cut outline and a little around it. */
@@ -60,9 +60,9 @@ function sheetRect(geo: DielineGeometry): TextureRect {
 const PLAIN_PAPER: BoardSurface = { roughness: 0.75, insideRoughness: 0.9, gloss: 0, relief: 0.5 };
 
 /** The cut edge for the model: its colour and, on corrugated board, the flutes at their real distance. */
-function edgeOptions(edge: { color: string; flute?: boolean } | undefined, thickness: number) {
+function edgeOptions(edge: { color: string; flute?: boolean; wrapped?: boolean } | undefined, thickness: number) {
   if (!edge) return {};
-  return { boardEdgeColor: edge.color, ...(edge.flute ? { boardEdgeTexture: fluteEdge(edge.color), edgePitchMm: flutePitch(thickness) * 2 } : {}) };
+  return { wrappedEdges: Boolean(edge.wrapped), boardEdgeColor: edge.color, ...(edge.flute ? { boardEdgeTexture: fluteEdge(edge.color), edgePitchMm: flutePitch(thickness) * 2 } : {}) };
 }
 
 export interface CartonViewProps {
@@ -72,6 +72,8 @@ export interface CartonViewProps {
   /** Outside artwork in flat-sheet space (already includes the board colour). */
   texture: HTMLCanvasElement | null;
   textureRect: TextureRect | null;
+  /** Artwork for the inside, over the same part of the sheet as `texture` (papers glued inside a rigid box). Only used together with it. */
+  insideArt?: HTMLCanvasElement | null;
   /** 0 = flat, 1 = closed. */
   progress: number;
   /** Only these hinges fold, the rest of the sheet stays flat at every fold amount (keep the array the same while its ids are). Null/absent = all of them. */
@@ -85,7 +87,7 @@ export interface CartonViewProps {
   /** Fine board grain on the plain board colour (no artwork): 0 = none (default), 1 = kraft-like fibre. `true` = 1. */
   boardGrain?: number | boolean;
   /** The cut edge of the board (with a thickness): its colour, and whether it shows corrugation. Default: a darker board colour. */
-  boardEdge?: { color: string; flute?: boolean };
+  boardEdge?: { color: string; flute?: boolean; /** The outside paper goes around it. */ wrapped?: boolean };
   /** How the paper takes the light: matt or glossy, smooth or fibrous. Default: plain matt paper. */
   surface?: BoardSurface | undefined;
   /** What is behind the box: the grey photo studio (default) or the plain light colour of the pages, for pictures that lie on it. Read once, when the view is created. */
@@ -226,7 +228,7 @@ const FLOOR = 0.5;
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, outsideColor, insideColor, thickness = 0, watermark = null, boardGrain = 0, boardEdge, surface, backdrop = "studio", className, autoRotate = false, transparent = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -328,7 +330,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     tex: THREE.CanvasTexture | null;
     texSource: HTMLCanvasElement | null;
     /** The outside picture with the watermark on it, kept until something it is made from changes. */
-    wm: { outside: THREE.CanvasTexture; inside: THREE.CanvasTexture; rect: TextureRect; geo: DielineGeometry; art: HTMLCanvasElement | null; artRect: TextureRect | null; spec: WatermarkSpec | null; color: string; inColor: string; grain: number } | null;
+    wm: { outside: THREE.CanvasTexture; inside: THREE.CanvasTexture; rect: TextureRect; geo: DielineGeometry; art: HTMLCanvasElement | null; insideArt: HTMLCanvasElement | null; artRect: TextureRect | null; spec: WatermarkSpec | null; color: string; inColor: string; grain: number } | null;
   } | null>(null);
   /** Geometry the camera was last framed for (reset when the renderer is recreated). */
   const lastGeo = useRef<DielineGeometry | null>(null);
@@ -1457,7 +1459,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       let temp: { model: CartonModel; tex: THREE.CanvasTexture[] } | null = null;
       if (watermark) {
         // A copy of the model whose outside carries the watermark (and the artwork under it).
-        const pics = boardPictures(geo, watermark, t.texSource, textureRect, outsideColor, insideColor, grainAmount);
+        const pics = boardPictures(geo, watermark, t.texSource, textureRect, outsideColor, insideColor, grainAmount, insideArt);
         const rect = pics.rect;
         const tex = new THREE.CanvasTexture(pics.outside);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -1779,12 +1781,12 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     let outsideTex = t.tex;
     let outsideRect = textureRect;
     let insideTex: THREE.CanvasTexture | null = null;
-    if (watermark || grainAmount > 0) {
+    if (watermark || grainAmount > 0 || insideArt) {
       let wm = t.wm;
-      if (!wm || wm.geo !== geo || wm.art !== texture || wm.artRect !== textureRect || wm.spec !== watermark || wm.color !== outsideColor || wm.inColor !== insideColor || wm.grain !== grainAmount) {
+      if (!wm || wm.geo !== geo || wm.art !== texture || wm.insideArt !== insideArt || wm.artRect !== textureRect || wm.spec !== watermark || wm.color !== outsideColor || wm.inColor !== insideColor || wm.grain !== grainAmount) {
         wm?.outside.dispose();
         wm?.inside.dispose();
-        const made = boardPictures(geo, watermark, texture, textureRect, outsideColor, insideColor, grainAmount);
+        const made = boardPictures(geo, watermark, texture, textureRect, outsideColor, insideColor, grainAmount, insideArt);
         const outside = new THREE.CanvasTexture(made.outside);
         outside.colorSpace = THREE.SRGBColorSpace;
         outside.anisotropy = t.renderer.capabilities.getMaxAnisotropy();
@@ -1792,7 +1794,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         inside.colorSpace = THREE.SRGBColorSpace;
         inside.anisotropy = outside.anisotropy;
         outside.userData.mimeType = inside.userData.mimeType = "image/jpeg"; // for the GLB file: the fibres make a PNG of it very large
-        wm = { outside, inside, rect: made.rect, geo, art: texture, artRect: textureRect, spec: watermark, color: outsideColor, inColor: insideColor, grain: grainAmount };
+        wm = { outside, inside, rect: made.rect, geo, art: texture, insideArt, artRect: textureRect, spec: watermark, color: outsideColor, inColor: insideColor, grain: grainAmount };
         t.wm = wm;
       }
       outsideTex = wm.outside;
@@ -1857,7 +1859,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     }
   // `frame` only reads frameMm, which stays constant for the life of a view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geo, texture, textureRect, progress, onlyHinges, outsideColor, insideColor, thickness, watermark, grainAmount, boardEdge?.color, boardEdge?.flute, paper]);
+  }, [geo, texture, textureRect, insideArt, progress, onlyHinges, outsideColor, insideColor, thickness, watermark, grainAmount, boardEdge?.color, boardEdge?.flute, boardEdge?.wrapped, paper]);
 
   // A different layout (or none): arrange the copies and glide the camera to the layout's view (or back to the standard one).
   useEffect(() => {

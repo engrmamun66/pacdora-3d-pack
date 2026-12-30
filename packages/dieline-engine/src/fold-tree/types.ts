@@ -102,10 +102,29 @@ export interface PartPlacement {
   readonly start?: { readonly from?: PartSide; readonly x?: number; readonly y?: number; readonly z?: number };
 }
 
+/**
+ * An exact place for a part: glued to, or standing on, a panel of another piece. It goes there in a fold step of its own, so a
+ * piece can be set down before the rest of the box closes around it (the tray of a book box), and from then on it moves with that panel.
+ */
+export interface PartRest {
+  /** The panel it lies on. */
+  readonly onId: string;
+  /** Where the middle of the part's base panel goes, in the flat frame of that panel: x and y on the sheet, z above its inside face (mm). */
+  readonly at: { readonly x: number; readonly y: number; readonly z: number };
+  /** Turn about that middle in degrees: first in the plane of the sheet (z), then about the x axis (180 = upside down, a lid). */
+  readonly turn?: { readonly x?: number; readonly z?: number };
+  /** The fold step it moves in. Numbered together with the steps of the hinges. */
+  readonly step: number;
+  /** It comes straight to its place from this far (mm, same frame as `at`). Absent = from above. */
+  readonly from?: { readonly x?: number; readonly y?: number; readonly z?: number };
+}
+
 /** A second (third...) folded piece. Its panels hang off `rootId`, not off the main root. */
 export interface FoldPart {
   readonly rootId: string;
   readonly placement: PartPlacement;
+  /** Its exact place. When given, `placement` is not used. */
+  readonly rest?: PartRest;
   /** Shown to the admin, e.g. "Lid". */
   readonly name?: string;
   /** "after": this piece starts folding when the previous piece has finished. Default: by its step numbers, which count across the pieces. */

@@ -6,6 +6,7 @@ import { projectThumbnail } from "@/lib/dieline-preview";
 import { z } from "zod";
 import { artworkSchema, parseProjectDoc, projectDocV1, type Artwork, type ProjectDoc } from "@packaging/schema";
 import { IMPORTED_GENERATOR_ID, type FlatDieline, type FoldSetup, type WatermarkSpec, type WindowSpec } from "@packaging/dieline-engine";
+import type { SheetPiece } from "@packaging/svg-import";
 import { loadImportedSource } from "./imported-templates";
 import { readViewSettings, type ViewSettings } from "@/lib/view-settings";
 import { getWatermark } from "./site-settings";
@@ -239,7 +240,7 @@ export interface PortalScene {
   generatorId: string;
   params: Record<string, number | string | boolean>;
   windows: WindowSpec[];
-  imported: { templateId: string; flat: FlatDieline; fold: FoldSetup | null } | null;
+  imported: { templateId: string; flat: FlatDieline; fold: FoldSetup | null; pieces: SheetPiece[] | null } | null;
   artwork: Artwork;
   threeD: ProjectDoc["threeD"];
   /** The board family saved with the design; null = read it from the thickness. */
@@ -281,7 +282,7 @@ export async function loadPortalScene(owner: PortalOwner, projectId: string): Pr
   if (doc.template.generatorId === IMPORTED_GENERATOR_ID) {
     const src = await loadImportedSource(doc.template.presetId);
     if (!src) return null;
-    imported = { templateId: src.templateId, flat: src.flat as FlatDieline, fold: (src.fold ?? null) as FoldSetup | null };
+    imported = { templateId: src.templateId, flat: src.flat as FlatDieline, fold: (src.fold ?? null) as FoldSetup | null, pieces: src.pieces ?? null };
   }
   const scene: PortalScene = {
     generatorId: doc.template.generatorId,

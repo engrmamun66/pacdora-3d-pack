@@ -34,7 +34,8 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { applyWindows, createImportedGenerator, generateDieline, type FlatDieline, type FoldSetup, type WatermarkSpec, type WindowSpec } from "@packaging/dieline-engine";
-import type { FlatDielineData } from "@packaging/svg-import";
+import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
+import { rigidBoxOf } from "@/lib/rigid-box";
 import type { ViewSettings } from "@/lib/view-settings";
 import { type Artwork, type ArtworkObject, type BoxBackground, MAX_BACKGROUNDS, backgroundsOf, facesOf } from "@packaging/schema";
 import { saveArtwork, saveThreeD, setFirstLayout, setLayoutsShown } from "@/app/editor/[id]/actions";
@@ -286,7 +287,7 @@ export function ArtworkEditor({
   name: string;
   generatorId: string;
   /** Imported (SVG) template: its lines, to rebuild the dieline here. */
-  imported?: { templateId: string; flat: FlatDielineData; fold?: FoldSetup | null };
+  imported?: { templateId: string; flat: FlatDielineData; fold?: FoldSetup | null; /** Split template: its separate pieces. */ pieces?: SheetPiece[] | null };
   /** Camera the 3D preview starts with (set per template by an admin). */
   initialView?: ViewSettings | null;
   params: Record<string, unknown>;
@@ -328,8 +329,10 @@ export function ArtworkEditor({
       return null;
     }
   }, [generatorId, imported, paramsKey, windowsKey]);
+  /** The box a split template is put together to. */
+  const rigid = useMemo(() => rigidBoxOf(imported, geo), [imported, geo]);
   // Imported dielines are flat: nothing to fold, so no 3D.
-  const foldable = (geo?.foldTree.hinges.length ?? 0) > 0;
+  const foldable = rigid !== null || (geo?.foldTree.hinges.length ?? 0) > 0;
 
   const canvasEl = useRef<HTMLCanvasElement>(null);
   const hostEl = useRef<HTMLDivElement>(null);
@@ -1153,7 +1156,7 @@ export function ArtworkEditor({
             {/* Clipped drawer: the preview keeps its full width while the column grows, so it slides in instead of being squeezed (no re-layout of the 3D canvas per frame). */}
             <div className={`absolute inset-0 overflow-hidden border-l transition-opacity motion-reduce:transition-none ${animating ? "duration-300" : "duration-0"} ${show3d && expanded ? "opacity-100" : "opacity-0"}`}>
               <div className="absolute inset-y-0 right-0" style={{ width: openW }}>
-                <Preview3D initialView={initialView} geo={geo} artwork={artworkForPreview} material={material} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
+                <Preview3D initialView={initialView} geo={geo} rigid={rigid} artwork={artworkForPreview} material={material} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
               </div>
             </div>
           </section>

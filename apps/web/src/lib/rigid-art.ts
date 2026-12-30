@@ -1,0 +1,70 @@
+import type { RigidBox } from "./rigid-box";
+
+/** Part of a sheet (mm) a picture covers. */
+interface Rect {
+  readonly minX: number;
+  readonly minY: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The design of a split template on its 3D box: every paper is cut out of the picture of the sheet and laid on its board, outside papers
+ * on the outside, inside papers on the inside. `art` is the sheet with the design and nothing behind it, `rect` the part of the sheet it covers.
+ */
+export function rigidPictures(box: RigidBox, art: HTMLCanvasElement, rect: Rect, colors: { outside: string; inside: string }): { outside: HTMLCanvasElement; inside: HTMLCanvasElement; rect: Rect } {
+  const { min, max } = box.geo.cutBounds;
+  const to: Rect = { minX: min.x - 2, minY: min.y - 2, width: max.x - min.x + 4, height: max.y - min.y + 4 };
+  const px = art.width / rect.width;
+  /** The outside papers are bigger than their boards. What sticks out is folded over the edge and glued inside: the same picture, mirrored at the edge. */
+  const turnIns = (c: CanvasRenderingContext2D) => {
+    for (const p of box.prints) {
+      if (p.side !== "outside") continue;
+      const { x0, y0, x1, y1 } = p.board;
+      const [w, h] = [x1 - x0, y1 - y0];
+      const [left, top, right, bottom] = [x0 - p.toX, y0 - p.toY, p.toX + p.w - x1, p.toY + p.h - y1].map((v) => Math.max(0, v)) as [number, number, number, number];
+      const X = (x: number) => (x - to.minX) * px;
+      const Y = (y: number) => (y - to.minY) * px;
+      const sides: { area: [number, number, number, number]; flip: [number, number, number, number, number, number] }[] = [
+        { area: [x0, y0, Math.min(left, w), h], flip: [-1, 0, 0, 1, 2 * X(x0), 0] },
+        { area: [x1 - Math.min(right, w), y0, Math.min(right, w), h], flip: [-1, 0, 0, 1, 2 * X(x1), 0] },
+        { area: [x0, y0, w, Math.min(top, h)], flip: [1, 0, 0, -1, 0, 2 * Y(y0)] },
+        { area: [x0, y1 - Math.min(bottom, h), w, Math.min(bottom, h)], flip: [1, 0, 0, -1, 0, 2 * Y(y1)] },
+      ];
+      for (const { area: [x, y, aw, ah], flip } of sides) {
+        if (aw <= 0 || ah <= 0) continue;
+        c.save();
+        c.beginPath();
+        c.rect(X(x), Y(y), aw * px, ah * px);
+        c.clip();
+        c.fillStyle = colors.outside;
+        c.fillRect(X(x), Y(y), aw * px, ah * px);
+        c.transform(...flip);
+        c.drawImage(art, (p.x - rect.minX) * px, (p.y - rect.minY) * px, p.w * px, p.h * px, X(p.toX), Y(p.toY), p.w * px, p.h * px);
+        c.restore();
+      }
+    }
+  };
+  const make = (side: "outside" | "inside") => {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(to.width * px));
+    canvas.height = Math.max(1, Math.round(to.height * px));
+    const c = canvas.getContext("2d")!;
+    c.fillStyle = colors[side];
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    if (side === "inside") turnIns(c);
+    for (const p of box.prints) {
+      if (p.side !== side) continue;
+      const [w, h] = [p.w * px, p.h * px];
+      c.save();
+      c.translate((p.toX - to.minX) * px, (p.toY - to.minY) * px);
+      // An inside paper is drawn as its printed side is seen; the board is seen from its other side.
+      if (p.mirror === "x") c.transform(-1, 0, 0, 1, w, 0);
+      if (p.mirror === "y") c.transform(1, 0, 0, -1, 0, h);
+      c.drawImage(art, (p.x - rect.minX) * px, (p.y - rect.minY) * px, w, h, 0, 0, w, h);
+      c.restore();
+    }
+    return canvas;
+  };
+  return { outside: make("outside"), inside: make("inside"), rect: to };
+}

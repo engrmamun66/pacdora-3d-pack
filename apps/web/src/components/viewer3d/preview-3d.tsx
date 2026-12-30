@@ -14,6 +14,10 @@ import { boardColors, boardOf } from "@/lib/board-look";
 import type { LayoutItem } from "@/lib/scene-layout";
 import { CaptureBar } from "./capture-bar";
 
+import type { RigidBox } from "@/lib/rigid-box";
+import { rigidPictures } from "@/lib/rigid-art";
+import { useFollowFold } from "./follow-fold";
+
 export type ThreeDSettings = ProjectDoc["threeD"];
 
 /**
@@ -22,6 +26,7 @@ export type ThreeDSettings = ProjectDoc["threeD"];
  */
 export function Preview3D({
   geo,
+  rigid = null,
   artwork,
   material = null,
   settings,
@@ -49,6 +54,8 @@ export function Preview3D({
   watermark?: WatermarkSpec | null;
   initialView?: ViewSettings | null;
   geo: DielineGeometry;
+  /** The box of a split template: `geo` is the sheet with its pieces, this is what they are put together to. */
+  rigid?: RigidBox | null;
   artwork: Artwork;
   /** The board family saved with the project; null = read it from the thickness. */
   material?: string | null;
@@ -56,28 +63,34 @@ export function Preview3D({
   onSettings: (s: ThreeDSettings) => void;
   viewRef?: React.RefObject<CartonViewHandle | null>;
 }) {
-  const [raster, setRaster] = useState<{ canvas: HTMLCanvasElement; rect: RasterRect } | null>(null);
+  const [raster, setRaster] = useState<{ canvas: HTMLCanvasElement; inside?: HTMLCanvasElement; rect: RasterRect } | null>(null);
   const [progress, setProgress] = useState(settings.foldProgress);
   const localRef = useRef<CartonViewHandle>(null);
   const inner = viewRef ?? localRef;
   const anim = useRef<number | null>(null);
   const board = useMemo(() => boardOf(geo, material), [geo, material]);
   const colors = boardColors(settings, board);
+  /** Only a box with papers inside has pictures there. */
+  const rigidInside = rigid ? colors.inside : "";
+  const frame = useFollowFold(inner, rigid?.geo ?? geo, progress, rigid !== null && !layoutId);
   const layout = layouts.find((l) => l.id === layoutId)?.spec ?? null;
 
   // Re-render the texture shortly after the artwork or board colour changes.
   useEffect(() => {
     let cancelled = false;
     const t = setTimeout(() => {
-      void renderArtwork(geo, artwork, { pxPerMm: 6, background: colors.outside }).then((r) => {
-        if (!cancelled) setRaster({ canvas: r.canvas, rect: r.rect });
+      void renderArtwork(geo, artwork, { pxPerMm: 6, background: rigid ? "transparent" : colors.outside }).then((r) => {
+        if (cancelled) return;
+        if (!rigid) return setRaster({ canvas: r.canvas, rect: r.rect });
+        const made = rigidPictures(rigid, r.canvas, r.rect, { outside: colors.outside, inside: rigidInside });
+        setRaster({ canvas: made.outside, inside: made.inside, rect: made.rect });
       });
     }, 350);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [geo, artwork, colors.outside]);
+  }, [geo, rigid, artwork, colors.outside, rigidInside]);
 
   useEffect(() => () => {
     if (anim.current) cancelAnimationFrame(anim.current);
@@ -100,17 +113,19 @@ export function Preview3D({
         ref={inner}
         initialView={initialView}
         className="min-h-0 flex-1"
-        geo={geo}
+        geo={rigid?.geo ?? geo}
+        insideArt={raster?.inside ?? null}
         texture={raster?.canvas ?? null}
         textureRect={raster?.rect ?? null}
         progress={progress}
         outsideColor={colors.outside}
         insideColor={colors.inside}
-        thickness={board.thickness}
-        boardGrain={board.look.grain}
-        boardEdge={{ color: board.look.edge, flute: board.look.flute }}
+        thickness={rigid?.thickness ?? board.thickness}
+        boardGrain={rigid ? 0 : board.look.grain}
+        boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }}
         surface={board.look.surface}
         watermark={watermark}
+        {...(rigid ? { onReady: frame } : {})}
         layout={layout}
         {...(onPanelHover ? { onPanelHover } : {})}
       />
@@ -137,7 +152,7 @@ export function Preview3D({
           <button type="button" data-tip="Play the folding animation" className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 font-medium text-primary-foreground transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={animate}>
             <Play className="size-3 fill-current" /> Fold
           </button>
-          <button type="button" data-tip="Reset the camera" className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => inner.current?.resetView()}>
+          <button type="button" data-tip="Reset the camera" className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={frame}>
             <RotateCcw className="size-3" /> View
           </button>
         </div>

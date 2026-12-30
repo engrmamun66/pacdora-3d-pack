@@ -6,6 +6,7 @@ import type { DielineGeometry, WatermarkSpec } from "@packaging/dieline-engine";
 import { ILLUSTRATOR_PROFILES } from "@packaging/render-print/profiles";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { boardLookOf } from "@/lib/board-look";
+import { useFollowFold } from "@/components/viewer3d/follow-fold";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
 import type { ViewSettings } from "@/lib/view-settings";
@@ -87,7 +88,13 @@ export function FoldPreview({
   unit,
   onReady,
   onPanelHover,
+  wrapped = false,
+  stops,
 }: {
+  /** Hard boards wrapped in paper: no bare board is seen, not on the cut edges and not inside. */
+  wrapped?: boolean;
+  /** Fold amounts (0..1) with a name, as buttons next to the slider. Absent = the slider says Open and Close at its ends. */
+  stops?: readonly { label: string; at: number }[] | undefined;
   /** Called once when the box has been built and drawn. */
   onReady?: () => void;
   /** Told which panel the mouse is over on the 3D box (null when none). */
@@ -111,38 +118,54 @@ export function FoldPreview({
 }) {
   const look = boardLookOf(materialId);
   const anim = useRef<number | null>(null);
-  const play = () => {
+  const frame = useFollowFold(viewRef, geo, progress, stops !== undefined);
+  const glide = (from: number, to: number, ms: number) => {
     if (anim.current) cancelAnimationFrame(anim.current);
-    const from = progress >= 0.99 ? 0 : progress;
-    const start = performance.now();
+    let start: number | null = null;
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / 1800);
+      start ??= now;
+      const t = Math.min(1, (now - start) / ms);
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      onProgress(from + (1 - from) * e);
+      onProgress(from + (to - from) * e);
       anim.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     anim.current = requestAnimationFrame(step);
   };
+  // With named stops there is more to see on the way (walls up, tray in, cover closed), so it takes longer.
+  const full = stops ? 4200 : 1800;
+  const play = () => glide(progress >= 0.99 ? 0 : progress, 1, full);
   return (
     <section aria-label="3D preview" className={`relative overflow-hidden rounded-2xl border bg-muted/40 ${large ? "flex min-h-0 flex-1 flex-col" : "shrink-0"}`}>
-      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={look.inside} thickness={thickness} watermark={watermark} boardGrain={look.grain} boardEdge={{ color: look.edge, flute: look.flute }} surface={look.surface} initialView={initialView} {...(onReady ? { onReady } : {})} />
+      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} boardGrain={wrapped ? 0 : look.grain} boardEdge={wrapped ? { color } : { color: look.edge, flute: look.flute }} surface={look.surface} initialView={initialView} onReady={() => {
+        if (stops) frame();
+        onReady?.();
+      }} />
       <div className="flex items-center gap-2 border-t bg-background px-3 py-2 text-xs">
-        <label className="flex flex-1 items-center gap-2">
-          Open
+        {stops ? (
+          <span role="group" aria-label="Show the box" className="flex rounded-md border p-0.5">
+            {stops.map((s) => (
+              <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => glide(progress, s.at, Math.max(500, full * Math.abs(s.at - progress)))} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">
+                {s.label}
+              </button>
+            ))}
+          </span>
+        ) : null}
+        <label className="flex min-w-0 flex-1 items-center gap-2">
+          {stops ? null : "Open"}
           <RangeSlider
             min={0}
             max={100}
             value={Math.round(progress * 100)}
             aria-label="Fold amount: open to closed"
-            className="flex-1"
+            className="min-w-0 flex-1"
             onChange={(e) => onProgress(Number(e.target.value) / 100)}
           />
-          Close
+          {stops ? null : "Close"}
         </label>
         <button type="button" aria-label="Play fold animation" className="flex size-7 items-center justify-center rounded-md border hover:bg-muted" onClick={play}>
           <Play className="size-3.5" />
         </button>
-        <button type="button" aria-label="Reset camera" className="flex size-7 items-center justify-center rounded-md border hover:bg-muted" onClick={() => viewRef.current?.resetView()}>
+        <button type="button" aria-label="Reset camera" className="flex size-7 items-center justify-center rounded-md border hover:bg-muted" onClick={frame}>
           <RotateCcw className="size-3.5" />
         </button>
       </div>

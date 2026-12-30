@@ -1,5 +1,5 @@
 import type { Vec2 } from "../primitives/vec2";
-import type { FoldTree, PartPlacement } from "./types";
+import type { FoldTree, PartPlacement, PartRest } from "./types";
 
 /**
  * 3D folding of a fold tree. Pure math, no rendering library.
@@ -145,12 +145,19 @@ function windowsOf(tree: FoldTree, folds: (rootId: string) => boolean): Map<stri
  * With `only`, just those hinges fold: they share the whole fold among them and every other hinge stays at 0.
  */
 function stagedFolds(tree: FoldTree, progress: number, only?: ReadonlySet<string>): Record<string, number[]> | undefined {
+  return staged(tree, progress, only)?.folds;
+}
+
+/** stagedFolds, and how far every part with an exact place (`rest`) has moved there: its step counts like the step of a hinge. */
+function staged(tree: FoldTree, progress: number, only?: ReadonlySet<string>): { folds: Record<string, number[]>; rests: Record<string, number> } | undefined {
   if (!only && !tree.hinges.some((h) => typeof h.foldOrder === "number" && Number.isFinite(h.foldOrder))) return undefined;
   const pieces = pieceHingeGroups(tree).map((q) => (only ? { ...q, hinges: q.hinges.filter((h) => only.has(h.id)) } : q));
   const folding = new Set(pieces.filter((q) => !only || q.hinges.length > 0).map((q) => q.rootId));
   const windows = windowsOf(tree, (rootId) => folding.has(rootId));
   const p = Math.min(1, Math.max(0, progress));
   const out: Record<string, number[]> = only ? Object.fromEntries(tree.hinges.map((h) => [h.id, [...(h.earlier ?? []), h].map(() => 0)])) : {};
+  const rests: Record<string, number> = {};
+  const restStep = new Map(only ? [] : (tree.parts ?? []).flatMap((q) => (q.rest ? [[q.rootId, q.rest.step] as const] : [])));
   const windowOf = (rootId: string) => windows.get(rootId) ?? { from: 0, to: 1 };
   const ordersOf = (hinges: FoldTree["hinges"]) => [...new Set(hinges.flatMap((h) => [...(h.earlier ?? []).map((f) => f.order), h.foldOrder]).filter((o): o is number => typeof o === "number" && Number.isFinite(o)))].sort((a, b) => a - b);
   for (const piece of pieces) {
@@ -158,7 +165,11 @@ function stagedFolds(tree: FoldTree, progress: number, only?: ReadonlySet<string
     const local = Math.min(1, Math.max(0, (p - w.from) / (w.to - w.from)));
     const first = ordersOf(piece.hinges)[0];
     // The steps of all the pieces that fold in this window.
-    const orders = ordersOf(pieces.filter((q) => folding.has(q.rootId) && windowOf(q.rootId).from === w.from).flatMap((q) => q.hinges));
+    const together = pieces.filter((q) => folding.has(q.rootId) && windowOf(q.rootId).from === w.from);
+    const moves = together.flatMap((q) => restStep.get(q.rootId) ?? []);
+    const orders = [...new Set([...ordersOf(together.flatMap((q) => q.hinges)), ...moves])].sort((a, b) => a - b);
+    const rest = restStep.get(piece.rootId);
+    if (rest !== undefined) rests[piece.rootId] = Math.min(1, Math.max(0, local * orders.length - orders.indexOf(rest)));
     for (const h of piece.hinges) {
       out[h.id] = [...(h.earlier ?? []).map((f) => f.order), h.foldOrder].map((order) => {
         const s = Math.max(0, orders.indexOf(order ?? first ?? 0)); // a hinge without a number folds with the first step of its piece
@@ -166,7 +177,7 @@ function stagedFolds(tree: FoldTree, progress: number, only?: ReadonlySet<string
       });
     }
   }
-  return out;
+  return { folds: out, rests };
 }
 
 /** Staged progress per hinge (see stagedFolds): of its last fold, the one that leaves it as it is in the closed box. */
@@ -182,7 +193,8 @@ function phases(tree: FoldTree, opts: FoldOptions) {
   const listed = opts.onlyHinges ? new Set(opts.onlyHinges) : undefined;
   // Something is held flat: only the listed hinges fold. (All of them listed is an ordinary fold.)
   const only = listed && tree.hinges.some((h) => !listed.has(h.id)) ? listed : undefined;
-  const placing = parts.length > 0 && !only;
+  // Parts with an exact place move in a fold step of their own.
+  const placing = parts.some((q) => !q.rest) && !only;
   return {
     only,
     // With extra parts the folding itself takes the first 80% and placing them the rest.
@@ -322,6 +334,55 @@ function placementMatrix(ref: Bounds3, part: Bounds3, mode: "closed" | "open" | 
   const hop = Number.isFinite(pl.hop) ? Math.max(0, pl.hop!) : auto;
   const lift = t <= 0 || t >= 1 ? 0 : hop * Math.sin(Math.PI * t);
   return multiply(translation(0, 0, lift), multiply(shift, base));
+}
+
+const turnOf = (m: Mat4): [number, number, number, number] => {
+  const [a, b, c, d, e, f, g, h, i] = [m[0]!, m[4]!, m[8]!, m[1]!, m[5]!, m[9]!, m[2]!, m[6]!, m[10]!]; // row by row
+  const w = Math.sqrt(Math.max(0, 1 + a + e + i)) / 2;
+  if (w > 1e-3) return [(h - f) / (4 * w), (c - g) / (4 * w), (d - b) / (4 * w), w];
+  // Half a turn: the axis is the longest column of m + 1.
+  const cols = [[a + 1, d, g], [b, e + 1, h], [c, f, i + 1]] as const;
+  const axis = cols.reduce((p, q) => (Math.hypot(...q) > Math.hypot(...p) ? q : p));
+  const l = Math.hypot(...axis);
+  return [axis[0] / l, axis[1] / l, axis[2] / l, 0];
+};
+
+/** The pose between two turns and places: `k` 0 = a, 1 = b. The point `p` goes straight, plus `lift` along `up`. */
+function poseBetween(a: Mat4, b: Mat4, p: Vec3, k: number, up: Vec3, lift: number): Mat4 {
+  if (k <= 0) return a;
+  if (k >= 1) return b;
+  const [x, y, z, w] = turnOf(multiply(b, invertRigid(a)));
+  const s = Math.hypot(x, y, z);
+  const turned = s < 1e-9 ? a : multiply(axisAngle({ x: x / s, y: y / s, z: z / s }, 2 * Math.atan2(s, w) * k), a);
+  const [from, to, now] = [transformPoint(a, p), transformPoint(b, p), transformPoint(turned, p)];
+  const at = (f: number, t: number, u: number) => f + (t - f) * k + u * lift;
+  return multiply(translation(at(from.x, to.x, up.x) - now.x, at(from.y, to.y, up.y) - now.y, at(from.z, to.z, up.z) - now.z), turned);
+}
+
+/** Share of the step in which a part with an exact place travels to the point it comes from; the rest is the straight way in. */
+const APPROACH_SHARE = 0.6;
+
+/**
+ * Where a part with an exact place is now, as a move of its own folded position: from where the sheet has it, over to the
+ * point it comes from, then straight in. `on` = where the panel it goes to is now.
+ */
+function restMove(rest: PartRest, middle: Vec2, on: Mat4, size: number, t: number): Mat4 {
+  if (t <= 0) return IDENTITY;
+  const rad = (deg = 0) => (deg * Math.PI) / 180;
+  const turn = multiply(axisAngle(X_AXIS, rad(rest.turn?.x)), axisAngle({ x: 0, y: 0, z: 1 }, rad(rest.turn?.z)));
+  const c = flatPoint(middle);
+  const place = (x: number, y: number, z: number) => multiply(on, multiply(translation(rest.at.x + x, rest.at.y + y, rest.at.z + z), multiply(turn, translation(-c.x, -c.y, 0))));
+  const end = place(0, 0, 0);
+  if (t >= 1) return end;
+  const f = rest.from ?? { z: size };
+  const near = place(f.x ?? 0, f.y ?? 0, f.z ?? 0);
+  const up: Vec3 = { x: 0, y: 0, z: 1 };
+  if (t < APPROACH_SHARE) {
+    const k = t / APPROACH_SHARE;
+    const e = k * k * (3 - 2 * k);
+    return poseBetween(IDENTITY, near, c, e, up, Math.sin(Math.PI * k) * size * 0.35);
+  }
+  return poseBetween(near, end, c, (t - APPROACH_SHARE) / (1 - APPROACH_SHARE), up, 0);
 }
 
 /** The way back of a turn and a move (no scaling). */
@@ -495,7 +556,7 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
     if (mainBounds) finalBounds.set(tree.rootId, mainBounds);
 
     const rootIds = new Set([tree.rootId, ...parts.map((q) => q.rootId)]);
-    const todo = [...parts];
+    const todo = parts.filter((q) => !q.rest);
     let guard = 0;
     while (todo.length > 0 && guard++ < 100) {
       // Next part whose reference piece is already placed (a missing or circular reference means the main body).
@@ -543,6 +604,27 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
       }
       const moveAt = (t: number) => (st ? multiply(translation((1 - t) * sx, (1 - t) * sy, (1 - t) * sz), placeAt(t)) : placeAt(t));
       const move = mainBounds && tree.groundId && own.has(tree.groundId) ? moveOverGround(tree, closedMain, mainBounds, closedOwn, part.placement, moveAt, placeT) : moveAt(placeT);
+      for (const [id, m] of own) {
+        if (world.has(id)) throw new Error(`Panel "${id}" reached twice: fold tree has a cycle.`);
+        world.set(id, multiply(move, m));
+      }
+    }
+
+    // Parts with an exact place, each after the piece it goes to.
+    const { only, foldProgress } = phases(tree, opts);
+    const moved = opts.progress === undefined ? undefined : staged(tree, foldProgress, only)?.rests;
+    let open = parts.filter((q) => q.rest);
+    while (open.length > 0) {
+      const next = open.find((q) => world.has(q.rest!.onId)) ?? open[0]!;
+      open = open.filter((q) => q !== next);
+      const rest = next.rest!;
+      const own = new Map<string, Mat4>();
+      foldPiece(tree, next.rootId, angles, own);
+      const poly = tree.panels.find((p) => p.id === next.rootId)!.polygon;
+      const [xs, ys] = [poly.map((v) => v.x), poly.map((v) => v.y)];
+      const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+      const t = only ? 0 : (moved?.[next.rootId] ?? (opts.progress === undefined ? 1 : foldProgress));
+      const move = restMove(rest, { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, world.get(rest.onId) ?? IDENTITY, Math.max(box.x1 - box.x0, box.y1 - box.y0), t);
       for (const [id, m] of own) {
         if (world.has(id)) throw new Error(`Panel "${id}" reached twice: fold tree has a cycle.`);
         world.set(id, multiply(move, m));

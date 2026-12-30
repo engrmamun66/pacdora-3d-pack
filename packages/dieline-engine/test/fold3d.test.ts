@@ -11,6 +11,7 @@ import {
   transformDirection,
   transformPoint,
   translation,
+  type FoldTree,
   type TuckEndParams,
   type Vec3,
 } from "../src";
@@ -113,5 +114,49 @@ describe("folding the tuck-end carton", () => {
       expect(names).toContain(n);
     }
     expect(geo.checks.every((c) => c.pass)).toBe(true);
+  });
+});
+
+describe("a part with an exact place", () => {
+  const square = (id: string, x: number, y: number, w: number, h: number) => ({ id, role: "body" as const, label: id, printable: true, polygon: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }] });
+  /** A cover of two panels, and a plate that is set on the first one before the second one closes over it. */
+  const tree: FoldTree = {
+    rootId: "floor",
+    panels: [square("floor", 0, 0, 100, 60), square("top", 0, 60, 100, 60), square("plate", 300, 0, 40, 90)],
+    hinges: [{ id: "h", parentId: "floor", childId: "top", a: { x: 0, y: 60 }, b: { x: 100, y: 60 }, foldAngleDeg: 90, foldOrder: 2 }],
+    parts: [{ rootId: "plate", placement: { mode: "inside" }, rest: { onId: "floor", at: { x: 50, y: 30, z: 5 }, turn: { z: 90 }, step: 1 } }],
+  };
+  const middle = (progress: number, id = "plate", at = { x: 320, y: 45 }) => transformPoint(foldTree(tree, { progress }).get(id)!, { ...at, z: 0 });
+
+  it("starts where the sheet has it and is in place after its own step", () => {
+    close(middle(0), { x: 320, y: 45, z: 0 });
+    close(middle(0.5), { x: 50, y: 30, z: 5 });
+    close(middle(1), { x: 50, y: 30, z: 5 });
+    close(middle(0.5, "top", { x: 50, y: 120 }), { x: 50, y: 120, z: 0 }); // the cover still lies flat
+    close(middle(1, "top", { x: 50, y: 120 }), { x: 50, y: 60, z: 60 });
+  });
+
+  it("is turned, and comes straight down at the end", () => {
+    close(transformPoint(foldTree(tree, { progress: 1 }).get("plate")!, { x: 320, y: 90, z: 0 }), { x: 5, y: 30, z: 5 });
+    const near = middle(0.45);
+    expect(near.x).toBeCloseTo(50, 6);
+    expect(near.y).toBeCloseTo(30, 6);
+    expect(near.z).toBeGreaterThan(5);
+  });
+
+  it("moves without a jump", () => {
+    let last = middle(0);
+    for (let p = 0.005; p <= 1; p += 0.005) {
+      const now = middle(p);
+      expect(Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z)).toBeLessThan(15);
+      last = now;
+    }
+  });
+
+  it("moves with the panel it lies on, also upside down", () => {
+    const lid: FoldTree = { ...tree, parts: [{ rootId: "plate", placement: { mode: "inside" }, rest: { onId: "top", at: { x: 50, y: 90, z: 5 }, turn: { x: 180 }, step: 1 } }] };
+    const world = foldTree(lid, { progress: 1 }).get("plate")!;
+    close(transformPoint(world, { x: 320, y: 45, z: 0 }), { x: 50, y: 55, z: 30 });
+    expect(transformDirection(world, PRINTED_NORMAL).y).toBeCloseTo(-1, 6); // its printed side looks away from the panel it lies on
   });
 });

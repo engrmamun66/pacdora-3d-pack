@@ -9,6 +9,9 @@ import { DimensionTool } from "@/components/viewer3d/dimension-tool";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { STUDIO_BACKDROP_CSS } from "@/components/viewer3d/studio";
 import { boardColors, boardOf } from "@/lib/board-look";
+import { rigidPictures } from "@/lib/rigid-art";
+import { rigidBoxOf } from "@/lib/rigid-box";
+import { useFollowFold } from "@/components/viewer3d/follow-fold";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
 import type { PortalScene } from "@/server/portal";
@@ -19,7 +22,7 @@ import { RangeSlider } from "@/components/ui/range-slider";
 export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, backgroundUrl = null, onReady }: {
   /** Called once the box is drawn with its artwork (or cannot be shown), so the page can fade the view in. */
   onReady?: () => void; userHash: string; scene: PortalScene; foldable: boolean; onFoldable: (v: boolean) => void; /** Copies of the box in an arrangement (a template layout); null = the one box. */ layout?: LayoutSpec | null; /** A picture behind the box (a featured background); null = the plain studio colour. */ backgroundUrl?: string | null }) {
-  const [raster, setRaster] = useState<{ canvas: HTMLCanvasElement; rect: RasterRect } | null>(null);
+  const [raster, setRaster] = useState<{ canvas: HTMLCanvasElement; inside?: HTMLCanvasElement; rect: RasterRect } | null>(null);
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(scene.initialView?.progress ?? scene.threeD.foldProgress);
   const view = useRef<CartonViewHandle>(null);
@@ -44,19 +47,28 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   const board = useMemo(() => (geo ? boardOf(geo, scene.material) : null), [geo, scene]);
   const colors = board ? boardColors(scene.threeD, board) : null;
   const sheetColor = colors?.outside;
+  /** The box of a split template: `geo` is only the sheet with its pieces. */
+  const rigid = useMemo(() => rigidBoxOf(scene.imported, geo), [scene, geo]);
+  const insideColor = rigid && colors ? colors.inside : "";
 
-  useEffect(() => onFoldable((geo?.foldTree.hinges.length ?? 0) > 0), [geo, onFoldable]);
+  useEffect(() => onFoldable(rigid !== null || (geo?.foldTree.hinges.length ?? 0) > 0), [geo, rigid, onFoldable]);
 
   useEffect(() => {
     if (!geo || !sheetColor) return;
     let cancelled = false;
-    renderArtwork(geo, scene.artwork, { pxPerMm: 6, background: sheetColor })
-      .then((r) => !cancelled && setRaster({ canvas: r.canvas, rect: r.rect }))
+    renderArtwork(geo, scene.artwork, { pxPerMm: 6, background: rigid ? "transparent" : sheetColor })
+      .then((r) => {
+        if (cancelled) return;
+        const made = rigid ? rigidPictures(rigid, r.canvas, r.rect, { outside: sheetColor, inside: insideColor }) : null;
+        setRaster(made ? { canvas: made.outside, inside: made.inside, rect: made.rect } : { canvas: r.canvas, rect: r.rect });
+      })
       .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
     };
-  }, [geo, scene, sheetColor]);
+  }, [geo, rigid, scene, sheetColor, insideColor]);
+
+  const frame = useFollowFold(view, rigid?.geo ?? geo, progress, rigid !== null && !layout);
 
   useEffect(() => () => {
     if (anim.current) cancelAnimationFrame(anim.current);
@@ -96,7 +108,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     <div className="flex h-full flex-col">
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
       <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : STUDIO_BACKDROP_CSS }}>
-        <CartonView ref={view} className="size-full" transparent geo={geo} layout={layout} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={board.thickness} boardGrain={board.look.grain} boardEdge={{ color: board.look.edge, flute: board.look.flute }} surface={board.look.surface} initialView={scene.initialView} watermark={scene.watermark} />
+        <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} {...(rigid ? { onReady: frame } : {})} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} boardGrain={rigid ? 0 : board.look.grain} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} surface={board.look.surface} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />
         <DimensionTool viewRef={view} />
@@ -114,7 +126,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
         ) : (
           <span className="text-muted-foreground">This dieline is flat.</span>
         )}
-        <button type="button" onClick={() => view.current?.resetView()} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><RotateCcw className="size-3" aria-hidden /> Reset view</button>
+        <button type="button" onClick={frame} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><RotateCcw className="size-3" aria-hidden /> Reset view</button>
         <span className="ml-auto text-muted-foreground">Drag to turn · scroll to zoom</span>
       </div>
     </div>

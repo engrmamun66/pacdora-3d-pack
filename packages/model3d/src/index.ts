@@ -35,6 +35,8 @@ export interface CartonModelOptions extends FoldOptions {
   /** Picture of the cut edge (e.g. corrugation), repeated every `edgePitchMm` along the edge; its height is the thickness. */
   readonly boardEdgeTexture?: THREE.Texture | null;
   readonly edgePitchMm?: number;
+  /** The outside paper goes around the cut edges (hard board wrapped in paper): they show the outside picture instead of the board. */
+  readonly wrappedEdges?: boolean;
   readonly insideColor?: THREE.ColorRepresentation;
   readonly edgeColor?: THREE.ColorRepresentation;
   /**
@@ -559,13 +561,15 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   const edgeTexture = opts.boardEdgeTexture ?? null;
   if (edgeTexture) edgeTexture.wrapS = THREE.RepeatWrapping;
   const edgePitch = opts.edgePitchMm && opts.edgePitchMm > 0 ? opts.edgePitchMm : 8;
-  const wallMat = new THREE.MeshStandardMaterial({
+  const wrapped = Boolean(opts.wrappedEdges && opts.outsideTexture && rect);
+  const wallMat = wrapped ? outsideMat.clone() : new THREE.MeshStandardMaterial({
     color: edgeTexture ? 0xffffff : opts.boardEdgeColor ?? new THREE.Color(opts.outsideTexture ? (opts.insideColor ?? 0xc8a97e) : (opts.outsideColor ?? 0xffffff)).multiplyScalar(0.9),
     map: edgeTexture,
     roughness: 0.95,
     metalness: 0,
     side: THREE.DoubleSide,
   });
+  wallMat.side = THREE.DoubleSide;
 
   const inner = new THREE.Group();
   if (turn && closedTurn && turnedBox) {
@@ -671,12 +675,17 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
       // The outline, and the edge of each hole (the board's cut edge shows there too).
       for (const loop of [outline, ...holes]) {
       run = 0;
+      // Which way is out, seen along the outline: the paper goes on there, over the edge.
+      const out = Math.sign(loop.reduce((a, v, i) => a + v.x * loop[(i + 1) % loop.length]!.y - loop[(i + 1) % loop.length]!.x * v.y, 0)) * (loop === outline ? 1 : -1);
       loop.forEach((v, i) => {
         const w = loop[(i + 1) % loop.length]!;
         const len = Math.hypot(w.x - v.x, w.y - v.y);
         const c = wall.length / 3;
         wall.push(v.x, v.y, -board, v.x, v.y, 0, w.x, w.y, -board, w.x, w.y, 0);
-        wallUv.push(run / edgePitch, 0, run / edgePitch, 1, (run + len) / edgePitch, 0, (run + len) / edgePitch, 1);
+        if (wrapped && rect) {
+          const [ox, oy] = len > 0 ? [((w.y - v.y) / len) * out * board, (-(w.x - v.x) / len) * out * board] : [0, 0];
+          for (const p of [v, { x: v.x + ox, y: v.y + oy }, w, { x: w.x + ox, y: w.y + oy }]) wallUv.push((p.x - rect.minX) / rect.width, 1 - (p.y - rect.minY) / rect.height);
+        } else wallUv.push(run / edgePitch, 0, run / edgePitch, 1, (run + len) / edgePitch, 0, (run + len) / edgePitch, 1);
         idx.push(c, c + 1, c + 2, c + 1, c + 3, c + 2);
         run += len;
       });
