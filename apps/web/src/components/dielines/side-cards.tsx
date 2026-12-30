@@ -144,7 +144,7 @@ export function FoldPreview({
   const play = () => glide(progress >= 0.99 ? 0 : progress, 1, full);
   return (
     <section aria-label="3D preview" className={`relative overflow-hidden rounded-2xl border bg-muted/40 ${large ? "flex min-h-0 flex-1 flex-col" : "shrink-0"}`}>
-      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} {...(onPanelClick ? { onPanelClick } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={wrapped ? { color } : { color: look.edge, flute: look.flute }} initialView={initialView} onReady={() => {
+      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} {...(onPanelClick ? { onPanelClick } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={wrapped ? color : look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={wrapped ? { color, wrapped: true } : { color: look.edge, flute: look.flute }} initialView={initialView} onReady={() => {
         if (stops) frame();
         onReady?.();
       }} />

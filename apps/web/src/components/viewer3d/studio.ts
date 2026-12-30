@@ -24,8 +24,8 @@ export function studioBackdrop(el: Element): THREE.CanvasTexture {
   return tex;
 }
 
-/** Neutral grey room with a large soft box overhead, one at the front left and a narrow one at the right: the light on every face, and what glossy paper reflects. */
-export function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+/** Neutral grey room with a large soft box overhead, one at the front left and a narrow one at the right: the light on every face, and what glossy paper reflects. `overhead` = how strong the box overhead is. */
+export function studioEnvironment(renderer: THREE.WebGLRenderer, overhead: number): THREE.WebGLRenderTarget {
   const room = new THREE.Scene();
   const made: (THREE.BufferGeometry | THREE.Material)[] = [];
   const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
@@ -48,7 +48,7 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRen
     m.position.set(x, y, z);
     m.lookAt(0, 0, 0);
   };
-  softBox(34, 34, 3.2, 0, 40, 4);
+  softBox(34, 34, overhead, 0, 40, 4);
   softBox(26, 30, 2.6, -32, 14, 24);
   softBox(8, 34, 2.2, 38, 10, 8);
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -62,9 +62,9 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRen
 const FILL = [[18, 34], [92, 26], [161, 40], [233, 28], [304, 36]] as const;
 
 /** Weak lights from all around, each with its own shadow: together they shade the inside of a box and the gaps under flaps. */
-export function fillLights(shadows: boolean): THREE.DirectionalLight[] {
+export function fillLights(shadows: boolean, power: number): THREE.DirectionalLight[] {
   return FILL.map(() => {
-    const l = new THREE.DirectionalLight(0xffffff, 0.5);
+    const l = new THREE.DirectionalLight(0xffffff, power);
     l.castShadow = shadows;
     l.shadow.mapSize.set(1024, 1024);
     l.shadow.bias = -0.0008; // scene units are mm

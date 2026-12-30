@@ -50,6 +50,11 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
   return { outside: make(outsideColor, art && artRect ? art : null, false), inside: make(insideColor, art && artRect ? insideArt : null, true), rect };
 }
 
+/** How strong the lights are: the main light, the room around the box with its soft box overhead, and each of the weak lights from all sides. */
+const STUDIO_LIGHT = { sun: 1.75, room: 0.44, overhead: 3.2, fill: 0.5 };
+/** For hard boards wrapped in paper: more light from all sides and less from above, so white walls are white and a white top still shows against a white backdrop. */
+const WRAPPED_LIGHT = { sun: 1.3, room: 0.7, overhead: 1, fill: 0.35 };
+
 /** The part of the flat sheet (mm) the pictures cover when there is no artwork: the cut outline and a little around it. */
 function sheetRect(geo: DielineGeometry): TextureRect {
   const { min, max } = geo.cutBounds;
@@ -321,6 +326,9 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     controls: OrbitControls;
     sun: THREE.DirectionalLight;
     fill: THREE.DirectionalLight[];
+    /** How strong the lights are now, and the room they shine in. */
+    light: typeof STUDIO_LIGHT;
+    room: THREE.WebGLRenderTarget;
     ground: FloorShadow;
     contact: ContactShadow;
     /** The paper's relief at the size of the sheet shown, kept until the board or the sheet changes. */
@@ -1565,15 +1573,15 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       renderer.domElement.style.touchAction = "pan-y"; // vertical swipes scroll the page, horizontal ones turn the box
     }
     // Studio light from all sides, one main light for the shadow, and weak lights that shade the corners.
-    const studio = studioEnvironment(renderer);
-    scene.environment = studio.texture;
-    scene.environmentIntensity = 0.44;
-    const sun = new THREE.DirectionalLight(0xffffff, 1.75);
+    const room = studioEnvironment(renderer, STUDIO_LIGHT.overhead);
+    scene.environment = room.texture;
+    scene.environmentIntensity = STUDIO_LIGHT.room;
+    const sun = new THREE.DirectionalLight(0xffffff, STUDIO_LIGHT.sun);
     sun.castShadow = shadowsAtStart.current;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0005; // scene units are mm
     scene.add(sun);
-    const fill = fillLights(shadowsAtStart.current);
+    const fill = fillLights(shadowsAtStart.current, STUDIO_LIGHT.fill);
     scene.add(...fill);
     renderer.shadowMap.autoUpdate = false; // drawn when the box or the light changes, not on every frame
     const ground = new FloorShadow();
@@ -1581,7 +1589,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     ground.mesh.visible = contact.mesh.visible = false; // until there is a box to draw them for
     scene.add(ground.mesh, contact.mesh);
 
-    three.current = { renderer, scene, camera, controls, sun, fill, ground, contact, relief: null, model: null, tex: null, texSource: null, wm: null };
+    three.current = { renderer, scene, camera, controls, sun, fill, light: STUDIO_LIGHT, room, ground, contact, relief: null, model: null, tex: null, texSource: null, wm: null };
     const resize = () => {
       const w = Math.max(1, el.clientWidth);
       const h = Math.max(1, el.clientHeight);
@@ -1734,7 +1742,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       extras.current = [];
       if (t?.model) disposeCartonModel(t.model);
       scene.environment = null;
-      studio.dispose();
+      t?.room.dispose();
       scene.background = null;
       backdropTex?.dispose();
       contact.dispose();
@@ -1842,6 +1850,16 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       placeLayout();
       applyBlink();
     };
+    const light = boardEdge?.wrapped ? WRAPPED_LIGHT : STUDIO_LIGHT;
+    if (t.light !== light) {
+      t.light = light;
+      t.sun.intensity = light.sun;
+      t.fill.forEach((l) => (l.intensity = light.fill));
+      t.room.dispose();
+      t.room = studioEnvironment(t.renderer, light.overhead);
+      t.scene.environment = t.room.texture;
+      t.scene.environmentIntensity = light.room;
+    }
     build(progress);
     rebuild.current = build;
     if (!readyFired.current) {

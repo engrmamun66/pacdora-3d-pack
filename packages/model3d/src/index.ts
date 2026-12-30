@@ -35,7 +35,7 @@ export interface CartonModelOptions extends FoldOptions {
   /** Picture of the cut edge (e.g. corrugation), repeated every `edgePitchMm` along the edge; its height is the thickness. */
   readonly boardEdgeTexture?: THREE.Texture | null;
   readonly edgePitchMm?: number;
-  /** The outside paper goes around the cut edges (hard board wrapped in paper): they show the outside picture instead of the board. */
+  /** Hard board wrapped in paper: the outside paper goes around the cut edges, so they look like the outside, and the folds are sharp corners. */
   readonly wrappedEdges?: boolean;
   readonly insideColor?: THREE.ColorRepresentation;
   readonly edgeColor?: THREE.ColorRepresentation;
@@ -368,6 +368,46 @@ export function turnsWhileFolding(geo: DielineGeometry): boolean {
  */
 type Vec2Like = { readonly x: number; readonly y: number };
 
+/** Radius (mm) of the paper around a sharp corner: just enough to catch the light. */
+const PAPER_BEND = 0.35;
+
+/** The points of a fold's outside from the parent's side to the child's, around the hinge, with the way each looks. `psi` = how far it is folded. */
+function foldProfile(board: number, psi: number, sharp: boolean): { x: number; y: number; nx: number; ny: number }[] {
+  const at = (angle: number) => ({ x: Math.cos(angle), y: Math.sin(angle) });
+  const arc = (radius: number, cx: number, cy: number) => {
+    const steps = Math.max(2, Math.ceil(Math.abs(psi) / (Math.PI / 16)));
+    return Array.from({ length: steps + 1 }, (_, i) => { const d = at((psi * i) / steps); return { x: cx + d.x * radius, y: cy + d.y * radius, nx: d.x, ny: d.y }; });
+  };
+  // Folded further than this the sharp corner would run off to a spike.
+  if (!sharp || Math.abs(psi) > (Math.PI * 2) / 3) return arc(board, 0, 0);
+  const bend = Math.min(PAPER_BEND, board / 2);
+  const middle = at(psi / 2);
+  const off = (board - bend) / Math.cos(psi / 2);
+  const [first, last] = [at(0), at(psi)];
+  return [{ x: first.x * board, y: first.y * board, nx: first.x, ny: first.y }, ...arc(bend, middle.x * off, middle.y * off), { x: last.x * board, y: last.y * board, nx: last.x, ny: last.y }];
+}
+
+/** From where to where the edge of a panel runs on this line, in mm from `a` toward `b`. */
+function edgeOnLine(poly: readonly Vec2Like[], a: Vec2Like, b: Vec2Like): [number, number] {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const [ux, uy] = [(b.x - a.x) / length, (b.y - a.y) / length];
+  const on = poly.filter((p) => Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux) < 0.1).map((p) => (p.x - a.x) * ux + (p.y - a.y) * uy);
+  return [Math.min(0, ...on), Math.max(length, ...on)];
+}
+
+/**
+ * The ends of a wrapped fold. A fold line can be drawn shorter than the edge it is on, and a wall that reaches around the corner of
+ * its floor (by one board) takes the fold with it: then the corner where three boards meet is closed.
+ */
+function foldEnds(h: { a: Vec2Like; b: Vec2Like }, parent: readonly Vec2Like[], child: readonly Vec2Like[], board: number): [Vec2Like, Vec2Like] {
+  const length = Math.hypot(h.b.x - h.a.x, h.b.y - h.a.y) || 1;
+  const [p, c] = [edgeOnLine(parent, h.a, h.b), edgeOnLine(child, h.a, h.b)];
+  const from = Math.max(c[0], Math.max(p[0], c[0]) - board);
+  const to = Math.min(c[1], Math.min(p[1], c[1]) + board);
+  const at = (d: number) => ({ x: h.a.x + ((h.b.x - h.a.x) * d) / length, y: h.a.y + ((h.b.y - h.a.y) * d) / length });
+  return [at(from), at(to)];
+}
+
 function addRoundedFolds(
   inner: THREE.Group,
   geo: DielineGeometry,
@@ -377,6 +417,7 @@ function addRoundedFolds(
   color: THREE.ColorRepresentation,
   rect: TextureRect | null,
   face: THREE.MeshStandardMaterial,
+  sharp: boolean,
 ): void {
   // The rounded corner looks like the board next to it: same picture (sampled along the hinge line, so the colour runs on
   // without a seam), else the same colour.
@@ -395,11 +436,12 @@ function addRoundedFolds(
       const q = transformPoint(m, { x: p.x, y: p.y, z: 0 });
       return new THREE.Vector3(q.x, q.y, q.z);
     };
-    const A = vec3(mP, h.a);
-    const B = vec3(mP, h.b);
+    const [ha, hb] = sharp ? foldEnds(h, parent.polygon, child.polygon, board) : [h.a, h.b];
+    const A = vec3(mP, ha);
+    const B = vec3(mP, hb);
     // A stacked flap was moved off its hinge to clear the layer below: the strip drifts from the parent's hinge line to the flap's own.
-    const A2 = vec3(mC, h.a).sub(A);
-    const B2 = vec3(mC, h.b).sub(B);
+    const A2 = vec3(mC, ha).sub(A);
+    const B2 = vec3(mC, hb).sub(B);
     const axis = B.clone().sub(A);
     if (axis.length() < 1e-9) continue;
     axis.normalize();
@@ -415,14 +457,21 @@ function addRoundedFolds(
       psi = Math.sign(dx * cy - dy * cx) * Math.sign(angles[h.id] || h.foldAngleDeg || 1) * Math.PI;
     }
     if (Math.abs(psi) < 0.02) continue;
-    const steps = Math.max(2, Math.ceil(Math.abs(psi) / (Math.PI / 16)));
+    const profile = foldProfile(board, psi, sharp);
+    const steps = profile.length - 1;
     const around = new THREE.Vector3().crossVectors(axis, nP);
-    const rim = (k: number) => nP.clone().multiplyScalar(Math.cos(psi * k)).addScaledVector(around, Math.sin(psi * k)).multiplyScalar(board);
+    const turned = (x: number, y: number) => nP.clone().multiplyScalar(x).addScaledVector(around, y);
+    const rims = profile.map((q) => turned(q.x, q.y));
+    // How far around the corner each point is, as the paper runs.
+    const run = profile.map((q, i) => (i === 0 ? 0 : Math.hypot(q.x - profile[i - 1]!.x, q.y - profile[i - 1]!.y)));
+    run.forEach((_, i) => { if (i > 0) run[i]! += run[i - 1]!; });
+    const part = (i: number) => (sharp ? run[i]! / run[steps]! : i / steps);
+    const arc = sharp ? run[steps]! : board * Math.abs(psi);
     const pos: number[] = [];
     const uv: number[] = [];
     const idx: number[] = [];
     // The picture runs on around the corner: the strip samples the flat sheet from the parent's side of the hinge to the child's,
-    // over the length of the curved outside (board x angle).
+    // over the length of the outside.
     const hx = h.b.x - h.a.x;
     const hy = h.b.y - h.a.y;
     const hl = Math.hypot(hx, hy) || 1;
@@ -433,29 +482,28 @@ function addRoundedFolds(
       nfx = -nfx;
       nfy = -nfy;
     }
-    const arc = board * Math.abs(psi);
     const uvOf = (end: Vec2Like, k: number) => uvAt(end.x + nfx * (k - 0.5) * arc, end.y + nfy * (k - 0.5) * arc);
     for (let i = 0; i <= steps; i++) {
-      const k = i / steps;
-      const r = rim(k);
+      const k = part(i);
+      const r = rims[i]!;
       const a = A.clone().addScaledVector(A2, k).add(r);
       const b = B.clone().addScaledVector(B2, k).add(r);
       pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      uv.push(...uvOf(h.a, i / steps), ...uvOf(h.b, i / steps));
+      uv.push(...uvOf(ha, k), ...uvOf(hb, k));
       if (i > 0) {
         const o = (i - 1) * 2;
         idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
       }
     }
     // Sector caps: a fan from the hinge line to the rim, at each end.
-    for (const [end, drift, flat] of [[A, A2, h.a], [B, B2, h.b]] as const) {
+    for (const [end, drift, flat] of [[A, A2, ha], [B, B2, hb]] as const) {
       const c = pos.length / 3;
       const mid = end.clone().addScaledVector(drift, 0.5);
       pos.push(mid.x, mid.y, mid.z);
       uv.push(...uvOf(flat, 0.5));
       for (let i = 0; i <= steps; i++) {
-        const k = i / steps;
-        const r = end.clone().addScaledVector(drift, k).add(rim(k));
+        const k = part(i);
+        const r = end.clone().addScaledVector(drift, k).add(rims[i]!);
         pos.push(r.x, r.y, r.z);
         uv.push(...uvOf(flat, k));
       }
@@ -466,8 +514,21 @@ function addRoundedFolds(
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
+    if (sharp) {
+      // Flat up to the bend: each point looks where its part of the profile looks, on the side the triangles are drawn from.
+      const normal = g.getAttribute("normal");
+      profile.forEach((q, i) => {
+        const n = turned(q.nx, q.ny);
+        for (const v of [2 * i, 2 * i + 1]) {
+          const side = Math.sign(n.x * normal.getX(v) + n.y * normal.getY(v) + n.z * normal.getZ(v)) || 1;
+          normal.setXYZ(v, n.x * side, n.y * side, n.z * side);
+        }
+      });
+    }
     const mesh = new THREE.Mesh(g, mat);
-    mesh.castShadow = mesh.receiveShadow = true;
+    // The faces next to it are drawn into the shadows from their inside, one board deeper. A sharp fold in them would shade its own flat sides.
+    mesh.castShadow = !sharp;
+    mesh.receiveShadow = true;
     mesh.name = `fold-${h.id}`;
     inner.add(mesh);
   }
@@ -561,7 +622,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   const edgeTexture = opts.boardEdgeTexture ?? null;
   if (edgeTexture) edgeTexture.wrapS = THREE.RepeatWrapping;
   const edgePitch = opts.edgePitchMm && opts.edgePitchMm > 0 ? opts.edgePitchMm : 8;
-  const wrapped = Boolean(opts.wrappedEdges && opts.outsideTexture && rect);
+  const wrapped = Boolean(opts.wrappedEdges);
   const wallMat = wrapped ? outsideMat.clone() : new THREE.MeshStandardMaterial({
     color: edgeTexture ? 0xffffff : opts.boardEdgeColor ?? new THREE.Color(opts.outsideTexture ? (opts.insideColor ?? 0xc8a97e) : (opts.outsideColor ?? 0xffffff)).multiplyScalar(0.9),
     map: edgeTexture,
@@ -696,13 +757,14 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
       wallGeom.setIndex(idx);
       wallGeom.computeVertexNormals();
       const wallMesh = new THREE.Mesh(wallGeom, wallMat);
-      wallMesh.castShadow = wallMesh.receiveShadow = true;
+      wallMesh.castShadow = !wrapped; // as for the sharp folds
+      wallMesh.receiveShadow = true;
       g.add(wallMesh);
     }
     inner.add(g);
   }
 
-  if (board > 0) addRoundedFolds(inner, geo, placed, angles, board, opts.outsideColor ?? 0xffffff, rect ?? null, outsideMat);
+  if (board > 0) addRoundedFolds(inner, geo, placed, angles, board, opts.outsideColor ?? 0xffffff, rect ?? null, outsideMat, Boolean(opts.wrappedEdges));
 
   const object = new THREE.Group();
   object.name = "carton";

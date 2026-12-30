@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { applyWindows, area, createImportedGenerator, detectFoldSetup, flattenOutline, generateDieline, type FlatDieline } from "@packaging/dieline-engine";
+import { applyWindows, area, createImportedGenerator, detectFoldSetup, flattenOutline, generateDieline, type DielineGeometry, type FlatDieline } from "@packaging/dieline-engine";
 import { buildCartonModel, frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "../src";
 
 const geo = generateDieline("tuck-end-carton", { width: 100, depth: 50, height: 150 });
@@ -541,5 +541,47 @@ describe("a panel that folds more than once", () => {
     const inOnce = rim({ foldAngleDeg: 180, foldOrder: 1 }, 1 / 2);
     now.forEach((v, i) => expect(v).toBeCloseTo(outOnce[i]!, 4));
     expect(now.some((v, i) => Math.abs(v - inOnce[i]!) > 1)).toBe(true);
+  });
+});
+
+describe("hard board wrapped in paper", () => {
+  const T = 2;
+  /** A floor of 100 x 60 with one wall that reaches around the corners of the floor by the thickness of the board. */
+  const flat: DielineGeometry = {
+    ...geo,
+    foldTree: {
+      rootId: "floor",
+      panels: [
+        { id: "floor", role: "body", label: "", printable: true, polygon: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }] },
+        { id: "wall", role: "body", label: "", printable: true, polygon: [{ x: -T, y: 60 }, { x: 100 + T, y: 60 }, { x: 100 + T, y: 90 }, { x: -T, y: 90 }] },
+      ],
+      hinges: [{ id: "f", parentId: "floor", childId: "wall", a: { x: 0, y: 60 }, b: { x: 100, y: 60 }, foldAngleDeg: 90, foldOrder: 1 }],
+    },
+  };
+  const foldOf = (wrappedEdges: boolean) => {
+    const mesh = buildCartonModel(flat, { progress: 1, thickness: T, wrappedEdges }).object.getObjectByName("fold-f") as THREE.Mesh;
+    mesh.geometry.computeBoundingBox();
+    const [pos, normal] = [mesh.geometry.getAttribute("position"), mesh.geometry.getAttribute("normal")];
+    const at = Array.from({ length: pos.count }, (_, i) => ({ p: new THREE.Vector3().fromBufferAttribute(pos, i), n: new THREE.Vector3().fromBufferAttribute(normal, i) }));
+    return { box: mesh.geometry.boundingBox!, at };
+  };
+
+  it("folds to a sharp corner instead of a round one", () => {
+    /** How close the fold comes to the corner where both outsides would meet. */
+    const gap = (wrapped: boolean) => Math.min(...foldOf(wrapped).at.map(({ p }) => Math.hypot(p.y - (60 + T), p.z + T)));
+    expect(gap(true)).toBeLessThan(0.2);
+    expect(gap(false)).toBeGreaterThan(0.8);
+  });
+
+  it("is flat up to the corner: the sides look straight down and straight out", () => {
+    const strip = foldOf(true).at.slice(0, -2 * (foldOf(true).at.length / 4 + 0)); // without the ends
+    const down = strip.filter(({ p }) => Math.abs(p.z + T) < 1e-6 && p.y < 61);
+    expect(down.length).toBeGreaterThan(0);
+    for (const { n } of down) expect(Math.abs(n.z)).toBeCloseTo(1, 5);
+  });
+
+  it("closes the corners of the floor when the wall reaches around them", () => {
+    expect([foldOf(true).box.min.x, foldOf(true).box.max.x]).toEqual([-T, 100 + T]);
+    expect([foldOf(false).box.min.x, foldOf(false).box.max.x]).toEqual([0, 100]);
   });
 });

@@ -58,28 +58,6 @@ function trayOf(board: Board, marks: readonly Vec2[]): Tray | null {
   return { board, floor: hub.id, box, walls, height: Math.max(...walls.map((w) => w.height)) };
 }
 
-/**
- * The walls of most trays are cut as long as the floor, so between two standing boards a corner of one board thickness stays open; the
- * paper around the tray closes it. Here the longer walls are made longer by that much, as other files draw them.
- */
-function closeCorner(tray: Tray, t: number) {
-  const { box } = tray;
-  const along = box.w >= box.h ? "x" : "y";
-  for (const w of tray.walls) {
-    if ((along === "x") === (w.side.x !== 0)) continue; // a short wall
-    const p = panelIn(tray.board, w.id);
-    const b = boxOf(p.poly);
-    const [from, to, low, high] = along === "x" ? [b.x0, b.x1, box.x0, box.x1] : [b.y0, b.y1, box.y0, box.y1];
-    if (Math.abs(from - low) > 0.5 || Math.abs(to - high) > 0.5) return; // drawn longer already
-    p.poly = p.poly.map((v) => ({ ...v, [along]: v[along] < from + 0.5 ? v[along] - t : v[along] > to - 0.5 ? v[along] + t : v[along] }));
-  }
-}
-
-/** Changes the outlines of the trays among these boards. */
-export function closeCorners(boards: readonly Board[], t: number) {
-  for (const b of boards) { const tray = trayOf(b, []); if (tray) closeCorner(tray, t); }
-}
-
 interface RowPanel {
   id: string;
   box: Box;

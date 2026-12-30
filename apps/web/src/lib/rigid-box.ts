@@ -1,7 +1,8 @@
 import { validateFoldSetup, type DielineGeometry, type FoldPart, type FoldPartSpec, type FoldSetup, type Hinge, type Panel } from "@packaging/dieline-engine";
 import { pieceDrawings, type FlatDielineData, type PieceDrawing } from "@packaging/svg-import";
 import { boardAt, boardBox, boxOf, layBoards, readBoards, type Board, type BoardLayout, type PieceBoards } from "./rigid-boards";
-import { biggest, closeCorners, planBox, rowOf, type RigidPlan } from "./rigid-plan";
+import { closeCorners } from "./rigid-corners";
+import { biggest, planBox, rowOf, type RigidPlan } from "./rigid-plan";
 import { pieceRoots, restOf } from "./rigid-seat";
 import { splitPlanOf, splitSheet, type ImportedLike } from "./split-sheet";
 import { sheetDrawings } from "./split-view";
@@ -79,16 +80,18 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
   const move = drawn?.move ?? ((_: number, pts: readonly number[]) => [...pts]);
   const layout = layBoards(pieces, thickness, read.map((r, i) => r && { panels: r.panels.map((p) => ({ ...p, polygon: move(i, p.polygon) })), folds: r.folds.map((f) => ({ ...f, line: move(i, f.line) })) }));
   const boards = plan.boards.map((b) => boardAt(b, layout, pieces, thickness, (paper, p) => { const [x, y] = move(paper, [p.x, p.y]) as [number, number]; return { x, y }; }));
-  closeCorners(boards, thickness);
   const onBoard = new Map(boards.flatMap((b) => b.panels.map((p) => [p.id, { board: b, panel: p }] as const)));
   const lines = new Map(boards.flatMap((b) => b.folds.map((f) => [pair(f.a, f.b), f.line] as const)));
 
   const admin = own && setupFits(own, plan.setup) && validateFoldSetup(own).length === 0 ? own : null;
   const chosen = admin ?? plan.setup;
+  const folds = chosen.hinges.map((h) => ({ ...h, line: lines.get(pair(h.parentId, h.childId))! }));
+  const hingeOf = (h: (typeof folds)[number]): Hinge => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg, foldOrder: h.order, ...(h.earlier ? { earlier: h.earlier } : {}) });
+  closeCorners(boards.flatMap((b) => b.panels), folds.map(hingeOf), thickness);
   const setup: FoldSetup = {
     ...chosen,
     panels: chosen.panels.map((p) => ({ ...p, polygon: onBoard.get(p.id)!.panel.poly.flatMap((v) => [v.x, v.y]) })),
-    hinges: chosen.hinges.map((h) => ({ ...h, line: lines.get(pair(h.parentId, h.childId))! })),
+    hinges: folds,
   };
   const parts = setup.parts ?? [];
   const roots = pieceRoots(setup as unknown as Parameters<typeof pieceRoots>[0]);
@@ -98,7 +101,7 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
     const { board, panel } = onBoard.get(p.id)!;
     return { id: p.id, role: p.role, label: board.group, polygon: panel.poly, printable: true, ...(panel.holes.length > 0 ? { holes: panel.holes } : {}) };
   });
-  const hinges: Hinge[] = setup.hinges.filter((h) => shown(h.childId)).map((h) => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg, foldOrder: h.order, ...(h.earlier ? { earlier: h.earlier } : {}) }));
+  const hinges = folds.filter((h) => shown(h.childId)).map(hingeOf);
   const tree = { panels, hinges };
   const seat = (p: FoldPartSpec) => p.seat ?? { onId: setup.rootId, level: "stay" as const, step: 1 };
   const seated: FoldPart[] = parts.filter((p) => !hidden.has(p.rootId)).map((p) => ({ rootId: p.rootId, placement: { mode: "inside" as const }, rest: restOf(tree, roots, p.rootId, seat(p), thickness) }));

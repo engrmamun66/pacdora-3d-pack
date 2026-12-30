@@ -83,6 +83,11 @@ Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another siz
 - Boards without a place (extra strips, frames) are in the setup as "Not in the 3D box", so the admin can bring them in.
 - The moving of a part to its place is a fold step of its own: `FoldPart.rest` in the engine (`fold-tree/types.ts`). The camera steps back while the boards lie apart (`viewer3d/follow-fold.ts`).
 
+### How it looks
+- **Corners** (`rigid-corners.ts`). The drawing has the inside of the box, so between two boards that stand next to each other without a fold a corner of one board thickness stays open. One of them reaches over the edge of the other: the one further from the base, of two walls the one drawn longer, else the long one. Fingers as deep as the board is thick are filled; deeper cuts (for a thumb) stay. The flap of a cover that ends before the bottom stays short. Only the 3D box is changed, never the dieline.
+- **Folds** are sharp corners, and the paper goes around the edges of the boards (`wrappedEdges` of `buildCartonModel`). An ordinary carton keeps its round folds and bare edges.
+- **Light**: a wrapped box has softer light with less from above (`WRAPPED_LIGHT` in `carton-view.tsx`), so a white top shows on a white backdrop. The backdrop itself is Settings > 3D view.
+
 ### 3D setup (admin)
 Step "3D setup" of the template wizard (`split-fold-editor.tsx`). It starts with the plan of the system. The first change makes it the admin's own setup; "Use automatic" goes back.
 
@@ -105,7 +110,7 @@ The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.t
 | Stored form and checks | `apps/web/src/lib/template-geometry.ts` (`piecesSchema`, `seatSchema`, `buildStoredGeometry`) |
 | Colours, places on the screen | `apps/web/src/lib/split-view.ts` |
 | Pieces list, Merged and Split view | `apps/web/src/components/dielines/split-views.tsx`, used by `workspace.tsx` |
-| 3D box: boards, plan, places, box | `apps/web/src/lib/rigid-boards.ts`, `rigid-plan.ts`, `rigid-seat.ts`, `rigid-box.ts` |
+| 3D box: boards, plan, places, box | `apps/web/src/lib/rigid-boards.ts`, `rigid-plan.ts`, `rigid-seat.ts`, `rigid-corners.ts`, `rigid-box.ts` |
 | Artwork on the 3D box | `apps/web/src/lib/rigid-art.ts` |
 | Admin step "Pieces" | `apps/web/src/components/templates-admin/split-pieces-editor.tsx` |
 | Admin step "3D setup" | `apps/web/src/components/templates-admin/split-fold-editor.tsx`, `apps/web/src/lib/assembly-edit.ts` |
