@@ -2,8 +2,8 @@
 
 The downloaded SVG template files, with the page each one came from and the categories it gets when it is imported. Read by the `/import-svg <name>` skill, which adds one template to the local database as a Draft and then sets `imported` to `yes`. `/import-svg-bulk 2 10` does the same for 10 rows, starting at `sr` 2. Finished templates go to production with Export and Import on the admin's Templates page (see [deploy.md](deploy.md)).
 
-- Files: `assets/svg-templates` (2060 files) and `assets/svg-templates/split` (58 files, from sr 2061: boxes of several separate pieces, see [split-templates.md](split-templates.md)). Both are git-ignored, so only on the machine that downloaded them.
-- URLs: `svg-urls-2026-12-28.csv`, the export of the Chrome extension. Of its 89 URLs that were not downloaded then, all rigid boxes, 58 came later (sr 2061 to 2118). The other 31 are not listed here.
+- Files: `assets/svg-templates` (2060 files) and `assets/svg-templates/split` (89 files, from sr 2061: boxes of several separate pieces, see [split-templates.md](split-templates.md)). Both are git-ignored, so only on the machine that downloaded them.
+- URLs: `svg-urls-2026-12-28.csv`, the export of the Chrome extension. Its 89 URLs that were not downloaded then, all rigid boxes, came later (sr 2061 to 2149).
 
 ## Columns
 
@@ -21,7 +21,7 @@ The downloaded SVG template files, with the page each one came from and the cate
 - **Four files have a misleading name** (sr 1, 2, 56, 84). They were all saved under the title of the double tray template. Their URLs here were matched by download order and by looking at the drawings, so trust `url`, not `name`. The skill takes the template name from `url`.
 - **Categories are a first guess.** They come from the template number (100-109 is tuck end, 120-129 is tray, 430 is pouch and so on) and from words in the URL. The drawings were not checked one by one.
 - **Split templates always get Storage Boxes, and only that** (the files in `split`). The importer sets it from the drawing, whatever the row says; the rows say the same.
-- **Some drawings repeat.** 392 files fall into 165 groups with identical content: the same dieline published under different names. In `split` it is 10 files in 4 groups.
+- **Some drawings repeat.** 392 files fall into 165 groups with identical content: the same dieline published under different names. In `split` it is 32 files in 12 groups.
 
 ## Categories
 
@@ -53,7 +53,7 @@ The downloaded SVG template files, with the page each one came from and the cate
 | `cmw9fhc8x000nqht997jfly22` | model | `rigid-boxes` | Rigid Boxes | 0 |
 | `cmw9fhc90000oqht9ihykmmav` | model | `window-boxes` | Window Boxes | 55 |
 | `cmw9fhc93000pqht98b406rjg` | model | `boxes-with-lid` | Boxes with Lid | 84 |
-| `cmw9fhc97000qqht9fjif3zm6` | model | `storage-boxes` | Storage Boxes | 75 |
+| `cmw9fhc97000qqht9fjif3zm6` | model | `storage-boxes` | Storage Boxes | 106 |
 | `cmw9fhc9a000rqht9hnyw8bz6` | model | `tuck-end-box-variations` | Tuck End Box Variations | 343 |
 | `cmw9fhc9e000sqht9v689o3i4` | model | `envelopes` | Envelopes | 84 |
 | `cmw9fhc9h000tqht9o0dzuqrk` | model | `sleeves` | Sleeves | 23 |
@@ -2187,3 +2187,34 @@ The downloaded SVG template files, with the page each one came from and the cate
 | 2116 | yes | custom-dimensions-luxury-box-rigid-box-dieline-ehbcbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-luxury-box-rigid-box-dieline-360101 | cmw9fhc97000qqht9fjif3zm6 |
 | 2117 | yes | custom-dimensions-book-box-luxury-box-dieline-ehbbaac.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-book-box-luxury-box-dieline-360091 | cmw9fhc97000qqht9fjif3zm6 |
 | 2118 | yes | custom-dimensions-tall-box-bottle-box-with-snap-cover-dieline-ehdccb.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-tall-box-bottle-box-with-snap-cover-dieline-362110 | cmw9fhc97000qqht9fjif3zm6 |
+| 2119 | yes | custom-dimensions-square-drawer-box-flat-square-box-dieline-ehdbccbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-drawer-box-flat-square-box-dieline-36201101 | cmw9fhc97000qqht9fjif3zm6 |
+| 2120 | yes | drawer-jewelry-gift-box-dieline-ehdbccbf.svg | https://www.pacdora.com/dielines-detail/drawer-jewelry-gift-box-dieline-36201104 | cmw9fhc97000qqht9fjif3zm6 |
+| 2121 | yes | flip-top-square-skincare-box-dieline-ehcbccbh.svg | https://www.pacdora.com/dielines-detail/flip-top-square-skincare-box-dieline-36101106 | cmw9fhc97000qqht9fjif3zm6 |
+| 2122 | yes | flip-top-magnetic-board-game-box-dieline-ehcbccbg.svg | https://www.pacdora.com/dielines-detail/flip-top-magnetic-board-game-box-dieline--36101105 | cmw9fhc97000qqht9fjif3zm6 |
+| 2123 | yes | square-perfume-box-with-lid-dieline-ehbcajbbaj.svg | https://www.pacdora.com/dielines-detail/square-perfume-box-with-lid-dieline-36018008 | cmw9fhc97000qqht9fjif3zm6 |
+| 2124 | yes | custom-dimensions-open-gift-box-magnetic-box-dieline-ehbcbcbd.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-open-gift-box-magnetic-box-dieline-36010102 | cmw9fhc97000qqht9fjif3zm6 |
+| 2125 | yes | gorgeous-gift-box-dieline-ehhbcdbg.svg | https://www.pacdora.com/dielines-detail/gorgeous-gift-box-dieline-36601205 | cmw9fhc97000qqht9fjif3zm6 |
+| 2126 | yes | gift-box-dieline-ehbcajbbg.svg | https://www.pacdora.com/dielines-detail/gift-box-dieline-36018005 | cmw9fhc97000qqht9fjif3zm6 |
+| 2127 | yes | surprise-gift-box-dieline-ehbbcbbd.svg | https://www.pacdora.com/dielines-detail/surprise-gift-box-dieline-36001002 | cmw9fhc97000qqht9fjif3zm6 |
+| 2128 | yes | premium-gift-box-dieline-ehbbcbbe.svg | https://www.pacdora.com/dielines-detail/premium-gift-box-dieline-36001003 | cmw9fhc97000qqht9fjif3zm6 |
+| 2129 | yes | gift-box-with-lid-dieline-ehhbcdbf.svg | https://www.pacdora.com/dielines-detail/gift-box-with-lid-dieline-36601204 | cmw9fhc97000qqht9fjif3zm6 |
+| 2130 | yes | face-cream-box-with-lid-dieline-ehhbcbbf.svg | https://www.pacdora.com/dielines-detail/face-cream-box-with-lid-dieline-36601004 | cmw9fhc97000qqht9fjif3zm6 |
+| 2131 | yes | sleeve-pen-box-dieline-ehdbccbi.svg | https://www.pacdora.com/dielines-detail/sleeve-pen-box-dieline-36201107 | cmw9fhc97000qqht9fjif3zm6 |
+| 2132 | yes | flip-top-stationery-gift-box-dieline-ehcbcccd.svg | https://www.pacdora.com/dielines-detail/flip-top-stationery-gift-box-dieline-36101112 | cmw9fhc97000qqht9fjif3zm6 |
+| 2133 | yes | fragrance-discovery-set-dieline-ehbdcbbd.svg | https://www.pacdora.com/dielines-detail/fragrance-discovery-set-dieline-36021002 | cmw9fhc97000qqht9fjif3zm6 |
+| 2134 | yes | custom-dimensions-square-gift-box-thin-square-box-mockup-dieline-ehbbcbbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-gift-box-thin-square-box-mockup-dieline-36001001 | cmw9fhc97000qqht9fjif3zm6 |
+| 2135 | yes | custom-dimensions-deep-gift-box-cardboard-box-dieline-ehhbcdbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-deep-gift-box-cardboard-box-dieline-36601201 | cmw9fhc97000qqht9fjif3zm6 |
+| 2136 | yes | custom-dimensions-square-gift-box-deep-gift-box-dieline-ehcbccbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-gift-box-deep-gift-box-dieline-36101101 | cmw9fhc97000qqht9fjif3zm6 |
+| 2137 | yes | custom-dimensions-open-square-box-square-cardboard-box-dieline-ehhbcdbe.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-open-square-box-square-cardboard-box-dieline-36601203 | cmw9fhc97000qqht9fjif3zm6 |
+| 2138 | yes | custom-dimensions-square-box-with-lid-luxury-box-dieline-ehbbaabbc.svg | https://www.pacdora.com/dielines-detail/custom-dimensions-square-box-with-lid-luxury-box-dieline-36009001 | cmw9fhc97000qqht9fjif3zm6 |
+| 2139 | yes | embroidery-floss-kit-box-dieline-ehhbcdbh.svg | https://www.pacdora.com/dielines-detail/embroidery-floss-kit-box-dieline-36601206 | cmw9fhc97000qqht9fjif3zm6 |
+| 2140 | yes | christmas-ornament-box-dieline-ehhbcbcb.svg | https://www.pacdora.com/dielines-detail/christmas-ornament-box-dieline-36601010 | cmw9fhc97000qqht9fjif3zm6 |
+| 2141 | yes | hotel-amenity-kit-dieline-ehdbccbaa.svg | https://www.pacdora.com/dielines-detail/hotel-amenity-kit-dieline-36201109 | cmw9fhc97000qqht9fjif3zm6 |
+| 2142 | yes | toy-sleeve-box-packaging-dieline-ehdbccbaj.svg | https://www.pacdora.com/dielines-detail/toy-sleeve-box-packaging-dieline-36201108 | cmw9fhc97000qqht9fjif3zm6 |
+| 2143 | yes | wallet-drawer-box-dieline-ehdbcbbc.svg | https://www.pacdora.com/dielines-detail/wallet-drawer-box-dieline-36201001 | cmw9fhc97000qqht9fjif3zm6 |
+| 2144 | yes | advent-calendar-box-dieline-ehcbccci.svg | https://www.pacdora.com/dielines-detail/advent-calendar-box-dieline-36101117 | cmw9fhc97000qqht9fjif3zm6 |
+| 2145 | yes | crochet-hook-set-box-dieline-ehcbccch.svg | https://www.pacdora.com/dielines-detail/crochet-hook-set-box-dieline-36101116 | cmw9fhc97000qqht9fjif3zm6 |
+| 2146 | yes | baby-flip-top-magnetic-box-dieline-ehcbccce.svg | https://www.pacdora.com/dielines-detail/baby-flip-top-magnetic-box-dieline-36101113 | cmw9fhc97000qqht9fjif3zm6 |
+| 2147 | yes | jewelry-box-dieline-ehcbcbbc.svg | https://www.pacdora.com/dielines-detail/jewelry-box-dieline-36101001 | cmw9fhc97000qqht9fjif3zm6 |
+| 2148 | yes | laminate-floor-repair-kit-box-dieline-ehbbaadbc.svg | https://www.pacdora.com/dielines-detail/laminate-floor-repair-kit-box-dieline-36009201 | cmw9fhc97000qqht9fjif3zm6 |
+| 2149 | yes | drone-landing-pad-box-dieline-ehbbcbbh.svg | https://www.pacdora.com/dielines-detail/drone-landing-pad-box-dieline-36001006 | cmw9fhc97000qqht9fjif3zm6 |
