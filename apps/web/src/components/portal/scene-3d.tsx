@@ -75,7 +75,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     };
   }, [geo, rigid, scene, sheetColor, insideColor, paper, thickness]);
 
-  const frame = useFollowFold(view, rigid?.geo ?? geo, progress, rigid !== null && !layout);
+  const { frame } = useFollowFold(view, rigid?.geo ?? geo, progress, rigid !== null && !layout);
 
   useEffect(() => () => {
     if (anim.current) cancelAnimationFrame(anim.current);

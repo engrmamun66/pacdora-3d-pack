@@ -123,7 +123,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
                   <td className="px-4 py-3 text-xs whitespace-nowrap">{t.splitPieces > 0 ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">{t.splitPieces} pieces</span> : <span className="text-muted-foreground">No</span>}</td>
                   <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs ${isPublicStatus(templateStatus(t.status)) ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>{templateStatusLabel(t.status)}</span></td>
                   <td className="px-4 py-3 whitespace-nowrap text-xs">{date(t.updatedAt)}</td>
-                  <td className="px-4 py-3"><TemplateRowActions slug={t.id} name={t.name} source={t.source} status={templateStatus(t.status)} has3d={t.source === "builtin" || t.hasFold} dev={str("dev") === "true"} /></td>
+                  <td className="px-4 py-3"><TemplateRowActions slug={t.id} name={t.name} source={t.source} status={templateStatus(t.status)} has3d={t.source === "builtin" || t.hasFold || t.splitPieces > 0} dev={str("dev") === "true"} /></td>
                 </tr>
               );
             })}

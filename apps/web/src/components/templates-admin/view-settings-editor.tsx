@@ -9,19 +9,29 @@ import { importedStartParams } from "@/lib/imported-start";
 import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/template-view-actions";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
+import { useFollowFold } from "@/components/viewer3d/follow-fold";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
+import { paperUnder } from "@/components/viewer3d/paper";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { useSceneTheme } from "@/components/viewer3d/scene-theme";
-import { boardOf } from "@/lib/board-look";
+import { boardOf, wrapOf } from "@/lib/board-look";
+import { outsideOnly, rigidPictures } from "@/lib/rigid-art";
+import { rigidBoxOf, rigidStops, type RigidBox } from "@/lib/rigid-box";
 import { sceneBackdropCss } from "@/lib/scene-backdrop";
+import { importedGenerator } from "@/lib/split-sheet";
 import { notify } from "@/lib/notify";
 import { STANDARD_VIEW, type ViewSettings } from "@/lib/view-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
 import type { ArtworkPicture } from "./artwork-texture";
 import { ProductImagesPanel } from "./product-images-panel";
 
-/** Dieline geometry of a template at its default size (what clients see first). */
-export function geometryForViewData(data: TemplateViewData, windows: readonly WindowSpec[] = data.windows): DielineGeometry {
+/** The box of a template at its default size (what clients see first). `rigid`: it is made of separate hard boards, and `geo` is theirs. */
+function boxForViewData(data: TemplateViewData, windows: readonly WindowSpec[]): { geo: DielineGeometry; rigid: RigidBox | null } {
+  if (data.kind === "split") {
+    const rigid = rigidBoxOf(data.imported, importedGenerator(data.imported).generate(importedStartParams(data.imported.flat)));
+    if (!rigid) throw new Error("No hard board could be read in this drawing, so there is no 3D box to show.");
+    return { geo: rigid.geo, rigid };
+  }
   let geo: DielineGeometry;
   if (data.kind === "builtin") geo = generateDieline(data.generatorId, data.params);
   else {
@@ -29,7 +39,7 @@ export function geometryForViewData(data: TemplateViewData, windows: readonly Wi
     geo = createImportedGenerator(data.templateId, flat, data.fold).generate(importedStartParams(data.flat, data.fold));
   }
   // The template's window holes are cut into the box too, as clients will see it (and as the product image is taken).
-  return windows.length > 0 ? applyWindows(geo, windows).geo : geo;
+  return { geo: windows.length > 0 ? applyWindows(geo, windows).geo : geo, rigid: null };
 }
 
 /** Size of the picture saved for the template list: portrait, because it fills the narrow right side of a card. */
@@ -80,12 +90,15 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const [picture, setPicture] = useState<{ id: string; loaded: ArtworkPicture | null } | null>(null); // `loaded` null = it could not be loaded
   const built = useMemo(() => {
     try {
-      return { geo: geometryForViewData(data, windows ?? data.windows), error: null };
+      return { ...boxForViewData(data, windows ?? data.windows), error: null };
     } catch (e) {
-      return { geo: null, error: e instanceof Error ? e.message : "This template could not be built." };
+      return { geo: null, rigid: null, error: e instanceof Error ? e.message : "This template could not be built." };
     }
   }, [data, windows]);
   const [startView] = useState(data.view); // the view the 3D starts with; later moves come from the camera itself
+
+  // The boards of a split template lie apart until it is closed: the camera steps back for them by itself. The saved view is without that step.
+  const { frame, own, show } = useFollowFold(ref, built.geo, progress, built.rigid !== null);
 
   const current: ViewSettings = { ...live, progress };
   const dirty = !same(current, saved);
@@ -93,12 +106,13 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const move = (patch: Partial<ViewSettings>) => {
     const next = { ...current, ...patch };
     if ("progress" in patch) setProgress(next.progress);
-    else ref.current?.setView(next);
+    else show(next);
     setLive(next);
   };
 
   async function save() {
-    const v = ref.current?.getView() ?? current;
+    const shown = ref.current?.getView();
+    const v = shown ? own(shown) : current;
     setBusy(true);
     try {
       const r = await saveTemplateView(slug, { ...v, progress });
@@ -135,7 +149,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
         onDone?.();
         setProgress(STANDARD_VIEW.progress);
         setLive(STANDARD_VIEW);
-        ref.current?.setView(STANDARD_VIEW);
+        show(STANDARD_VIEW);
       } else notify.error(r.message);
     } catch {
       notify.error("Could not clear the view. Please try again.");
@@ -144,10 +158,10 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
     }
   }
 
-  const board = useMemo(() => (built.geo ? boardOf(built.geo) : null), [built.geo]);
+  const board = useMemo(() => (built.rigid ? { ...wrapOf(), thickness: built.rigid.thickness } : built.geo ? boardOf(built.geo) : null), [built]);
   const paper = usePaperPattern(board?.family);
 
-  const geo = built.geo;
+  const { geo, rigid } = built;
   const artworkId = artwork?.id ?? null;
   const boardColor = board?.color ?? null;
   useEffect(() => {
@@ -164,7 +178,16 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const worn = picture?.id === artworkId ? picture : null; // this artwork, not the one before
   const loaded = worn?.loaded ?? null;
   // Drawn at once, not in an effect: a picture taken right after a change always has the size that the slider shows.
-  const texture = useMemo(() => (geo && boardColor && loaded ? loaded.wrap(geo, boardColor, artworkScale) : null), [geo, boardColor, loaded, artworkScale]);
+  const texture = useMemo(() => {
+    if (!geo || !boardColor || !loaded) return null;
+    if (!rigid) return loaded.wrap(geo, boardColor, artworkScale);
+    const box = outsideOnly(rigid);
+    const art = loaded.wrap(box.geo, boardColor, artworkScale);
+    if (!art) return null;
+    const plain = paperUnder(paper, boardColor, 0);
+    const { outside, inside, rect } = rigidPictures(box, art.canvas, art.rect, { outside: boardColor, inside: boardColor }, { outside: plain, inside: plain });
+    return { canvas: outside, inside, rect };
+  }, [geo, rigid, boardColor, loaded, artworkScale, paper]);
   const artworkState = !artworkId || loaded ? "ready" : worn ? "failed" : "loading";
 
   if (!built.geo || !board) return <p role="alert" className="text-sm text-destructive">{built.error}</p>;
@@ -181,23 +204,33 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               geo={built.geo}
               texture={texture?.canvas ?? null}
               textureRect={texture?.rect ?? null}
+              insideArt={texture?.inside ?? null}
               progress={progress}
               outsideColor={board.color}
               insideColor={board.look.inside}
               thickness={board.thickness}
               paper={paper}
-              boardEdge={{ color: board.look.edge, flute: board.look.flute }}
+              boardEdge={{ color: board.look.edge, flute: board.look.flute, wrapped: rigid !== null }}
+              {...(rigid ? { onReady: frame } : {})}
               watermark={clean ? null : watermark}
               initialView={startView}
-              onViewChange={(v) => setLive((old) => ({ ...v, progress: old.progress }))}
+              onViewChange={(v) => { const mine = own(v); setLive((old) => ({ ...mine, progress: old.progress })); }}
             />
             <GridToggle viewRef={ref} />
           </div>
-          <label className="flex items-center gap-3 border-t px-3 py-2 text-sm">
-            <span className="text-muted-foreground">Folded</span>
+          <div className="flex items-center gap-3 border-t px-3 py-2 text-sm">
+            {rigid ? (
+              <span role="group" aria-label="Show the box" className="flex shrink-0 rounded-md border p-0.5 text-xs">
+                {rigidStops(rigid).map((s) => (
+                  <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => move({ progress: s.at })} className="rounded px-1.5 py-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground">
+                    {s.label}
+                  </button>
+                ))}
+              </span>
+            ) : <span className="text-muted-foreground">Folded</span>}
             <RangeSlider min={0} max={100} value={Math.round(progress * 100)} aria-label="How far the box is folded" className="min-w-0 flex-1" onChange={(e) => move({ progress: Number(e.target.value) / 100 })} />
             <span className="w-10 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
-          </label>
+          </div>
         </div>
 
         <div className="flex min-w-0 flex-col gap-5">

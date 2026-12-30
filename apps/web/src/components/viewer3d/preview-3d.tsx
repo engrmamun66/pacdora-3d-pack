@@ -78,7 +78,7 @@ export function Preview3D({
   const paper = usePaperPattern(board.family, pattern);
   /** Only a box with papers inside has pictures there. */
   const rigidInside = rigid ? colors.inside : "";
-  const frame = useFollowFold(inner, rigid?.geo ?? geo, progress, rigid !== null && !layoutId);
+  const { frame } = useFollowFold(inner, rigid?.geo ?? geo, progress, rigid !== null && !layoutId);
   const layout = layouts.find((l) => l.id === layoutId)?.spec ?? null;
 
   // Re-render the texture shortly after the artwork or board colour changes.

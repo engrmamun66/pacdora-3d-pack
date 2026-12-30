@@ -126,7 +126,7 @@ export function FoldPreview({
   const look = wrapped ? { inside: color, edge: color, flute: false } : boardLookOf(materialId);
   const paper = usePaperPattern(materialId, pattern);
   const anim = useRef<number | null>(null);
-  const frame = useFollowFold(viewRef, geo, progress, stops !== undefined);
+  const { frame } = useFollowFold(viewRef, geo, progress, stops !== undefined);
   const glide = (from: number, to: number, ms: number) => {
     if (anim.current) cancelAnimationFrame(anim.current);
     let start: number | null = null;

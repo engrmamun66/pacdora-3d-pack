@@ -101,6 +101,13 @@ The setup is stored in `StoredGeometry.assembly`, at the size of the file. Absen
 
 The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.ts`): outside papers on the outside and around the edges, what sticks out folded over to the inside, inside papers on the inside, mirrored, because they are drawn as their printed side is seen. It shows in Design Online, on the shared pages of a Client and in the .glb file.
 
+### Starting 3D view and product images (admin)
+The section "Starting 3D view" of the edit page, and the camera button in the Templates list, work as for an ordinary template (`view-settings-editor.tsx`): the camera, how far the box is closed (with the buttons Flat, Open and Closed) and up to 8 product images, shown next to the dieline in the template list.
+
+- The camera steps back by itself while the boards lie apart. The saved view is without that step (`own` and `show` of `useFollowFold`), so it is right at every fold amount.
+- The artwork of the product images is one picture over all the outside papers as they lie on the boards (`outsideOnly`, `lib/rigid-art.ts`): it goes around the edges, the inside papers stay plain. A panel that no paper lies on gets the picture too.
+- Another front in the 3D setup turns the saved view with the box (`lib/front-view.ts`).
+
 ## Design Online
 The online design page shows the merged dieline: the papers, with the outline of each hard board on its paper as a thin grey line (`designSheetOf`, `apps/web/src/lib/design-sheet.ts`). The boards beside them in the file are not drawn, because they are not printed.
 - The papers stay where they are on the sheet, so saved artwork, 3D and exports are the same as before; only the picture of the boards moves.
@@ -127,7 +134,6 @@ The online design page shows the merged dieline: the papers, with the outline of
 
 ## Not there yet
 - 3D for papers around the walls that lie on no board.
-- "Starting 3D view" and the product picture from 3D in the admin.
 - Artwork in Design Online is not kept to the papers: it can be put beside them, where it is not printed.
 - Downloads hold all the pieces on one sheet, without the bleed of the papers.
 - Sizes for the 2 files without a plan (see "Sizes").

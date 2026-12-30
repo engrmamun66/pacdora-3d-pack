@@ -7,6 +7,8 @@ import { repeatCell, type RepeatCell } from "@/lib/repeat-cell";
 /** What the 3D view wraps around the box: a picture of the flat sheet and where it lies on it. */
 export interface BoxTexture {
   readonly canvas: HTMLCanvasElement;
+  /** The inside of the box, for papers that are folded over the edge of a hard board. Absent = plain. */
+  readonly inside?: HTMLCanvasElement;
   readonly rect: RasterRect;
 }
 

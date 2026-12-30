@@ -3,6 +3,7 @@ import { foldTree, transformPoint, type DielineGeometry } from "@packaging/dieli
 import type { PieceDrawing, PieceKind } from "@packaging/svg-import";
 import { assemblySteps, placeItem, setLevel, setSeat } from "./assembly-edit";
 import { updateHinge } from "./fold-edit";
+import { outsideOnly } from "./rigid-art";
 import { closeBridges, drawnBox, rigidBox, rigidStops } from "./rigid-box";
 
 type Lines = PieceDrawing["cut"];
@@ -121,6 +122,26 @@ describe("rigidBox", () => {
     expect(box.prints[0]).toMatchObject({ side: "outside", x: paper.x, mirror: null });
     expect(box.prints[0]!.toX).toBeCloseTo(box.prints[0]!.board.x0, 1);
     expect(box.panelOf.get(1)).toBe(box.panelOf.get(0));
+  });
+
+  it("lays one picture over the outside papers as they lie on the boards", () => {
+    const board = tray("Bottom box", 184, 104, 42);
+    const paper = piece("outside", "Bottom box", 298, 218, [rect(0, 0, 298, 218)], [line(57, 0, 57, 218), line(241, 0, 241, 218), line(15, 0, 15, 218), line(283, 0, 283, 218), line(0, 57, 298, 57), line(0, 161, 298, 161), line(0, 15, 298, 15), line(0, 203, 298, 203)]);
+    const inside = piece("inside", "Bottom box", 180, 100, [rect(0, 0, 180, 100)]);
+    const box = rigidBox([board, paper, inside])!;
+    expect(box.prints.map((p) => p.side).sort()).toEqual(["inside", "outside"]);
+    const only = outsideOnly(box);
+    expect(only.prints).toHaveLength(1);
+    const [p] = only.prints;
+    expect([p!.x, p!.y]).toEqual([p!.toX, p!.toY]);
+    const { min, max } = only.geo.bleedBounds;
+    expect([max.x - min.x, max.y - min.y]).toEqual([298, 218]); // the paper, wider than its board
+    expect(min.x).toBeLessThan(box.geo.cutBounds.min.x);
+    expect(only.geo.cutBounds).toEqual(box.geo.cutBounds);
+    const bare = rigidBox([board])!;
+    const boards = outsideOnly(bare); // no paper: the picture goes on the board, panel by panel
+    expect(boards.prints).toHaveLength(bare.geo.foldTree.panels.length);
+    expect(boards.geo.bleedBounds).toEqual(bare.geo.cutBounds);
   });
 
   it("folds the boards of a box it does not know where the sheet has them", () => {

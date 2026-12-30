@@ -5,7 +5,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import type { FoldSetup, WindowSpec } from "@packaging/dieline-engine";
 import { getPreset } from "@packaging/dieline-engine";
-import type { FlatDielineData } from "@packaging/svg-import";
+import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
 import { isBackgroundCategory } from "@/lib/artwork-meta";
 import { readViewSettings, viewSettingsSchema, type ViewSettings } from "@/lib/view-settings";
 import { isArtworkScale, productImages, type ProductImage } from "@/lib/product-images";
@@ -29,9 +29,9 @@ export async function saveTemplateView(slug: string, view: unknown): Promise<Act
     if (!p.success) return { ok: false, message: "That view is not valid." };
     value = p.data;
   }
-  const t = await db.template.findUnique({ where: { id: s.data }, select: { source: true, hasFold: true } });
+  const t = await db.template.findUnique({ where: { id: s.data }, select: { source: true, hasFold: true, splitPieces: true } });
   if (!t) return { ok: false, message: "Template not found." };
-  if (t.source === "svg" && !t.hasFold) return { ok: false, message: "Set up the 3D fold of this template first." };
+  if (t.source === "svg" && !t.hasFold && t.splitPieces === 0) return { ok: false, message: "Set up the 3D fold of this template first." };
   await db.template.update({ where: { id: s.data }, data: { viewSettings: value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue) } });
   revalidatePath("/templates");
   revalidatePath(`/template/dieline/${s.data}`);
@@ -87,7 +87,7 @@ interface ViewDataBase {
   /** How large it is: 1 = it covers the sheet once. */
   artworkScale: number;
 }
-export type TemplateViewData = ViewDataBase & ({ kind: "builtin"; generatorId: string; params: Record<string, unknown> } | { kind: "imported"; templateId: string; flat: FlatDielineData; fold: FoldSetup });
+export type TemplateViewData = ViewDataBase & ({ kind: "builtin"; generatorId: string; params: Record<string, unknown> } | { kind: "imported"; templateId: string; flat: FlatDielineData; fold: FoldSetup } | { kind: "split"; /** As the dieline page gets it. */ imported: { templateId: string; flat: FlatDielineData; fold: null; pieces: SheetPiece[]; assembly: FoldSetup | null } });
 
 /** What the 3D view editor needs for one template (loaded when the editor opens). */
 export async function loadTemplateViewData(slug: string): Promise<{ ok: true; data: TemplateViewData } | { ok: false; message: string }> {
@@ -100,6 +100,7 @@ export async function loadTemplateViewData(slug: string): Promise<{ ok: true; da
   if (row.source === "svg") {
     const src = await loadImportedSource(s.data);
     if (!src) return { ok: false, message: "Template not found." };
+    if (src.pieces?.length) return { ok: true, data: { ...base, kind: "split", imported: { templateId: src.templateId, flat: src.flat, fold: null, pieces: src.pieces, assembly: src.assembly } } };
     if (!src.fold) return { ok: false, message: "This template has no 3D fold yet. Set it up first." };
     return { ok: true, data: { ...base, kind: "imported", templateId: src.templateId, flat: src.flat, fold: src.fold } };
   }

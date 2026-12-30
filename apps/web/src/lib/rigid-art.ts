@@ -1,3 +1,4 @@
+import { boxOf } from "./rigid-boards";
 import type { RigidBox } from "./rigid-box";
 
 type PaintPaper = ((c: CanvasRenderingContext2D, w: number, h: number, pxPerMm: number) => void) | undefined;
@@ -8,6 +9,23 @@ interface Rect {
   readonly minY: number;
   readonly width: number;
   readonly height: number;
+}
+
+/**
+ * The same box for one picture that is laid over it as a whole, not a design made on the sheet: only the outside papers, taken from where
+ * they lie on the boards. The picture has to cover the bleed bounds of `geo`, as it does for an ordinary dieline. The inside stays plain.
+ * A panel without a paper of its own (some trays have a strip around their walls, which lies on no board) gets the picture straight on it.
+ */
+export function outsideOnly(box: RigidBox): RigidBox {
+  const papers = box.prints.filter((p) => p.side === "outside").map((p) => ({ ...p, x: p.toX, y: p.toY }));
+  const bare = box.geo.foldTree.panels
+    .map((p) => boxOf(p.polygon))
+    .filter(({ cx, cy }) => !papers.some((p) => cx > p.x && cx < p.x + p.w && cy > p.y && cy < p.y + p.h))
+    .map(({ x0, y0, x1, y1 }) => ({ side: "outside" as const, x: x0, y: y0, w: x1 - x0, h: y1 - y0, toX: x0, toY: y0, mirror: null, board: { x0, y0, x1, y1 } }));
+  const prints = [...papers, ...bare];
+  const min = { x: Math.min(...prints.map((p) => p.x)), y: Math.min(...prints.map((p) => p.y)) };
+  const max = { x: Math.max(...prints.map((p) => p.x + p.w)), y: Math.max(...prints.map((p) => p.y + p.h)) };
+  return { ...box, geo: { ...box.geo, bleedBounds: { min, max } }, prints };
 }
 
 /**

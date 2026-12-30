@@ -889,12 +889,13 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
     ].filter((x): x is string => x !== null);
     const canSave = dirty && problems.length === 0 && !saving;
     const detailsOpened = openSections.includes("sec-details");
+    const hasView = builtin || (split ? initial.pieces : initial.fold) !== null; // of the saved template
     const sections = [
       { id: "sec-details", label: "Details" },
       { id: "sec-categories", label: "Categories" },
       ...(builtin ? [] : [...(dieline ? [{ id: "sec-lines", label: "Line roles" }, ...(piecesSection ? [{ id: "sec-pieces", label: "Pieces" }] : []), ...(assemblySection ? [{ id: "sec-3d", label: "3D setup" }] : []), ...(foldSection ? [{ id: "sec-fold", label: "3D fold" }] : [])] : [])]),
       ...(builtin ? [{ id: "sec-windows", label: "Window holes" }] : []), // other templates set them from the 3D fold editor
-      ...(builtin || (initial.fold && !split) ? [{ id: "sec-view", label: "Starting 3D view" }] : []),
+      ...(hasView ? [{ id: "sec-view", label: "Starting 3D view" }] : []),
     ];
     const card = "scroll-mt-24 rounded-2xl border bg-card p-5 shadow-xs";
     return (
@@ -948,11 +949,11 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
             {!builtin && assemblySection ? <div id="sec-3d" className={card}>{assemblySection}</div> : null}
             {!builtin && foldSection ? <div id="sec-fold" className={card}>{foldSection}</div> : null}
             {builtin ? <div id="sec-windows" className={card}>{windowsSection}</div> : null}
-            {builtin || (initial.fold && !split) ? (
+            {hasView ? (
               <section id="sec-view" aria-labelledby="s-view" className={card}>
                 <div className={`mb-4 flex items-center gap-1.5 ${sectionBar}`}>
                   <h2 id="s-view" className="text-lg font-semibold">Starting 3D view</h2>
-                  <InfoTip label="Starting 3D view">Set how the 3D preview looks when a client opens this template. It is saved on its own, not with the Save button below.{!builtin && !foldOk ? " Save the 3D fold first." : ""}</InfoTip>
+                  <InfoTip label="Starting 3D view">Set how the 3D preview looks when a client opens this template. It is saved on its own, not with the Save button below.{!builtin && !foldOk ? " Save the 3D fold first." : split && assembly !== initial.assembly ? " It shows the 3D setup as it was saved." : ""}</InfoTip>
                 </div>
                 <ViewSettingsInline slug={initial.slug} watermark={watermark} windows={windows} reloadKey={savedCount} onSaved={setStartView} />
               </section>

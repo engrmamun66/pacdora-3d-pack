@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { detectFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
-import { importSvg, suggestRoles, toFlatDieline } from "@packaging/svg-import";
+import { findPieces, importSvg, suggestRoles, toFlatDieline } from "@packaging/svg-import";
 import { viewAfterTurnChange } from "./front-view";
+import { drawnBoxOf } from "./rigid-box";
+import { splitSource } from "./split-sheet";
 import type { StoredGeometry } from "./template-geometry";
 import { STANDARD_VIEW } from "./view-settings";
 
@@ -44,5 +46,28 @@ describe("viewAfterTurnChange", () => {
     expect(Math.abs(open.azimuthDeg - view.azimuthDeg)).toBeCloseTo(90, 1);
     expect(viewAfterTurnChange(open, stored(off), stored(flap))?.azimuthDeg).toBeCloseTo(-152, 1);
     expect(viewAfterTurnChange(view, stored(flap), stored({ ...flap, turnWhileFolding: true }))).toBeNull();
+  });
+});
+
+describe("viewAfterTurnChange of a split template", () => {
+  const [, open, paths] = svg.match(/^(<svg[^>]*>)(.*)<\/svg>$/)!;
+  const drawing = importSvg(`${open!.replace("160 120", "360 120")}<g data-name="Hard board paper of bottom box">${paths}</g><g data-name="Outside - Wrapping paper of bottom box"><path fill="none" stroke="#ff0000" d="M200 0H350V110H200Z"/></g></svg>`, options);
+  const lines = suggestRoles(drawing.styles);
+  const pieces = findPieces(drawing, lines);
+  const plan = drawnBoxOf(splitSource(drawing, drawing, lines, pieces)).plan!.setup;
+  const auto: FoldSetup = { ...plan, groundId: plan.rootId }; // it lies on its floor
+  const split = (assembly?: FoldSetup): StoredGeometry => ({ v: 1, dieline: drawing, roles: lines, options, fold: null, referenceStyles: [], pieces, ...(assembly ? { assembly } : {}) });
+  const walls = auto.panels.filter((p) => p.id !== auto.rootId);
+
+  it("turns the camera with the front the admin chose", () => {
+    const turns = walls.map((p) => viewAfterTurnChange(view, split(auto), split({ ...auto, frontId: p.id }))?.azimuthDeg ?? view.azimuthDeg);
+    expect(walls).toHaveLength(4);
+    expect(new Set(turns.map((a) => Math.round((((a % 360) + 360) % 360) / 90))).size).toBe(4); // four walls, a quarter turn apart
+  });
+
+  it("leaves the view alone when the front is the same", () => {
+    expect(viewAfterTurnChange(view, split(auto), split(auto))).toBeNull();
+    expect(viewAfterTurnChange(view, split(), split(plan))).toBeNull(); // the automatic 3D, kept as the admin's own
+    expect(viewAfterTurnChange(view, split(), stored({}))).toBeNull(); // no longer the same kind of template
   });
 });
