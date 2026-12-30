@@ -2,13 +2,13 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
-import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldHingeSpec, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
+import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
 import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setTurnWhileFolding, shiftSteps, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
+import { applyFoldSteps, depthOf, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel } from "@/lib/fold-edit";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { notify } from "@/lib/notify";
 import { ConstructionEditor, PieceLinksEditor } from "./construction-editor";
@@ -20,7 +20,7 @@ import { FoldSeamsDialog } from "./fold-seams-dialog";
 import { PanelKindHelp } from "./panel-kind-help";
 import { confirmAction } from "@/lib/confirm";
 import { QUICK_SLIDE_MS, QuickSortBar } from "./quick-sort-bar";
-import { openStepAfter, swapSteps } from "@/lib/quick-sort";
+import { addToStep, dropStep, foldNote, moveChip, openStepAfter, removeChip, swapSteps, type QueuedLine } from "@/lib/quick-sort";
 import type { ViewSettings } from "@/lib/view-settings";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
@@ -130,7 +130,7 @@ export function FoldSetupEditor({
   const [flashId, setFlashId] = useState<string | null>(null);
   const flashTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
-  // The fold line whose chip in the Quick sort bar is under the pointer: its panel is lit on the sheet and on the 3D box.
+  // The chip in the Quick sort bar that is under the pointer (its key): the panel of its fold line is lit on the sheet and on the 3D box.
   const [sortHover, setSortHover] = useState<string | null>(null);
   // Hand tools for the panels: "merge" (click a fold line to join the two panels it separates) and "split" (two clicks draw a cut across a panel).
   const [tool, setTool] = useState<"merge" | "split" | null>(null);
@@ -218,18 +218,19 @@ export function FoldSetupEditor({
   }
   // Quick sort: while on, a click on a fold line (or the panel it swings) adds it to `queue` with the step now chosen
   // (1 at first; "Add step" opens a new one right after it, and the lines clicked from then on take that step).
+  // A line can be in several steps, with its own angle in each: a chip per step (see lib/quick-sort.ts).
   const [quick, setQuick] = useState(false);
   const [quickClosing, setQuickClosing] = useState(false);
   useEffect(() => {
     onQuickChange?.(quick);
     return () => onQuickChange?.(false);
   }, [quick, onQuickChange]);
-  const [queue, setQueue] = useState<{ id: string; step: number }[]>([]);
+  const [queue, setQueue] = useState<QueuedLine[]>([]);
   const [quickStep, setQuickStep] = useState(1);
   // How many steps the bar shows. Empty steps stay in the bar (they are dropped when the sort is applied), so a line can be added to any of them.
   const [quickCount, setQuickCount] = useState(1);
-  // The fold line whose row is open in a dialog (opened from a chip of the Quick sort bar).
-  const [editHinge, setEditHinge] = useState<string | null>(null);
+  // The fold line whose settings are open in the side panel (opened from a chip of the Quick sort bar), and which of its chips.
+  const [editHinge, setEditHinge] = useState<{ id: string; chip: string | null } | null>(null);
   // "Preview 3D folding" in the Quick sort bar: while on, the 3D box folds in the order being sorted (steps of the clicked lines first).
   const [previewSort, setPreviewSort] = useState(true);
   // "Strict" next to it: while on, only the queued lines fold in that preview. The other panels stay flat, at every fold amount.
@@ -238,7 +239,7 @@ export function FoldSetupEditor({
   // the box, which takes longer to build, comes after it.
   const sorting = useMemo(() => (quick && previewSort ? { queue, strict: strictSort } : null), [quick, previewSort, strictSort, queue]);
   const shownSort = useDeferredValue(sorting);
-  const strictHinges = useMemo(() => (shownSort?.strict ? shownSort.queue.map((q) => q.id) : null), [shownSort]);
+  const strictHinges = useMemo(() => (shownSort?.strict ? [...new Set(shownSort.queue.map((q) => q.id))] : null), [shownSort]);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [progress, setProgress] = useState(startView?.progress ?? 1);
   const view = useRef<CartonViewHandle>(null);
@@ -388,11 +389,13 @@ export function FoldSetupEditor({
   const boardLook = boardLookOf(boardTypeId);
   const boardColor = MATERIAL_TYPES.find((t) => t.id === boardTypeId)?.color ?? "#c9a574";
   // Blink Mode: the panel under the mouse on the flat sheet blinks on the 3D box (the box keeps it across rebuilds).
-  const sortHinge = quick && sortHover && queue.some((q) => q.id === sortHover) ? fold?.hinges.find((h) => h.id === sortHover) ?? null : null;
+  const sortLine = quick && sortHover ? queue.find((q) => q.key === sortHover)?.id : undefined;
+  const sortHinge = sortLine ? fold?.hinges.find((h) => h.id === sortLine) ?? null : null;
   const sortPanel = sortHinge?.childId ?? null;
-  // The panel under the pointer on the sheet or in the 3D view: its chip in the Quick sort bar blinks, and the bar scrolls to its step.
+  // The panel under the pointer on the sheet or in the 3D view: its chips in the Quick sort bar blink, and the bar scrolls to its (first) step.
   const overPanel = hoverId ?? hover3d;
-  const overChip = quick && overPanel ? (fold?.hinges.find((h) => h.childId === overPanel && queue.some((q) => q.id === h.id))?.id ?? null) : null;
+  const overLine = quick && overPanel ? fold?.hinges.find((h) => h.childId === overPanel)?.id : undefined;
+  const overChips = overLine ? queue.filter((q) => q.id === overLine).map((q) => q.key) : [];
   const blinkTarget = blinkMode ? sortPanel ?? hoverId ?? hover3d : null;
   useEffect(() => {
     view.current?.focusPanel(blinkTarget);
@@ -512,20 +515,19 @@ export function FoldSetupEditor({
   };
   const liveQueue = queue.filter((it) => fold.hinges.some((h) => h.id === it.id));
   const stepsShown = Math.max(quickCount, quickStep, ...liveQueue.map((it) => it.step));
-  // A click on a line adds it to the chosen step; a line that is already in another step moves to it; a click in its own step takes it out.
-  // With `addOnly` a line that is already in a step stays where it is.
+  // A click on a line adds it to the chosen step, also when it is in another step already: its panel then folds in both (the other way
+  // in the new one, see addToStep). A click on a line that is in the chosen step takes it out of that step, or leaves it with `addOnly`.
   const toggleQueued = (id: string, addOnly = false) => {
+    const h = fold.hinges.find((x) => x.id === id);
+    if (!h) return;
+    const here = queue.find((x) => x.id === id && x.step === quickStep);
+    const next = !here ? addToStep(queue, id, quickStep, h.angleDeg) : addOnly ? queue : removeChip(queue, here.key);
     setPicked(id);
-    if (editHinge) setEditHinge(id); // the side panel follows the panel clicked, wherever it is clicked
-    const piece = pieceMap(fold).get(fold.hinges.find((h) => h.id === id)?.childId ?? "");
+    // the side panel follows the panel clicked, wherever it is clicked
+    if (editHinge) setEditHinge({ id, chip: next.find((x) => x.id === id && x.step === quickStep)?.key ?? null });
+    const piece = pieceMap(fold).get(h.childId);
     if (piece !== undefined) setTab(piece); // show the table of the piece this line belongs to
-    setQueue((q) => {
-      const at = q.find((x) => x.id === id);
-      if (!at) return [...q, { id, step: quickStep }];
-      if (addOnly) return q;
-      if (at.step !== quickStep) return q.map((x) => (x.id === id ? { ...x, step: quickStep } : x));
-      return q.filter((x) => x.id !== id);
-    });
+    setQueue(next);
   };
   // Double click on a panel in the 3D view: its name floats up from it like a balloon and fades out, and the panel blinks on the sheet for a few seconds.
   const onPanel3dDouble = (id: string) => {
@@ -541,8 +543,8 @@ export function FoldSetupEditor({
     window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(() => setFlashId(null), FLASH_MS);
   };
-  // Quick sort: a click on a panel in the 3D view adds its fold line to the open step. It only adds: a line that is already in a
-  // step stays there (a click while turning the box must not undo the sorting). The flat sheet and the chips move and remove.
+  // Quick sort: a click on a panel in the 3D view adds its fold line to the open step. It only adds: a line that is already in that
+  // step stays there (a click while turning the box must not undo the sorting). The flat sheet and the chips remove.
   const onPanel3dClick = (id: string) => {
     if (!quick || quickClosing) return;
     const h = fold.hinges.find((x) => x.childId === id);
@@ -604,8 +606,10 @@ export function FoldSetupEditor({
   const stopQuick = () => { setQuick(false); setSortHover(null); setPicked(null); setEditHinge(null); setQueue([]); setQuickStep(1); setQuickCount(1); setPreviewSort(true); setStrictSort(true); };
   // "Sort again": Quick sort opens with this piece's lines already grouped in the steps they have now, and an empty step after them.
   const sortAgain = () => {
-    const orders = stepsOf(fold, curTab.k === "piece" ? curTab.i : 0);
-    setQueue(sortedHinges(fold, curTab.k === "piece" ? curTab.i : 0).map((h) => ({ id: h.id, step: orders.indexOf(h.order) + 1 })));
+    const piece = curTab.k === "piece" ? curTab.i : 0;
+    const orders = stepsOf(fold, piece);
+    // A line that folds in several steps gets a chip in each, with its angle there.
+    setQueue(sortedFolds(fold, piece).map((f) => ({ key: `${f.id}#${f.at + 1}`, id: f.id, step: orders.indexOf(f.order) + 1, ...(f.of > 1 ? { angleDeg: f.angleDeg } : {}) })));
     setQuickCount(orders.length + 1);
     setQuickStep(orders.length + 1);
     setQuickClosing(false);
@@ -621,23 +625,16 @@ export function FoldSetupEditor({
       setQuickClosing(false);
     }, QUICK_SLIDE_MS);
   };
-  // Give a queued line another step (dragged into it, or moved with the keys); the list stays in step order.
-  const setQueuedStep = (id: string, step: number) => setQueue((q) => q.map((x) => (x.id === id ? { ...x, step: Math.max(1, step) } : x)).sort((a, b) => a.step - b.step));
-  // Put a queued line in a step before another line of it (or last in the step); lines of one step fold together, so this only changes how they are listed.
-  const moveQueued = (id: string, step: number, beforeId: string | null) =>
-    setQueue((q) => {
-      const item = q.find((x) => x.id === id);
-      if (!item || id === beforeId) return q;
-      const rest = q.filter((x) => x.id !== id);
-      const moved = { ...item, step: Math.max(1, step) };
-      const at = beforeId === null ? -1 : rest.findIndex((x) => x.id === beforeId);
-      if (at < 0) rest.push(moved);
-      else rest.splice(at, 0, moved);
-      return rest.sort((a, b) => a.step - b.step);
-    });
+  // Put a chip in another step (dragged into it, or moved with the keys), before another chip of it or last. Within a step the place only
+  // changes how it is listed: its lines fold together. A line folds once in a step, so a step that has it already does not take it again.
+  const moveQueued = (key: string, step: number, beforeKey: string | null = null) => {
+    const next = moveChip(queue, key, step, beforeKey);
+    if (next) setQueue(next);
+    else notify.error(`${hingeName(queue.find((x) => x.key === key)?.id ?? "")} is already in step ${step}.`);
+  };
   // Drop a step and its lines; later steps move up one. The open step follows, and never goes below 1.
   const removeQueuedStep = (n: number) => {
-    setQueue((q) => q.filter((x) => x.step !== n).map((x) => (x.step > n ? { ...x, step: x.step - 1 } : x)));
+    setQueue((q) => dropStep(q, n));
     setQuickStep((cur) => (cur >= n ? Math.max(1, cur - 1) : cur));
     setQuickCount(Math.max(1, stepsShown - 1));
   };
@@ -656,7 +653,7 @@ export function FoldSetupEditor({
     setQuickStep((cur) => (cur === n ? to : cur === to ? n : cur));
   };
   const selHinge = sel?.kind === "hinge" ? fold.hinges.find((h) => h.id === sel.id) : undefined;
-  const setHinge = (id: string, patch: Partial<Pick<FoldHingeSpec, "angleDeg" | "order">>) => onChange(updateHinge(fold, id, patch));
+  const setHinge = (key: string, patch: { angleDeg?: number; order?: number }) => onChange(updateHinge(fold, key, patch));
   const steps = stepsOf(fold);
   const roots = rootsOf(fold);
   const parts = fold.parts ?? [];
@@ -746,7 +743,7 @@ export function FoldSetupEditor({
             {/* Next to the lines it sorts: the bar it opens comes up from the bottom of the window. */}
             <Button type="button" variant="dark" size="sm" className="absolute right-2 bottom-2 z-10" aria-pressed={quick} onClick={() => (quick ? closeQuick() : (setTool(null), setCutFrom(null), setQuick(true), setSel(null)))}><ListOrdered className="size-4" aria-hidden /> Quick sort</Button>
             <HelpTip label="About the colours and numbers">
-              Colours show how deep a panel is from the base. Numbers on the fold lines are the fold steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
+              Colours show how deep a panel is from the base. Numbers on the fold lines are the fold steps; a line with several numbers folds in each of those steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
             </HelpTip>
             <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
               {fold.panels.map((p) => {
@@ -803,9 +800,11 @@ export function FoldSetupEditor({
               {fold.hinges.map((h) => {
                 // The step number badge: small, and a little smaller still when the sheet is zoomed in.
                 const dot = size / 120 / Math.sqrt(Math.max(1, base.w / (zoomed ?? base).w));
-                const at = queue.findIndex((x) => x.id === h.id);
+                // The steps this line folds in; more than one makes the badge longer ("1 3").
+                const inSteps = quick ? queue.filter((x) => x.id === h.id).map((x) => x.step).sort((a, b) => a - b) : [...(h.earlier ?? []).map((f) => f.order), h.order];
+                const queued = quick && inSteps.length > 0;
                 const lit = sortHinge?.id === h.id;
-                const on = lit || mergePair?.id === h.id || (quick ? at >= 0 : sel?.kind === "hinge" && sel.id === h.id);
+                const on = lit || mergePair?.id === h.id || (quick ? queued : sel?.kind === "hinge" && sel.id === h.id);
                 const [x1, y1, x2, y2] = h.line;
                 const mx = (x1 + x2) / 2;
                 const my = (y1 + y2) / 2;
@@ -813,8 +812,12 @@ export function FoldSetupEditor({
                   <g key={h.id} className="cursor-pointer" onPointerEnter={() => tool === "merge" && setMergeHover(h.id)} onPointerLeave={() => tool === "merge" && setMergeHover((cur) => (cur === h.id ? null : cur))} onClick={(e) => { if (tool === "split") return; e.stopPropagation(); if (tool === "merge") applyEdit(mergePanels(fold, h.id), "Panels joined."); else if (quick) toggleQueued(h.id); else setSel({ kind: "hinge", id: h.id }); }}>
                     <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={size / 40} />
                     <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={h.angleDeg < 0 ? "#ea580c" : "#0f766e"} strokeWidth={size / (on ? 90 : 170)} strokeLinecap="round" />
-                    <circle cx={mx} cy={my} r={dot * (quick && at >= 0 ? 1.25 : 1)} fill={on ? "#18181b" : quick ? "#71717a" : "#18181b"} />
-                    <text x={mx} y={my + dot * 0.38} textAnchor="middle" fontSize={dot * 1.05} fill="#ffffff" pointerEvents="none">{quick ? (at >= 0 ? queue[at]!.step : "") : h.order}</text>
+                    {(() => {
+                      const r = dot * (queued ? 1.25 : 1);
+                      const wide = Math.max(0, inSteps.join(" ").length - 2) * dot * 0.6;
+                      return <rect x={mx - r - wide / 2} y={my - r} width={2 * r + wide} height={2 * r} rx={r} fill={on ? "#18181b" : quick ? "#71717a" : "#18181b"} />;
+                    })()}
+                    <text x={mx} y={my + dot * 0.38} textAnchor="middle" fontSize={dot * 1.05} fill="#ffffff" pointerEvents="none">{inSteps.join(" ")}</text>
                   </g>
                 );
               })}
@@ -1006,11 +1009,19 @@ export function FoldSetupEditor({
           </form>
         ) : null}
       </dialog>
-      {editHinge && fold.hinges.some((h) => h.id === editHinge) ? (() => {
-        const h = fold.hinges.find((x) => x.id === editHinge)!;
+      {editHinge && fold.hinges.some((h) => h.id === editHinge.id) ? (() => {
+        const h = fold.hinges.find((x) => x.id === editHinge.id)!;
+        const chips = liveQueue.filter((x) => x.id === h.id).sort((a, b) => a.step - b.step);
+        const chip = chips.find((x) => x.key === editHinge.chip) ?? chips[0];
+        // A chip with its own angle (the line is, or was, in several steps) is edited in the bar and used on Apply, like its step.
+        // Any other chip shows what the fold setup has for the line, and changes that at once.
+        const own = chip?.angleDeg !== undefined ? chip : undefined;
         return (
           <FoldRowPanel
-            hinge={h}
+            rowKey={own?.key ?? h.id}
+            order={own ? own.step : h.order}
+            angleDeg={own ? own.angleDeg! : h.angleDeg}
+            times={own && chips.length > 1 ? { at: chips.indexOf(own) + 1, of: chips.length } : null}
             name={label(h.childId)}
             parentName={label(h.parentId)}
             kinds={ROLE_OPTIONS}
@@ -1018,13 +1029,16 @@ export function FoldSetupEditor({
             onClose={() => setEditHinge(null)}
             onChange={(v) => {
               // Each change applies to this row only: its step and angle, and the kind of the panel it swings.
-              let next = fold;
-              if (v.order !== undefined || v.angleDeg !== undefined) next = updateHinge(next, h.id, { ...(v.order !== undefined ? { order: v.order } : {}), ...(v.angleDeg !== undefined ? { angleDeg: v.angleDeg } : {}) });
-              if (v.kind !== undefined) next = updatePanel(next, h.childId, { role: v.kind as PanelRole });
-              onChange(next);
+              if (v.kind !== undefined) onChange(updatePanel(fold, h.childId, { role: v.kind as PanelRole }));
+              if (own) {
+                if (v.order !== undefined) moveQueued(own.key, v.order);
+                if (v.angleDeg !== undefined) setQueue((q) => q.map((x) => (x.key === own.key ? { ...x, angleDeg: v.angleDeg! } : x)));
+                return;
+              }
+              if (v.order === undefined && v.angleDeg === undefined) return;
+              onChange(updateHinge(fold, h.id, { ...(v.order !== undefined ? { order: v.order } : {}), ...(v.angleDeg !== undefined ? { angleDeg: v.angleDeg } : {}) }));
               // The chip follows its new step. (The bar counts from 1, the list from the step this piece starts at.)
-              const step = v.order === undefined ? undefined : Math.max(1, v.order - stepsOf(fold, pieceOf(fold, h.childId))[0]! + 1);
-              if (step !== undefined) setQueue((q) => (q.some((x) => x.id === h.id) ? q.map((x) => (x.id === h.id ? { ...x, step } : x)).sort((a, b) => a.step - b.step) : q));
+              if (v.order !== undefined && chip) moveQueued(chip.key, Math.max(1, v.order - stepsOf(fold, pieceOf(fold, h.childId))[0]! + 1));
             }}
           />
         );
@@ -1082,14 +1096,14 @@ export function FoldSetupEditor({
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   {pieceCount > 1 ? `${stepsOf(fold, curTab.i).length} ${stepsOf(fold, curTab.i).length === 1 ? "step" : "steps"}` : "Steps"}
                   <InfoTip label="Steps">
-                    Lines with the same step number fold together{pieceCount > 1 ? ", also in another part. To fold a part after another one, let its steps go on where the other one ends (Step + moves them all)" : ""}. Drag a row by its handle (or focus it and press the up / down arrow keys) to change which fold happens first. Type a step number to fold several lines together: give them the same number.
+                    Lines with the same step number fold together{pieceCount > 1 ? ", also in another part. To fold a part after another one, let its steps go on where the other one ends (Step + moves them all)" : ""}. Drag a row by its handle (or focus it and press the up / down arrow keys) to change which fold happens first. Type a step number to fold several lines together: give them the same number. A panel that folds in several steps (add it to more than one step in Quick sort) has a row for each.
                   </InfoTip>
                 </p>
                 <div className="flex items-center gap-2">
                   {sortedHinges(fold, curTab.i).length ? (
                     <div role="group" aria-label="Move every step of this part" className="flex items-center gap-px">
-                      <Button type="button" variant="dark" size="xs" className="rounded-r-none" disabled={stale || sortedHinges(fold, curTab.i).some((h) => h.order <= 1)} title="Every row of this part folds one step earlier" onClick={() => onChange(shiftSteps(fold, curTab.i, -1))}><Minus className="size-3.5" aria-hidden /> Step</Button>
-                      <Button type="button" variant="dark" size="xs" className="rounded-l-none" disabled={stale || sortedHinges(fold, curTab.i).some((h) => h.order >= 100)} title="Every row of this part folds one step later" onClick={() => onChange(shiftSteps(fold, curTab.i, 1))}><Plus className="size-3.5" aria-hidden /> Step</Button>
+                      <Button type="button" variant="dark" size="xs" className="rounded-r-none" disabled={stale || sortedFolds(fold, curTab.i).some((f) => f.order <= 1)} title="Every row of this part folds one step earlier" onClick={() => onChange(shiftSteps(fold, curTab.i, -1))}><Minus className="size-3.5" aria-hidden /> Step</Button>
+                      <Button type="button" variant="dark" size="xs" className="rounded-l-none" disabled={stale || sortedFolds(fold, curTab.i).some((f) => f.order >= 100)} title="Every row of this part folds one step later" onClick={() => onChange(shiftSteps(fold, curTab.i, 1))}><Plus className="size-3.5" aria-hidden /> Step</Button>
                     </div>
                   ) : null}
                   {sortedHinges(fold, curTab.i).length ? <Button type="button" variant="dark" size="xs" disabled={stale} aria-pressed={quick} title="Open Quick sort with the lines already grouped in their steps" onClick={sortAgain}><ListOrdered className="size-3.5" aria-hidden /> Sort again</Button> : null}
@@ -1097,7 +1111,7 @@ export function FoldSetupEditor({
                 </div>
               </div>
               {sortedHinges(fold, curTab.i).length ? (
-                <HingeList hinges={sortedHinges(fold, curTab.i)} label={label} selectedId={quick ? picked : sel?.kind === "hinge" ? sel.id : null} onSelect={(id) => setSel({ kind: "hinge", id })} onSetHinge={setHinge} onMove={(id, to) => onChange(moveHinge(fold, id, to))} kinds={ROLE_OPTIONS} kindOf={(id) => fold.panels.find((p) => p.id === id)?.role ?? "body"} onKind={(id, role) => onChange(updatePanel(fold, id, { role: role as PanelRole }))} />
+                <HingeList hinges={sortedFolds(fold, curTab.i)} label={label} selectedId={quick ? picked : sel?.kind === "hinge" ? sel.id : null} onSelect={(id) => setSel({ kind: "hinge", id })} onSetHinge={setHinge} onMove={(key, to) => onChange(moveHinge(fold, key, to))} kinds={ROLE_OPTIONS} kindOf={(id) => fold.panels.find((p) => p.id === id)?.role ?? "body"} onKind={(id, role) => onChange(updatePanel(fold, id, { role: role as PanelRole }))} />
               ) : (
                 <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">This piece has no fold lines.</p>
               )}
@@ -1109,26 +1123,26 @@ export function FoldSetupEditor({
         <QuickSortBar
           bottom="0px"
           closing={quickClosing}
-          items={liveQueue.map((it) => ({ id: it.id, label: hingeName(it.id), step: it.step }))}
+          items={liveQueue.map((it) => ({ id: it.key, line: it.id, label: hingeName(it.id), step: it.step, note: it.angleDeg === undefined ? undefined : foldNote(it.angleDeg) }))}
           step={quickStep}
           total={fold.hinges.length}
           count={stepsShown}
           onSelectStep={setQuickStep}
-          onEdit={setEditHinge}
+          onEdit={(key) => setEditHinge({ id: queue.find((x) => x.key === key)?.id ?? "", chip: key })}
           onHover={setSortHover}
           partNames={sortingParts}
-          activeId={editHinge}
-          lightId={overChip}
+          activeId={editHinge ? (liveQueue.find((x) => x.key === editHinge.chip) ?? liveQueue.find((x) => x.id === editHinge.id))?.key ?? null : null}
+          lightIds={overChips}
           strict={strictSort}
           onStrictChange={setStrictSort}
           preview={previewSort}
           onPreviewChange={setPreviewSort}
           onAddStep={addQueuedStep}
           onMoveStep={moveQueuedStep}
-          onSetStep={setQueuedStep}
+          onSetStep={moveQueued}
           onMove={moveQueued}
           onRemoveStep={removeQueuedStep}
-          onRemove={(id) => setQueue((q) => q.filter((x) => x.id !== id))}
+          onRemove={(key) => setQueue((q) => removeChip(q, key))}
           onClear={() => { setQueue([]); setQuickStep(1); setQuickCount(1); }}
           onCancel={closeQuick}
           onApply={() => { onChange(applyFoldSteps(fold, liveQueue)); closeQuick(); }}

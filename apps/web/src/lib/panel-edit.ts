@@ -362,7 +362,7 @@ export function splitPanel(setup: FoldSetup, panelId: string, a: Pt, b: Pt): Pan
       grew = true;
     }
   }
-  hinges = hinges.map((h) => (below.has(h.parentId) ? { ...h, order: h.order + 1 } : h));
+  hinges = hinges.map((h) => (below.has(h.parentId) ? { ...h, order: h.order + 1, ...(h.earlier ? { earlier: h.earlier.map((f) => ({ ...f, order: f.order + 1 })) } : {}) } : h));
   const line: [number, number, number, number] = [p[0], p[1], q[0], q[1]];
   const hingeNew: FoldHingeSpec = { id: newHingeId, parentId: panelId, childId: newPanelId, line, angleDeg: 90, order: parentOrder + 1 };
   const at = setup.panels.findIndex((x) => x.id === panelId);

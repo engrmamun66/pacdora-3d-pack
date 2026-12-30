@@ -138,21 +138,21 @@ function windowsOf(tree: FoldTree, folds: (rootId: string) => boolean): Map<stri
 }
 
 /**
- * Staged fold progress per hinge, for a whole-fold progress 0..1. Hinges with the same foldOrder fold together, also when
- * they belong to different pieces; lower numbers fold first. So a part whose steps go on where the main body's end (8, 9...
- * after 1 to 7) folds after it. Every step in use takes the same share of the window (see foldWindows) its pieces fold in.
- * Undefined when no hinge has a foldOrder.
+ * How far every fold of every hinge is (0..1), for a whole-fold progress 0..1: one number per fold, the `earlier` ones first.
+ * Hinges with the same foldOrder fold together, also when they belong to different pieces; lower numbers fold first. So a part
+ * whose steps go on where the main body's end (8, 9... after 1 to 7) folds after it. Every step in use takes the same share of
+ * the window (see foldWindows) its pieces fold in. Undefined when no hinge has a foldOrder.
  * With `only`, just those hinges fold: they share the whole fold among them and every other hinge stays at 0.
  */
-export function stagedHingeProgress(tree: FoldTree, progress: number, only?: ReadonlySet<string>): Record<string, number> | undefined {
+function stagedFolds(tree: FoldTree, progress: number, only?: ReadonlySet<string>): Record<string, number[]> | undefined {
   if (!only && !tree.hinges.some((h) => typeof h.foldOrder === "number" && Number.isFinite(h.foldOrder))) return undefined;
   const pieces = pieceHingeGroups(tree).map((q) => (only ? { ...q, hinges: q.hinges.filter((h) => only.has(h.id)) } : q));
   const folding = new Set(pieces.filter((q) => !only || q.hinges.length > 0).map((q) => q.rootId));
   const windows = windowsOf(tree, (rootId) => folding.has(rootId));
   const p = Math.min(1, Math.max(0, progress));
-  const out: Record<string, number> = only ? Object.fromEntries(tree.hinges.map((h) => [h.id, 0])) : {};
+  const out: Record<string, number[]> = only ? Object.fromEntries(tree.hinges.map((h) => [h.id, [...(h.earlier ?? []), h].map(() => 0)])) : {};
   const windowOf = (rootId: string) => windows.get(rootId) ?? { from: 0, to: 1 };
-  const ordersOf = (hinges: FoldTree["hinges"]) => [...new Set(hinges.map((h) => h.foldOrder).filter((o): o is number => typeof o === "number" && Number.isFinite(o)))].sort((a, b) => a - b);
+  const ordersOf = (hinges: FoldTree["hinges"]) => [...new Set(hinges.flatMap((h) => [...(h.earlier ?? []).map((f) => f.order), h.foldOrder]).filter((o): o is number => typeof o === "number" && Number.isFinite(o)))].sort((a, b) => a - b);
   for (const piece of pieces) {
     const w = windowOf(piece.rootId);
     const local = Math.min(1, Math.max(0, (p - w.from) / (w.to - w.from)));
@@ -160,8 +160,57 @@ export function stagedHingeProgress(tree: FoldTree, progress: number, only?: Rea
     // The steps of all the pieces that fold in this window.
     const orders = ordersOf(pieces.filter((q) => folding.has(q.rootId) && windowOf(q.rootId).from === w.from).flatMap((q) => q.hinges));
     for (const h of piece.hinges) {
-      const s = Math.max(0, orders.indexOf(h.foldOrder ?? first ?? 0)); // a hinge without a number folds with the first step of its piece
-      out[h.id] = first === undefined ? local : Math.min(1, Math.max(0, local * orders.length - s));
+      out[h.id] = [...(h.earlier ?? []).map((f) => f.order), h.foldOrder].map((order) => {
+        const s = Math.max(0, orders.indexOf(order ?? first ?? 0)); // a hinge without a number folds with the first step of its piece
+        return first === undefined ? local : Math.min(1, Math.max(0, local * orders.length - s));
+      });
+    }
+  }
+  return out;
+}
+
+/** Staged progress per hinge (see stagedFolds): of its last fold, the one that leaves it as it is in the closed box. */
+export function stagedHingeProgress(tree: FoldTree, progress: number, only?: ReadonlySet<string>): Record<string, number> | undefined {
+  const folds = stagedFolds(tree, progress, only);
+  return folds && Object.fromEntries(Object.entries(folds).map(([id, f]) => [id, f[f.length - 1]!]));
+}
+
+/** What `progress` means for a tree: how much of it is folding, how much is moving the extra parts into place, and what is held flat. */
+function phases(tree: FoldTree, opts: FoldOptions) {
+  const progress = opts.progress ?? 1;
+  const parts = tree.parts ?? [];
+  const listed = opts.onlyHinges ? new Set(opts.onlyHinges) : undefined;
+  // Something is held flat: only the listed hinges fold. (All of them listed is an ordinary fold.)
+  const only = listed && tree.hinges.some((h) => !listed.has(h.id)) ? listed : undefined;
+  const placing = parts.length > 0 && !only;
+  return {
+    only,
+    // With extra parts the folding itself takes the first 80% and placing them the rest.
+    foldProgress: placing ? Math.min(1, Math.max(0, progress) / (1 - PLACE_SHARE)) : progress,
+    placeT: placing ? Math.min(1, Math.max(0, (progress - (1 - PLACE_SHARE)) / PLACE_SHARE)) : parts.length > 0 ? 0 : 1,
+  };
+}
+
+/**
+ * The angle of every hinge (degrees, signed like `foldAngleDeg`) at a fold amount. A hinge with `earlier` folds goes from one
+ * angle to the next, each in its own step, so on the way it can be on the other side of flat or past its closed angle.
+ */
+export function foldAngles(tree: FoldTree, opts: FoldOptions = {}): Record<string, number> {
+  const { only, foldProgress } = phases(tree, opts);
+  const given = only ? undefined : opts.hingeProgress;
+  const staged = only || (!given && opts.progress !== undefined) ? stagedFolds(tree, foldProgress, only) : undefined;
+  const windows = foldWindows(tree);
+  const out: Record<string, number> = {};
+  for (const { rootId, hinges } of pieceHingeGroups(tree)) {
+    // Progress of a piece when its hinges have no staging of their own: its window of the whole fold.
+    const w = windows.get(rootId) ?? { from: 0, to: 1 };
+    const whole = Math.min(1, Math.max(0, (foldProgress - w.from) / (w.to - w.from)));
+    for (const h of hinges) {
+      const done = staged?.[h.id];
+      let angle = 0;
+      if (done) [...(h.earlier ?? []).map((f) => f.angleDeg), h.foldAngleDeg].forEach((to, i) => (angle += (to - angle) * (done[i] ?? 0)));
+      else angle = (given?.[h.id] ?? whole) * h.foldAngleDeg;
+      out[h.id] = angle || 0; // never -0
     }
   }
   return out;
@@ -354,7 +403,7 @@ export function partFits(tree: FoldTree): PartFit[] {
   const closedPiece = (rootId: string): Vec3 | null => {
     const world = new Map<string, Mat4>();
     try {
-      foldPiece(tree, rootId, undefined, 1, world);
+      foldPiece(tree, rootId, 1, world);
     } catch {
       return null;
     }
@@ -377,8 +426,11 @@ export function partFits(tree: FoldTree): PartFit[] {
   return out;
 }
 
-/** Fold one piece: its root stays at the origin and its panels hang off it. Adds the panels to `world`. */
-function foldPiece(tree: FoldTree, rootId: string, hp: Readonly<Record<string, number>> | undefined, p0: number, world: Map<string, Mat4>): void {
+/**
+ * Fold one piece: its root stays at the origin and its panels hang off it. Adds the panels to `world`.
+ * `at` = the angle of every hinge (see foldAngles), or how far the whole piece is folded: 0 (flat) to 1 (closed).
+ */
+function foldPiece(tree: FoldTree, rootId: string, at: Readonly<Record<string, number>> | number, world: Map<string, Mat4>): void {
   const panelById = new Map(tree.panels.map((p) => [p.id, p]));
   const childrenOf = new Map<string, FoldTree["hinges"][number][]>();
   for (const h of tree.hinges) {
@@ -408,8 +460,8 @@ function foldPiece(tree: FoldTree, rootId: string, hp: Readonly<Record<string, n
       const side = u.x * cy - u.y * cx;
       if (Math.abs(side) < 1e-9) throw new Error(`Panel "${child.id}" lies on its own hinge line.`);
 
-      const p = hp?.[h.id] ?? p0;
-      const angle = Math.sign(side) * p * (h.foldAngleDeg * Math.PI) / 180;
+      const deg = typeof at === "number" ? at * h.foldAngleDeg || 0 : (at[h.id] ?? 0);
+      const angle = (Math.sign(side) * deg * Math.PI) / 180;
       const local = multiply(translation(h.a.x, h.a.y, 0), multiply(axisAngle(u, angle), translation(-h.a.x, -h.a.y, 0)));
       world.set(child.id, multiply(parentWorld, local));
       queue.push(child.id);
@@ -427,30 +479,17 @@ function foldPiece(tree: FoldTree, rootId: string, hp: Readonly<Record<string, n
  * stays flat, and the parts are not moved together until every hinge folds.
  */
 export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Mat4> {
-  const progress = opts.progress ?? 1;
   const parts = tree.parts ?? [];
-  const listed = opts.onlyHinges ? new Set(opts.onlyHinges) : undefined;
-  // Something is held flat: only the listed hinges fold. (All of them listed is an ordinary fold.)
-  const only = listed && tree.hinges.some((h) => !listed.has(h.id)) ? listed : undefined;
-  const placing = parts.length > 0 && !only;
-  // With extra parts the folding itself takes the first 80% and placing them the rest.
-  const foldProgress = placing ? Math.min(1, Math.max(0, progress) / (1 - PLACE_SHARE)) : progress;
-  const placeT = placing ? Math.min(1, Math.max(0, (progress - (1 - PLACE_SHARE)) / PLACE_SHARE)) : parts.length > 0 ? 0 : 1;
-  const staged = only ? stagedHingeProgress(tree, foldProgress, only) : opts.hingeProgress ?? (opts.progress !== undefined ? stagedHingeProgress(tree, foldProgress) : undefined);
-  const windows = foldWindows(tree);
-  // Progress of one piece when its hinges have no staging of their own: its window of the whole fold.
-  const pieceProgress = (rootId: string) => {
-    const w = windows.get(rootId) ?? { from: 0, to: 1 };
-    return Math.min(1, Math.max(0, (foldProgress - w.from) / (w.to - w.from)));
-  };
+  const { placeT } = phases(tree, opts);
+  const angles = foldAngles(tree, opts);
 
   const world = new Map<string, Mat4>();
-  foldPiece(tree, tree.rootId, staged, pieceProgress(tree.rootId), world);
+  foldPiece(tree, tree.rootId, angles, world);
 
   if (parts.length > 0) {
     // Each extra part is folded on its own, then moved relative to the CLOSED piece it is placed against.
     const closedMain = new Map<string, Mat4>();
-    foldPiece(tree, tree.rootId, undefined, 1, closedMain);
+    foldPiece(tree, tree.rootId, 1, closedMain);
     const finalBounds = new Map<string, Bounds3>();
     const mainBounds = boundsOfPanels(tree, closedMain);
     if (mainBounds) finalBounds.set(tree.rootId, mainBounds);
@@ -465,9 +504,9 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
       if (at < 0) at = 0;
       const part = todo.splice(at, 1)[0]!;
       const own = new Map<string, Mat4>();
-      foldPiece(tree, part.rootId, staged, pieceProgress(part.rootId), own);
+      foldPiece(tree, part.rootId, angles, own);
       const closedOwn = new Map<string, Mat4>();
-      foldPiece(tree, part.rootId, undefined, 1, closedOwn);
+      foldPiece(tree, part.rootId, 1, closedOwn);
       const partBounds = boundsOfPanels(tree, closedOwn);
       const wanted = part.placement.relativeTo;
       const refBounds = (wanted && wanted !== part.rootId ? finalBounds.get(wanted) : undefined) ?? mainBounds;
@@ -487,7 +526,7 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
         // Start clear of the piece it is placed against, on the chosen side. Measured on the flat sheet, so it holds while the pieces fold.
         const flatBounds = (rootId: string) => {
           const w = new Map<string, Mat4>();
-          foldPiece(tree, rootId, undefined, 0, w);
+          foldPiece(tree, rootId, 0, w);
           return boundsOfPanels(tree, w);
         };
         const ref = flatBounds(wanted && wanted !== part.rootId && rootIds.has(wanted) ? wanted : tree.rootId);

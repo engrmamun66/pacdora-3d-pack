@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FoldSetup } from "@packaging/dieline-engine";
-import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, setTurnWhileFolding, shiftSteps, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
+import { type FoldSetup, validateFoldSetup } from "@packaging/dieline-engine";
+import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
 
 const sq = [0, 0, 10, 0, 10, 10, 0, 10];
 const setup: FoldSetup = {
@@ -257,9 +257,80 @@ describe("applyFoldSteps", () => {
   it("numbers the steps used 1, 2, 3 without gaps", () => {
     expect(orders(applyFoldSteps(four, [{ id: "h2", step: 1 }, { id: "h4", step: 3 }, { id: "h1", step: 3 }]))).toEqual({ h2: 1, h4: 2, h1: 2, h3: 3 });
   });
-  it("skips unknown and repeated lines, and changes nothing without any", () => {
+  it("skips unknown lines and a line listed twice in one step, and changes nothing without any", () => {
     expect(applyFoldSteps(four, [{ id: "zzz", step: 1 }])).toBe(four);
-    expect(orders(applyFoldSteps(four, [{ id: "h2", step: 1 }, { id: "h2", step: 2 }]))).toEqual({ h2: 1, h1: 2, h3: 3, h4: 4 });
+    expect(applyFoldSteps(four, [{ id: "h2", step: 1 }, { id: "h2", step: 1, angleDeg: 20 }])).toEqual(applyFoldSteps(four, [{ id: "h2", step: 1 }]));
+  });
+});
+
+describe("a line that folds in several steps", () => {
+  const box: FoldSetup = {
+    rootId: "a",
+    panels: ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, label: id, role: "body" as const, printable: true, polygon: sq })),
+    hinges: [
+      { id: "h1", parentId: "a", childId: "b", line: [0, 0, 10, 0], angleDeg: 90, order: 1 },
+      { id: "h2", parentId: "a", childId: "c", line: [10, 0, 10, 10], angleDeg: 90, order: 2 },
+      { id: "h3", parentId: "a", childId: "d", line: [10, 10, 0, 10], angleDeg: 90, order: 3 },
+      { id: "g1", parentId: "e", childId: "f", line: [0, 0, 10, 0], angleDeg: 90, order: 4 },
+    ],
+    parts: [{ rootId: "e", placement: { mode: "beside" } }],
+  };
+  const show = (s: FoldSetup, piece?: number) => sortedFolds(s, piece).map((f) => `${f.id}:${f.order}(${f.angleDeg})`).join(" ");
+  const twice = applyFoldSteps(box, [{ id: "h1", step: 1, angleDeg: 90 }, { id: "h2", step: 2 }, { id: "h1", step: 3, angleDeg: -90 }]);
+
+  it("is made by listing it in several steps; the rest and the next piece come after", () => {
+    expect(show(twice)).toBe("h1:1(90) h2:2(90) h1:3(-90) h3:4(90) g1:5(90)");
+    // The last fold is the closed box: it stays the line's own angle and step.
+    expect(twice.hinges[0]).toEqual({ ...box.hinges[0], angleDeg: -90, order: 3, earlier: [{ order: 1, angleDeg: 90 }] });
+    expect(validateFoldSetup(twice)).toEqual([]);
+    expect(stepsOf(twice, 0)).toEqual([1, 2, 3, 4]);
+    expect(stepCount(twice)).toBe(5);
+  });
+  it("folds once again when it is listed once, and keeps its folds when it is not listed", () => {
+    const once = applyFoldSteps(twice, [{ id: "h1", step: 1 }]);
+    expect(once.hinges[0]).toEqual({ ...box.hinges[0], angleDeg: -90, order: 1 });
+    expect(show(applyFoldSteps(twice, [{ id: "h3", step: 1 }]))).toBe("h3:1(90) h1:2(90) h2:3(90) h1:4(-90) g1:5(90)");
+  });
+  it("may end flat, but not when that is its only fold", () => {
+    const back = applyFoldSteps(box, [{ id: "h1", step: 1 }, { id: "h1", step: 2, angleDeg: 0 }]);
+    expect(show(back, 0)).toBe("h1:1(90) h1:2(0) h2:3(90) h3:4(90)");
+    expect(validateFoldSetup(back)).toEqual([]);
+    expect(show(applyFoldSteps(box, [{ id: "h1", step: 1, angleDeg: 0 }]), 0)).toBe("h1:1(90) h2:2(90) h3:3(90)");
+  });
+  it("edits one fold at a time", () => {
+    const [first] = sortedFolds(twice);
+    expect(first).toMatchObject({ id: "h1", at: 0, of: 2 });
+    expect(show(updateHinge(twice, first!.key, { angleDeg: 45 }), 0)).toBe("h1:1(45) h2:2(90) h1:3(-90) h3:4(90)");
+    expect(show(updateHinge(twice, "h1", { angleDeg: -30 }), 0)).toBe("h1:1(90) h2:2(90) h1:3(-30) h3:4(90)");
+    expect(show(updateHinge(twice, first!.key, { order: 2 }), 0)).toBe("h1:2(90) h2:2(90) h1:3(-90) h3:4(90)");
+  });
+  it("lets two folds of the line change places instead of losing one", () => {
+    const [first] = sortedFolds(twice);
+    expect(show(updateHinge(twice, first!.key, { order: 3 }), 0)).toBe("h1:1(-90) h2:2(90) h1:3(90) h3:4(90)");
+  });
+  it("moves one fold in the list, past the other one too", () => {
+    const [first] = sortedFolds(twice);
+    expect(show(moveHinge(twice, "h1", 1), 0)).toBe("h1:1(90) h1:2(-90) h2:3(90) h3:4(90)");
+    expect(show(moveHinge(twice, first!.key, 3), 0)).toBe("h2:1(90) h1:2(-90) h3:3(90) h1:4(90)");
+  });
+  it("does not join a step the line already folds in", () => {
+    const shared = applyFoldSteps(box, [{ id: "h1", step: 1 }, { id: "h2", step: 1 }, { id: "h3", step: 2 }, { id: "h1", step: 3, angleDeg: -90 }]);
+    expect(show(shared, 0)).toBe("h1:1(90) h2:1(90) h3:2(90) h1:3(-90)");
+    expect(show(moveHinge(shared, "h1", 1), 0)).toBe("h1:1(90) h2:1(90) h1:2(-90) h3:3(90)");
+  });
+  it("goes along when steps are shifted, renumbered or closed up, and when the base changes", () => {
+    expect(show(shiftSteps(twice, 0, 1), 0)).toBe("h1:2(90) h2:3(90) h1:4(-90) h3:5(90)");
+    expect(shiftSteps(twice, 0, -1)).toBe(twice);
+    expect(show(compactOrders(updateHinge(twice, "h1", { order: 9 })))).toBe("h1:1(90) h2:2(90) h3:3(90) g1:4(90) h1:5(-90)");
+    expect(show(setStepAngle(twice, 0, 1, 30), 0)).toBe("h1:1(30) h2:2(90) h1:3(-90) h3:4(90)");
+    expect(rootAt(twice, "b").hinges[0]).toMatchObject({ parentId: "b", childId: "a", earlier: [{ order: 1, angleDeg: 90 }] });
+  });
+  it("is checked on save", () => {
+    const with1 = (patch: object) => validateFoldSetup({ ...box, hinges: box.hinges.map((h) => (h.id === "h1" ? { ...h, ...patch } : h)) });
+    expect(with1({ order: 3, earlier: [{ order: 3, angleDeg: 90 }] })[0]).toContain("later fold step");
+    expect(with1({ order: 5, earlier: [{ order: 2, angleDeg: 90 }, { order: 1, angleDeg: 0 }] })[0]).toContain("later fold step");
+    expect(with1({ order: 5, earlier: [{ order: 1, angleDeg: 200 }] })[0]).toContain("between -180 and 180");
+    expect(with1({ angleDeg: 0 })[0]).toContain("not 0");
   });
 });
 

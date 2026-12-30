@@ -5,6 +5,7 @@ import {
   type FlatPath,
   type FoldSetup,
   type FoldTree,
+  type Mat4,
   ImportedDielineError,
   createImportedGenerator,
   outlineArea,
@@ -13,6 +14,7 @@ import {
   extendFoldLines,
   flatPoint,
   flattenOutline,
+  foldAngles,
   foldTree,
   generateDieline,
   stagedHingeProgress,
@@ -615,6 +617,54 @@ describe("staged fold order", () => {
     const a = foldTree(tree, { progress: 1 });
     const b = foldTree(flipped, { progress: 1 });
     for (const [id, m] of b) expect(a.get(id)).toEqual(m);
+  });
+
+  describe("a hinge that folds more than once", () => {
+    const one = tree.hinges.find((h) => h.parentId === base.rootId);
+    const other = tree.hinges.find((h) => h !== one);
+    // Step 1: `one` up to 90. Step 2: `other`. Step 3: `one` over to the other side, -90.
+    const twice: FoldTree = {
+      ...tree,
+      hinges: tree.hinges.map((h) => {
+        const { foldOrder: _order, ...rest } = h;
+        void _order;
+        return h.id === one!.id ? { ...rest, foldOrder: 3, foldAngleDeg: -90, earlier: [{ order: 1, angleDeg: 90 }] } : { ...rest, foldOrder: 2 };
+      }),
+    };
+    const at = (t: FoldTree, progress: number, id = one!.id) => foldAngles(t, { progress })[id]!;
+
+    it("goes to each angle in its own step, through flat on the way back", () => {
+      expect([0, 1 / 6, 1 / 3, 0.5, 2 / 3, 5 / 6, 1].map((p) => Math.round(at(twice, p)))).toEqual([0, 45, 90, 90, 90, 0, -90]);
+      expect([1 / 3, 0.5, 2 / 3, 1].map((p) => Math.round(at(twice, p, other!.id)))).toEqual([0, 45, 90, 90]);
+    });
+    it("moves the panel to the other side of the sheet, and the closed box is its last angle alone", () => {
+      const lowest = (world: ReadonlyMap<string, Mat4>) => {
+        const zs = tree.panels.find((p) => p.id === one!.childId)!.polygon.map((v) => transformPoint(world.get(one!.childId)!, { ...v, z: 0 }).z);
+        return [Math.min(...zs), Math.max(...zs)] as const;
+      };
+      expect(lowest(foldTree(twice, { progress: 1 / 3 }))[1]).toBeGreaterThan(1);
+      expect(lowest(foldTree(twice, { progress: 1 }))[0]).toBeLessThan(-1);
+      const plainOut: FoldTree = { ...plain, hinges: plain.hinges.map((h) => (h.id === one!.id ? { ...h, foldAngleDeg: -90 } : h)) };
+      for (const [id, m] of foldTree(plainOut)) {
+        m.forEach((v, i) => expect(foldTree(twice, { progress: 1 }).get(id)![i]).toBeCloseTo(v, 9));
+        m.forEach((v, i) => expect(foldTree(twice).get(id)![i]).toBeCloseTo(v, 9));
+      }
+    });
+    it("can come back to flat, and only counts its own steps when it folds alone", () => {
+      const back: FoldTree = { ...twice, hinges: twice.hinges.map((h) => (h.id === one!.id ? { ...h, foldAngleDeg: 0 } : h)) };
+      expect(at(back, 1 / 3)).toBeCloseTo(90, 9);
+      expect(at(back, 1)).toBe(0);
+      const alone = (p: number) => foldAngles(twice, { progress: p, onlyHinges: [one!.id] });
+      expect([0.25, 0.5, 0.75, 1].map((p) => Math.round(alone(p)[one!.id]!))).toEqual([45, 90, 0, -90]);
+      expect(alone(1)[other!.id]).toBe(0);
+    });
+    it("is kept by the generator, and absent for a hinge that folds once", () => {
+      const setup: FoldSetup = { ...staged, hinges: staged.hinges.map((h) => (h.id === one!.id ? { ...h, order: 3, angleDeg: -90, earlier: [{ order: 1, angleDeg: 90 }] } : h)) };
+      expect(validateFoldSetup(setup)).toEqual([]);
+      const made = generatorOf(CUBE, setup).generate({}).foldTree.hinges;
+      expect(made.find((h) => h.id === one!.id)!.earlier).toEqual([{ order: 1, angleDeg: 90 }]);
+      expect(made.filter((h) => "earlier" in h)).toHaveLength(1);
+    });
   });
 
   it("staging does not change engine cartons that have no orders", () => {

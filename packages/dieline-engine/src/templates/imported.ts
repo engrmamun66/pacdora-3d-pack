@@ -303,7 +303,7 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
       });
       hinges = fold.hinges.map((h) => {
         const [a, b] = edits.hinge(h.id, vec(h.line[0], h.line[1]), vec(h.line[2], h.line[3]));
-        return { id: h.id, parentId: h.parentId, childId: h.childId, a, b, foldAngleDeg: h.angleDeg, foldOrder: h.order };
+        return { id: h.id, parentId: h.parentId, childId: h.childId, a, b, foldAngleDeg: h.angleDeg, foldOrder: h.order, ...(h.earlier?.length ? { earlier: h.earlier } : {}) };
       });
       rootId = fold.rootId;
       groundId = fold.groundId;

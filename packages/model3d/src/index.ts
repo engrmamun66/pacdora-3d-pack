@@ -8,6 +8,7 @@ import {
   flatPoint,
   flattenOutline,
   panelOutline,
+  foldAngles,
   foldTree,
   transformDirection,
   transformPoint,
@@ -228,20 +229,11 @@ function panelLayers(geo: DielineGeometry, closed: Map<string, Mat4>, steps: Map
 
 /**
  * How far each panel is folded at its own hinge now, against the closed box: 0 (in the plane of its parent) to 1.
- * A flap goes to its layer by as much, so a sheet that is still flat is flat all over. Base panels are not listed.
+ * A flap goes to its layer by as much, so a sheet that is still flat is flat all over, and a flap that is bent the other way
+ * first is not moved then. Base panels are not listed.
  */
-function foldShares(geo: DielineGeometry, world: Map<string, Mat4>, closed: Map<string, Mat4>): Map<string, number> {
-  const bend = (w: Map<string, Mat4>, a: string, b: string) => {
-    const p = transformDirection(w.get(a)!, PRINTED_NORMAL);
-    const q = transformDirection(w.get(b)!, PRINTED_NORMAL);
-    return Math.acos(Math.min(1, Math.max(-1, p.x * q.x + p.y * q.y + p.z * q.z)));
-  };
-  return new Map(
-    geo.foldTree.hinges.map((h) => {
-      const end = bend(closed, h.parentId, h.childId);
-      return [h.childId, end < 1e-6 ? 1 : Math.min(1, bend(world, h.parentId, h.childId) / end)];
-    }),
-  );
+function foldShares(geo: DielineGeometry, angles: Readonly<Record<string, number>>): Map<string, number> {
+  return new Map(geo.foldTree.hinges.map((h) => [h.childId, h.foldAngleDeg === 0 ? 0 : Math.min(1, Math.max(0, (angles[h.id] ?? 0) / h.foldAngleDeg))]));
 }
 
 function foldedBounds(geo: DielineGeometry, world: Map<string, Mat4>, turn?: THREE.Quaternion, only?: ReadonlySet<string>) {
@@ -378,6 +370,7 @@ function addRoundedFolds(
   inner: THREE.Group,
   geo: DielineGeometry,
   world: Map<string, Mat4>,
+  angles: Readonly<Record<string, number>>,
   board: number,
   color: THREE.ColorRepresentation,
   rect: TextureRect | null,
@@ -417,7 +410,7 @@ function addRoundedFolds(
       const dy = h.b.y - h.a.y;
       const cx = child.polygon.reduce((a, q) => a + q.x, 0) / child.polygon.length - h.a.x;
       const cy = child.polygon.reduce((a, q) => a + q.y, 0) / child.polygon.length - h.a.y;
-      psi = Math.sign(dx * cy - dy * cx) * Math.sign(h.foldAngleDeg || 1) * Math.PI;
+      psi = Math.sign(dx * cy - dy * cx) * Math.sign(angles[h.id] || h.foldAngleDeg || 1) * Math.PI;
     }
     if (Math.abs(psi) < 0.02) continue;
     const steps = Math.max(2, Math.ceil(Math.abs(psi) / (Math.PI / 16)));
@@ -535,7 +528,8 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
   const steps = settleSteps(geo.foldTree);
   const lining = liningPanels(geo, closedWorld, steps);
   const layers = panelLayers(geo, closedWorld, steps, lining.all);
-  const shares = foldShares(geo, world, closedWorld);
+  const angles = foldAngles(geo.foldTree, opts);
+  const shares = foldShares(geo, angles);
   // The board sits outside the dieline's (inside-face) plane on every side.
   const size = sizeFlat.clone().addScalar(2 * board);
   const rect = opts.textureRect;
@@ -699,7 +693,7 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
     inner.add(g);
   }
 
-  if (board > 0) addRoundedFolds(inner, geo, placed, board, opts.outsideColor ?? 0xffffff, rect ?? null, outsideMat);
+  if (board > 0) addRoundedFolds(inner, geo, placed, angles, board, opts.outsideColor ?? 0xffffff, rect ?? null, outsideMat);
 
   const object = new THREE.Group();
   object.name = "carton";

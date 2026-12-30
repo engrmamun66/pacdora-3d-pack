@@ -501,3 +501,45 @@ describe("onlyHinges", () => {
     }
   });
 });
+
+describe("a panel that folds more than once", () => {
+  const rootId = geo.foldTree.rootId;
+  const tuck = geo.foldTree.panels.find((p) => p.role === "tuck")!;
+  const line = geo.foldTree.hinges.find((h) => h.childId === tuck.id)!;
+  /** Every line folds in step 2, `line` in step 1 to `first` and in step 3 to where it is in the closed box. */
+  const again = (first: number, last = line.foldAngleDeg) => ({
+    ...geo,
+    foldTree: { ...geo.foldTree, groundId: rootId, hinges: geo.foldTree.hinges.map((h) => (h.id === line.id ? { ...h, foldAngleDeg: last, foldOrder: 3, earlier: [{ order: 1, angleDeg: first }] } : { ...h, foldOrder: 2 })) },
+  });
+  const once = { ...geo, foldTree: { ...geo.foldTree, groundId: rootId } };
+  const middle = (o: THREE.Object3D, name: string) => worldBox(o.getObjectByName(name)!).getCenter(new THREE.Vector3());
+
+  it("closes to the same box as when it folds once", () => {
+    const a = buildCartonModel(again(-90), { progress: 1, thickness: 1 }).object;
+    const b = buildCartonModel(once, { progress: 1, thickness: 1 }).object;
+    for (const p of geo.foldTree.panels) expect(middle(a, p.id).distanceTo(middle(b, p.id))).toBeLessThan(1e-6);
+  });
+
+  it("is on the other side of the sheet after the first step", () => {
+    const up = middle(buildCartonModel(again(90), { progress: 1 / 3 }).object, tuck.id).y;
+    const down = middle(buildCartonModel(again(-90), { progress: 1 / 3 }).object, tuck.id).y;
+    const flat = middle(buildCartonModel(again(90), { progress: 0 }).object, tuck.id).y;
+    expect(up).toBeGreaterThan(flat + 1);
+    expect(down).toBeLessThan(flat - 1);
+  });
+
+  it("rounds a full fold on the side it is folded to now, not on that of the closed box", () => {
+    // A lid (outer skin, so it is not moved to a layer) folded right back, inward in the closed box.
+    const lid = geo.foldTree.hinges.find((h) => geo.foldTree.panels.find((p) => p.id === h.childId)!.role === "closure")!;
+    const rim = (hinge: object, progress: number) => {
+      const g = { ...geo, foldTree: { ...geo.foldTree, hinges: geo.foldTree.hinges.map((h) => (h.id === lid.id ? { ...h, ...hinge } : { ...h, foldOrder: 2 })) } };
+      const mesh = buildCartonModel(g, { progress, thickness: 2 }).object.getObjectByName(`fold-${lid.id}`) as THREE.Mesh;
+      return Array.from(mesh.geometry.getAttribute("position").array);
+    };
+    const now = rim({ foldAngleDeg: 90, foldOrder: 3, earlier: [{ order: 1, angleDeg: -180 }] }, 1 / 3);
+    const outOnce = rim({ foldAngleDeg: -180, foldOrder: 1 }, 1 / 2);
+    const inOnce = rim({ foldAngleDeg: 180, foldOrder: 1 }, 1 / 2);
+    now.forEach((v, i) => expect(v).toBeCloseTo(outOnce[i]!, 4));
+    expect(now.some((v, i) => Math.abs(v - inOnce[i]!) > 1)).toBe(true);
+  });
+});

@@ -1,5 +1,5 @@
 import type { FlatDieline } from "./imported";
-import type { PanelRole, PartPlacement } from "../fold-tree/types";
+import type { FoldStop, PanelRole, PartPlacement } from "../fold-tree/types";
 import { type Construction, validateConstruction } from "./imported-construction";
 import { detectFoldSetup as detect } from "./imported-fold-detect";
 import { extendFoldLines } from "./imported-heal";
@@ -38,7 +38,15 @@ export interface FoldHingeSpec {
   readonly angleDeg: number;
   /** 1-based fold step. Steps happen one after another in the animation; equal numbers fold together. */
   readonly order: number;
+  /**
+   * Folds of the same line in earlier steps, first one first, for a panel that is bent one way and later the other: it goes to
+   * each angle in turn (0 = flat again) and to `angleDeg` in step `order`, which is always the last one. Absent = it folds once.
+   */
+  readonly earlier?: readonly FoldStop[];
 }
+
+/** Most folds one line can have in all. */
+export const MAX_FOLDS_PER_LINE = 20;
 
 /**
  * A second piece on the same sheet (for example the lid next to the box). Its panels hang
@@ -199,11 +207,18 @@ export function validateFoldSetup(setup: FoldSetup): string[] {
     }
     validHinges.push(h);
     const where = `Fold between ${name(parent)} and ${name(child)}`;
-    if (!Number.isFinite(h.angleDeg) || h.angleDeg === 0 || Math.abs(h.angleDeg) > 180) {
+    const earlier = h.earlier ?? [];
+    // A line that folds more than once may end flat (0), one that folds once may not: it would never fold.
+    if (!Number.isFinite(h.angleDeg) || (h.angleDeg === 0 && earlier.length === 0) || Math.abs(h.angleDeg) > 180) {
       problems.push(`${where} needs an angle between -180 and 180 degrees, not 0.`);
     }
     if (!Number.isInteger(h.order) || h.order < 1) {
       problems.push(`${where} needs a fold step that is a whole number of 1 or more.`);
+    }
+    if (earlier.length >= MAX_FOLDS_PER_LINE) problems.push(`${where} can fold at most ${MAX_FOLDS_PER_LINE} times.`);
+    if (earlier.some((f) => !Number.isFinite(f.angleDeg) || Math.abs(f.angleDeg) > 180)) problems.push(`${where} needs angles between -180 and 180 degrees in all its steps.`);
+    if (earlier.some((f, i) => !Number.isInteger(f.order) || f.order < 1 || f.order >= (earlier[i + 1]?.order ?? h.order))) {
+      problems.push(`${where} folds more than once, so each time needs a later fold step than the one before.`);
     }
     const line = h.line;
     if (!line || line.length !== 4 || !line.every((v) => Number.isFinite(v))) {

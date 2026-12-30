@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
-import type { FoldHingeSpec } from "@packaging/dieline-engine";
+import type { FoldRow } from "@/lib/fold-edit";
 
 const field = "h-9 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 const COLS = "grid grid-cols-[2.25rem_minmax(6rem,1fr)_6.5rem_6rem_minmax(5.5rem,170px)_minmax(9rem,1.2fr)] items-center";
@@ -11,6 +11,7 @@ const SETTLE_MS = 180;
 const GLIDE_MS = 320;
 
 type Drag = {
+  /** Key of the row. */
   id: string;
   from: number;
   over: number;
@@ -60,10 +61,10 @@ function StepInput({ value, label, onCommit }: { value: number; label: string; o
   );
 }
 
-const sign = (h: FoldHingeSpec) => (h.angleDeg < 0 ? -1 : 1);
+const sign = (h: FoldRow) => (h.angleDeg < 0 ? -1 : 1);
 
 /**
- * The fold lines in the order they happen. Grab the handle on the left and drag a row to
+ * The folds in the order they happen: a row per fold line, or a row per fold for a line that folds in several steps. Grab the handle on the left and drag a row to
  * change the order: the other rows slide out of the way, and the step numbers are renumbered
  * on drop. The handle also works with the arrow keys.
  */
@@ -79,13 +80,15 @@ export function HingeList({
   onKind,
 }: {
   /** Already sorted by step. */
-  hinges: readonly FoldHingeSpec[];
+  hinges: readonly FoldRow[];
   label: (panelId: string) => string;
+  /** The selected fold line: all its rows are lit. */
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onSetHinge: (id: string, patch: Partial<Pick<FoldHingeSpec, "angleDeg" | "order">>) => void;
-  /** Move the line to this position (0-based). */
-  onMove: (id: string, toIndex: number) => void;
+  /** Change one row (its key, see FoldRow). */
+  onSetHinge: (key: string, patch: { angleDeg?: number; order?: number }) => void;
+  /** Move a row (its key) to this position (0-based). */
+  onMove: (key: string, toIndex: number) => void;
   /** The kinds a panel can have (the "Kind" column), the kind of a panel, and a change of it. */
   kinds: readonly { value: string; label: string }[];
   kindOf: (panelId: string) => string;
@@ -107,11 +110,11 @@ export function HingeList({
     dragShown.current = false;
     const next = new Map<string, number>();
     for (const h of hinges) {
-      const el = rows.current.get(h.id);
+      const el = rows.current.get(h.key);
       if (!el) continue;
       const top = el.offsetTop;
-      next.set(h.id, top);
-      const was = lastTops.current.get(h.id);
+      next.set(h.key, top);
+      const was = lastTops.current.get(h.key);
       if (!calm && was !== undefined && was !== top && typeof el.animate === "function") {
         el.animate([{ transform: `translateY(${was - top}px)`, zIndex: 1 }, { transform: "translateY(0)", zIndex: 1 }], { duration: GLIDE_MS, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
       }
@@ -126,14 +129,14 @@ export function HingeList({
     [],
   );
 
-  const begin = (e: PointerEvent<HTMLButtonElement>, id: string, from: number) => {
+  const begin = (e: PointerEvent<HTMLButtonElement>, row: FoldRow, from: number) => {
     if (e.button !== 0 || drag) return;
-    const els = hinges.map((h) => rows.current.get(h.id));
+    const els = hinges.map((h) => rows.current.get(h.key));
     if (els.some((el) => !el)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     startY.current = e.clientY;
-    setDrag({ id, from, over: from, dy: 0, settling: false, tops: els.map((el) => el!.offsetTop), heights: els.map((el) => el!.offsetHeight) });
-    onSelect(id);
+    setDrag({ id: row.key, from, over: from, dy: 0, settling: false, tops: els.map((el) => el!.offsetTop), heights: els.map((el) => el!.offsetHeight) });
+    onSelect(row.id);
   };
 
   const move = (e: PointerEvent<HTMLButtonElement>) => {
@@ -170,12 +173,12 @@ export function HingeList({
     }, SETTLE_MS);
   };
 
-  const keys = (e: KeyboardEvent<HTMLButtonElement>, id: string, i: number) => {
-    if (e.key === "ArrowUp" && i > 0) onMove(id, i - 1);
-    else if (e.key === "ArrowDown" && i < hinges.length - 1) onMove(id, i + 1);
+  const keys = (e: KeyboardEvent<HTMLButtonElement>, row: FoldRow, i: number) => {
+    if (e.key === "ArrowUp" && i > 0) onMove(row.key, i - 1);
+    else if (e.key === "ArrowDown" && i < hinges.length - 1) onMove(row.key, i + 1);
     else return;
     e.preventDefault();
-    onSelect(id);
+    onSelect(row.id);
   };
 
   const shiftOf = (i: number): number => {
@@ -200,55 +203,60 @@ export function HingeList({
         </div>
         <ul aria-label="Fold lines, in folding order" className="relative">
           {hinges.map((h, i) => {
-            const dragging = drag?.id === h.id;
+            const dragging = drag?.id === h.key;
+            // A line that folds in several steps says which fold this row is, also to screen readers.
+            const nth = h.of > 1 ? `, fold ${h.at + 1} of ${h.of}` : "";
             const selected = selectedId === h.id;
             const style = dragging
               ? { transform: `translateY(${drag.dy}px)`, transition: drag.settling ? `transform ${SETTLE_MS}ms ease-out` : "none" }
               : { transform: `translateY(${shiftOf(i)}px)`, transition: drag ? `transform ${SETTLE_MS}ms ease-out` : "none" };
             return (
               <li
-                key={h.id}
-                data-hinge-row={h.id}
+                key={h.key}
+                data-hinge-row={h.key}
                 ref={(el) => {
-                  if (el) rows.current.set(h.id, el);
-                  else rows.current.delete(h.id);
+                  if (el) rows.current.set(h.key, el);
+                  else rows.current.delete(h.key);
                 }}
                 style={style}
                 className={`${COLS} relative gap-x-1 border-b bg-background px-1 py-1.5 last:border-b-0 motion-reduce:!transition-none ${selected ? "bg-primary/10 ring-1 ring-inset ring-primary/40" : ""} ${dragging ? "z-10 rounded-lg border shadow-lg ring-2 ring-primary/40" : ""}`}
               >
                 <button
                   type="button"
-                  aria-label={`Move ${label(h.parentId)} to ${label(h.childId)} in the folding order. Drag, or use the up and down arrow keys. Now step ${h.order}, position ${i + 1} of ${hinges.length}.`}
+                  aria-label={`Move ${label(h.parentId)} to ${label(h.childId)}${nth} in the folding order. Drag, or use the up and down arrow keys. Now step ${h.order}, position ${i + 1} of ${hinges.length}.`}
                   title="Drag to change the folding order"
                   className={`grid size-8 touch-none select-none place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
-                  onPointerDown={(e) => begin(e, h.id, i)}
+                  onPointerDown={(e) => begin(e, h, i)}
                   onPointerMove={move}
                   onPointerUp={end}
                   onPointerCancel={end}
-                  onKeyDown={(e) => keys(e, h.id, i)}
+                  onKeyDown={(e) => keys(e, h, i)}
                 >
                   <GripVertical className="size-4" aria-hidden />
                 </button>
                 <button type="button" className="px-1 text-left text-sm hover:underline" onClick={() => onSelect(h.id)}>
                   {label(h.childId)}
+                  {h.of > 1 ? <span className="ml-1.5 text-xs whitespace-nowrap text-muted-foreground" title="This panel folds in several steps. The angle is where it is after this one.">fold {h.at + 1} of {h.of}</span> : null}
                 </button>
                 <span className="flex items-center gap-1 px-1">
-                  <button type="button" aria-label={`Fold ${label(h.childId)} earlier`} className="grid size-6 place-items-center rounded border hover:bg-muted disabled:opacity-40" disabled={h.order <= 1} onClick={() => onSetHinge(h.id, { order: h.order - 1 })}><ChevronUp className="size-3.5" /></button>
-                  <StepInput value={h.order} label={`Step of ${label(h.parentId)} to ${label(h.childId)}`} onCommit={(n) => onSetHinge(h.id, { order: n })} />
-                  <button type="button" aria-label={`Fold ${label(h.childId)} later`} className="grid size-6 place-items-center rounded border hover:bg-muted disabled:opacity-40" disabled={h.order >= MAX_STEP} onClick={() => onSetHinge(h.id, { order: h.order + 1 })}><ChevronDown className="size-3.5" /></button>
+                  <button type="button" aria-label={`Fold ${label(h.childId)}${nth} earlier`} className="grid size-6 place-items-center rounded border hover:bg-muted disabled:opacity-40" disabled={h.order <= 1} onClick={() => onSetHinge(h.key, { order: h.order - 1 })}><ChevronUp className="size-3.5" /></button>
+                  <StepInput value={h.order} label={`Step of ${label(h.parentId)} to ${label(h.childId)}${nth}`} onCommit={(n) => onSetHinge(h.key, { order: n })} />
+                  <button type="button" aria-label={`Fold ${label(h.childId)}${nth} later`} className="grid size-6 place-items-center rounded border hover:bg-muted disabled:opacity-40" disabled={h.order >= MAX_STEP} onClick={() => onSetHinge(h.key, { order: h.order + 1 })}><ChevronDown className="size-3.5" /></button>
                 </span>
                 <span className="px-1">
                   <input
-                    aria-label={`Angle of ${label(h.parentId)} to ${label(h.childId)}`}
+                    aria-label={`Angle of ${label(h.parentId)} to ${label(h.childId)}${nth}`}
                     className={`${field} w-16`}
                     type="number"
-                    min={1}
+                    min={h.of > 1 ? 0 : 1}
                     max={180}
                     step={1}
                     value={Math.abs(h.angleDeg)}
                     onChange={(e) => {
-                      const v = Math.min(180, Math.max(1, Math.round(Number(e.target.value) || 90)));
-                      onSetHinge(h.id, { angleDeg: sign(h) * v });
+                      // 0 (flat again) is an angle only for a line that folds in several steps.
+                      const typed = Math.round(Number(e.target.value));
+                      const v = h.of > 1 && e.target.value.trim() !== "" && typed === 0 ? 0 : Math.min(180, Math.max(1, typed || 90));
+                      onSetHinge(h.key, { angleDeg: sign(h) * v || 0 });
                     }}
                   />
                   <span className="ml-1 text-xs text-muted-foreground">°</span>
@@ -259,9 +267,10 @@ export function HingeList({
                   </select>
                 </span>
                 <span className="px-1">
-                  <select aria-label={`Direction of ${label(h.parentId)} to ${label(h.childId)}`} className={`${field} w-full`} value={sign(h)} onChange={(e) => onSetHinge(h.id, { angleDeg: Number(e.target.value) * Math.abs(h.angleDeg) })}>
+                  <select aria-label={`Direction of ${label(h.parentId)} to ${label(h.childId)}${nth}`} className={`${field} w-full`} value={h.angleDeg === 0 ? 0 : sign(h)} onChange={(e) => onSetHinge(h.key, { angleDeg: Number(e.target.value) * (Math.abs(h.angleDeg) || 90) || 0 })}>
                     <option value={1}>Inward (print stays outside)</option>
                     <option value={-1}>Outward (reverse)</option>
+                    {h.of > 1 ? <option value={0}>Flat again</option> : null}
                   </select>
                 </span>
               </li>

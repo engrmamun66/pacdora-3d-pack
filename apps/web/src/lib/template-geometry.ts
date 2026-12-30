@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ImportedDielineError, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
+import { ImportedDielineError, MAX_FOLDS_PER_LINE, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
 import { MAX_PIECES, PIECE_KINDS, SvgImportError, applyLineEdits, excludePaths, sheetPieces, toFlatDieline, type DielinePiece, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
 import { thumbnailSvg } from "@/lib/template-import";
 
@@ -94,6 +94,8 @@ const foldSchema = z.object({
         line: z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()]),
         angleDeg: z.number().finite().min(-180).max(180),
         order: z.number().int().min(1).max(100),
+        /** Folds of the same line in earlier steps (bent one way, later the other); absent = it folds once. */
+        earlier: z.array(z.object({ order: z.number().int().min(1).max(100), angleDeg: z.number().finite().min(-180).max(180) })).max(MAX_FOLDS_PER_LINE - 1).optional(),
       }),
     )
     .max(400),

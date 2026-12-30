@@ -25,6 +25,14 @@ export interface Panel {
   readonly holes?: readonly (readonly Vec2[])[];
 }
 
+/** One of the folds of a hinge that folds more than once: the step it happens in, and the angle the panel has at the end of it. */
+export interface FoldStop {
+  /** 1-based fold step. */
+  readonly order: number;
+  /** Where the panel is after this step, in degrees (not how far it moves): 0 = flat again, negative = the other way. */
+  readonly angleDeg: number;
+}
+
 /**
  * A fold between two panels. `a`-`b` is the hinge segment in flat coordinates
  * and MUST coincide exactly with one edge of both parent and child polygons.
@@ -44,6 +52,12 @@ export interface Hinge {
    * number fold together; lower numbers fold first. See stagedHingeProgress().
    */
   readonly foldOrder?: number;
+  /**
+   * Folds of the same hinge in earlier steps, first one first: the panel goes to each angle in turn, and to `foldAngleDeg` in
+   * step `foldOrder`, the last one. For a panel that is bent one way and later the other. They only matter while the box
+   * folds: the closed box is `foldAngleDeg` alone. Absent = it folds once.
+   */
+  readonly earlier?: readonly FoldStop[];
 }
 
 /**

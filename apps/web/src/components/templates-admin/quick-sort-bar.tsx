@@ -20,9 +20,16 @@ export const QUICK_SLIDE_MS = 260;
 /** How long a step takes to slide to its new place after an arrow moved it (ms). */
 const MOVE_MS = 280;
 
+const NONE: readonly string[] = [];
+
 export interface QuickItem {
+  /** The chip. */
   id: string;
+  /** The fold line it stands for; a line in several steps has a chip in each. */
+  line: string;
   label: string;
+  /** Which way the panel goes in this step, for a line that is in several ("90° out"). */
+  note?: string | undefined;
   /** The step the line was given; lines with the same step fold together. */
   step: number;
 }
@@ -31,7 +38,8 @@ export interface QuickItem {
  * Quick sort bar, fixed to the bottom of the window while it is open (it does not move when the page scrolls).
  * An empty placeholder of the same height sits in the page, so nothing hides behind the bar and the bar keeps the editor's left edge and width.
  * The fold lines the admin clicked are shown in groups, one group per step. Step 1 is open at first, and "Add step" opens
- * a new one right after the open step: the lines clicked from then on join it. Lines of one step fold together. The arrows at the
+ * a new one right after the open step: the lines clicked from then on join it. Lines of one step fold together. A line can be in
+ * several steps (its panel is bent one way, and later the other): it has a chip in each, with its angle on it. The arrows at the
  * right of a step move it, with its lines, before or after its neighbour. Drag a chip into another step
  * (or focus it and press Alt + left or right arrow), press x to drop it, Apply to use it.
  */
@@ -49,7 +57,7 @@ export function QuickSortBar({
   onHover,
   partNames,
   activeId = null,
-  lightId = null,
+  lightIds = NONE,
   count,
   onSetStep,
   onMove,
@@ -85,8 +93,8 @@ export function QuickSortBar({
   onHover?: (id: string | null) => void;
   /** The line being edited in the side panel: its chip stays highlighted. */
   activeId?: string | null;
-  /** The panel under the pointer on the sheet or in the 3D view has this line: its chip blinks and its step is scrolled into view. */
-  lightId?: string | null;
+  /** The chips of the panel under the pointer on the sheet or in the 3D view: they blink, and the first one's step is scrolled into view. */
+  lightIds?: readonly string[];
   /** How many steps to show (empty ones too), at least. */
   count: number;
   /** Give a line this step. */
@@ -220,11 +228,12 @@ export function QuickSortBar({
     reveal(group);
   }, [moved]);
 
-  // A panel under the pointer elsewhere: bring its step into view in the list (only the list scrolls, not the page).
+  // A panel under the pointer elsewhere: bring its (first) step into view in the list (only the list scrolls, not the page).
+  const firstLit = lightIds[0];
   useEffect(() => {
-    if (!lightId) return;
+    if (!firstLit) return;
     const box = list.current;
-    const chip = box?.querySelector<HTMLElement>(`[data-chip="${CSS.escape(lightId)}"]`);
+    const chip = box?.querySelector<HTMLElement>(`[data-chip="${CSS.escape(firstLit)}"]`);
     const group = chip?.closest<HTMLElement>("[data-step]");
     if (!box || !group) return;
     const top = group.offsetTop;
@@ -232,13 +241,14 @@ export function QuickSortBar({
     if (top >= box.scrollTop && bottom <= box.scrollTop + box.clientHeight) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     box.scrollTo({ top: Math.max(0, top - 4), behavior: reduce ? "auto" : "smooth" });
-  }, [lightId]);
+  }, [firstLit]);
 
   // One group per step in use, in order; the open step is always shown, even while it is still empty.
   const last = Math.max(count, step, ...items.map((i) => i.step), ...leaving.map((i) => i.step));
   const stepNumbers = Array.from({ length: last }, (_, i) => i + 1);
   const groups = stepNumbers.map((n) => ({ step: n, items: items.filter((i) => i.step === n), out: leaving.filter((i) => i.step === n) }));
   const usedSteps = groups.filter((g) => g.items.length).length;
+  const picked = new Set(items.map((i) => i.line)).size;
   const idle = items.length === 0 && step === 1;
   // At the very bottom of the window the bar sits flush with it (square bottom); above a save bar it floats as a card.
   const flush = parseFloat(bottom) === 0;
@@ -288,10 +298,10 @@ export function QuickSortBar({
               {partNames.length === 1 ? "Part" : "Parts"}: {partNames.join(", ")}
             </span>
           ) : null}
-          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}). A line already in another step moves to it; click a line in its own step to take it out. A click on a panel in the 3D view only adds: a panel already in a step stays there. Add step makes a new empty step right after the open one. The arrows at the right of a step move it up or down with its lines. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
+          <InfoTip label="Quick sort">Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}); click a line that is in the open step to take it out. A click on a panel in the 3D view only adds. A panel can be in several steps: open another step and click it again, and it folds there too, the other way at first (90° in, then 90° out). Click the name on a chip to change the angle and direction of that step, or to make it flat again. Add step makes a new empty step right after the open one. The arrows at the right of a step move it up or down with its lines. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
         </div>
         <p className="text-xs text-muted-foreground" aria-live="polite">
-          {`${items.length} ${items.length === 1 ? "panel" : "panels"} selected / ${total} ${total === 1 ? "panel" : "panels"}${items.length ? ` - in ${usedSteps} ${usedSteps === 1 ? "step" : "steps"}` : ""}`}
+          {`${picked} ${picked === 1 ? "panel" : "panels"} selected / ${total} ${total === 1 ? "panel" : "panels"}${items.length ? ` - in ${usedSteps} ${usedSteps === 1 ? "step" : "steps"}` : ""}`}
         </p>
         <label className="ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 text-sm">
           <input type="checkbox" checked={preview} onChange={(e) => onPreviewChange(e.target.checked)} className="size-4 accent-foreground" />
@@ -326,7 +336,7 @@ export function QuickSortBar({
             <li
               key={g.step}
               data-step={g.step}
-              data-lit={lightId !== null && g.items.some((x) => x.id === lightId) ? "" : undefined}
+              data-lit={g.items.some((x) => lightIds.includes(x.id)) ? "" : undefined}
               onDragOver={(e) => {
                 if (dragId) {
                   e.preventDefault();
@@ -341,7 +351,7 @@ export function QuickSortBar({
                 setDragId(null);
                 setOverStep(null);
               }}
-              className={`flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border py-1.5 pr-2 pl-1.5 cursor-pointer transition-colors ${open ? "border-primary/50 bg-primary/5" : "bg-muted/30 hover:bg-muted/50"} ${lightId !== null && g.items.some((x) => x.id === lightId) ? "border-amber-400 ring-2 ring-amber-300/60" : ""} ${target ? "border-primary bg-primary/10 ring-2 ring-primary/30" : ""}`}
+              className={`flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border py-1.5 pr-2 pl-1.5 cursor-pointer transition-colors ${open ? "border-primary/50 bg-primary/5" : "bg-muted/30 hover:bg-muted/50"} ${g.items.some((x) => lightIds.includes(x.id)) ? "border-amber-400 ring-2 ring-amber-300/60" : ""} ${target ? "border-primary bg-primary/10 ring-2 ring-primary/30" : ""}`}
             >
               <button type="button" aria-pressed={open} aria-label={`Open step ${g.step}: the lines you click next join it`} className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${open ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground"}`}>Step {g.step}</button>
               {g.items.length === 0 ? <span className="px-1 text-xs text-muted-foreground">Click fold lines to add them here</span> : null}
@@ -383,14 +393,14 @@ export function QuickSortBar({
                   onPointerLeave={() => onHover?.(null)}
                   onFocus={() => onHover?.(it.id)}
                   onBlur={() => onHover?.(null)}
-                  className={`flex shrink-0 cursor-grab items-center gap-1 rounded-lg border border-b-2 py-0.5 pr-0.5 pl-0.5 text-xs shadow-xs transition-opacity active:cursor-grabbing ${lightId === it.id ? "animate-pulse border-amber-500 border-b-amber-500 bg-amber-100 ring-2 ring-amber-400 dark:bg-amber-500/20" : activeId === it.id ? "border-primary border-b-primary bg-primary/10 ring-2 ring-primary/40" : "border-b-[#444444] bg-background dark:border-b-white/70"} ${dragId === it.id ? "opacity-40" : ""} ${landing?.id === it.id && dragId ? (landing.after ? "shadow-[3px_0_0_0_var(--color-primary)]" : "shadow-[-3px_0_0_0_var(--color-primary)]") : ""} ${fresh.includes(it.id) ? "chip-in" : ""}`}
+                  className={`flex shrink-0 cursor-grab items-center gap-1 rounded-lg border border-b-2 py-0.5 pr-0.5 pl-0.5 text-xs shadow-xs transition-opacity active:cursor-grabbing ${lightIds.includes(it.id) ? "animate-pulse border-amber-500 border-b-amber-500 bg-amber-100 ring-2 ring-amber-400 dark:bg-amber-500/20" : activeId === it.id ? "border-primary border-b-primary bg-primary/10 ring-2 ring-primary/40" : "border-b-[#444444] bg-background dark:border-b-white/70"} ${dragId === it.id ? "opacity-40" : ""} ${landing?.id === it.id && dragId ? (landing.after ? "shadow-[3px_0_0_0_var(--color-primary)]" : "shadow-[-3px_0_0_0_var(--color-primary)]") : ""} ${fresh.includes(it.id) ? "chip-in" : ""}`}
                 >
                   <GripVertical className="size-3 text-muted-foreground" aria-hidden />
                   <button
                     type="button"
-                    className="max-w-44 truncate rounded px-1 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="max-w-56 truncate rounded px-1 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     title={`Edit ${it.label}`}
-                    aria-label={`Step ${it.step}: ${it.label}. Click to edit it. Alt plus left or right arrow moves it to another step.`}
+                    aria-label={`Step ${it.step}: ${it.label}${it.note ? `, ${it.note}` : ""}. Click to edit it. Alt plus left or right arrow moves it to another step.`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onEdit(it.id);
@@ -407,10 +417,11 @@ export function QuickSortBar({
                     }}
                   >
                     {it.label}
+                    {it.note ? <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">{it.note}</span> : null}
                   </button>
                   <button
                     type="button"
-                    aria-label={`Remove ${it.label}`}
+                    aria-label={it.note ? `Remove ${it.label} from step ${it.step}` : `Remove ${it.label}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       onRemove(it.id);
@@ -424,7 +435,7 @@ export function QuickSortBar({
               {g.out.map((it) => (
                 <div key={`out-${it.id}`} aria-hidden className="chip-out flex shrink-0 items-center gap-1 rounded-lg border border-b-2 border-b-[#444444] bg-background dark:border-b-white/70 py-0.5 pr-0.5 pl-0.5 text-xs shadow-xs">
                   <GripVertical className="size-3 text-muted-foreground" aria-hidden />
-                  <span className="max-w-44 truncate px-1">{it.label}</span>
+                  <span className="max-w-56 truncate px-1">{it.label}{it.note ? <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">{it.note}</span> : null}</span>
                   <span className="grid size-5 place-items-center"><X className="size-3" aria-hidden /></span>
                 </div>
               ))}
