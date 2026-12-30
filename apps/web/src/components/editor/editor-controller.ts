@@ -28,7 +28,7 @@ export interface EditorCallbacks {
   onError(message: string): void;
   /** Face color mode: a click on a panel (null = a click on no panel). Where to show the colour box (px from the canvas top-left) and which panel. */
   onFacePick?(pick: { panelId: string; x: number; y: number } | null): void;
-  /** The pointer is over a panel of the dieline (null = over none). Not called in face colour mode, nor while the pointer drags something. */
+  /** The pointer is over a panel of the dieline (null = over none). Not called while the pointer drags something. */
   onPanelHover?(id: string | null): void;
   /** A right click (no drag) on artwork: where to show its menu (px from the canvas top-left); the artwork is selected. */
   onContextMenu?(at: { x: number; y: number }): void;
@@ -113,11 +113,9 @@ export class EditorController {
   private get bgImg(): HTMLImageElement | null {
     return this.bgImgs[this.bgSel] ?? null;
   }
-  /** Face colours (panel id -> colour), the panels as plain shapes for picking, and the face colour mode. */
+  /** Face colours (panel id -> colour), the panels as plain shapes for picking, and the panel that is about to get a colour. */
   private faces: Record<string, string> = {};
   private shapes: PanelShape[] = [];
-  private faceMode = false;
-  private faceHover: string | null = null;
   private faceChosen: string | null = null;
   /** A panel shown blinking (from the 3D view, or under the pointer), and the frame loop that animates it. */
   private lit: string | null = null;
@@ -191,14 +189,11 @@ export class EditorController {
         this.panning = { x: me.clientX, y: me.clientY };
         this.canvas.selection = false;
         this.canvas.discardActiveObject();
-      } else if (this.faceMode && me.button === 0) {
-        this.faceDown(me);
       } else if (this.bgEdit && me.button === 0) {
         this.bgDown(me);
       }
     });
     this.canvas.on("mouse:move", ({ e }) => {
-      if (this.faceMode && !this.panning) return this.faceMove(e as MouseEvent);
       if (this.bgEdit && !this.panning) return this.bgMove(e as MouseEvent);
       if (!this.panning) return this.hoverMove(e as MouseEvent);
       const me = e as MouseEvent;
@@ -213,7 +208,7 @@ export class EditorController {
         if (this.bgHit(pt) === "move") this.setBackgroundEdit(false);
         return;
       }
-      if (this.panMode || this.faceMode || (target && metaOf(target))) return;
+      if (this.panMode || (target && metaOf(target))) return;
       const at = this.bgAt(pt);
       if (at < 0) return;
       this.canvas.discardActiveObject();
@@ -227,7 +222,7 @@ export class EditorController {
     });
     this.canvas.on("mouse:up", ({ e }) => {
       this.panning = null;
-      this.canvas.selection = !this.panMode && !this.bgEdit && !this.faceMode;
+      this.canvas.selection = !this.panMode && !this.bgEdit;
       this.bgUp(e as MouseEvent);
     });
 
@@ -427,8 +422,7 @@ export class EditorController {
     ctx.save();
     this.applyVpt(ctx);
     ctx.lineWidth = 1 / z;
-    // Face color mode: the panel under the pointer (and the one whose colour box is open) is outlined.
-    if (this.lit && !this.faceMode) {
+    if (this.lit) {
       const panel = this.geo.foldTree.panels.find((p) => p.id === this.lit);
       if (panel) {
         const path = this.sheet ? this.paths.board : panelFillPath(panel);
@@ -443,14 +437,14 @@ export class EditorController {
         ctx.lineWidth = 1 / z;
       }
     }
-    for (const id of new Set([this.faceHover, this.faceChosen])) {
-      const panel = id ? this.geo.foldTree.panels.find((p) => p.id === id) : undefined;
-      if (!panel) continue;
-      const path = this.sheet ? this.paths.board : panelFillPath(panel);
+    // The panel chosen in the Face color popup is outlined.
+    const chosen = this.faceChosen ? this.geo.foldTree.panels.find((p) => p.id === this.faceChosen) : undefined;
+    if (chosen) {
+      const path = this.sheet ? this.paths.board : panelFillPath(chosen);
       ctx.fillStyle = "rgba(37,99,235,0.10)";
       ctx.fill(path, "evenodd");
       ctx.strokeStyle = "#2563eb";
-      ctx.lineWidth = (id === this.faceChosen ? 2.5 : 1.5) / z;
+      ctx.lineWidth = 2.5 / z;
       ctx.stroke(path);
       ctx.lineWidth = 1 / z;
     }
@@ -581,38 +575,23 @@ export class EditorController {
 
   // ---------------------------------------------------------------- face colours
 
-  /** Switch the "click a panel to colour it" mode on or off. */
-  setFaceMode(on: boolean) {
-    if (on === this.faceMode) return;
-    this.faceMode = on;
-    this.faceHover = null;
-    this.faceChosen = null;
-    if (on) {
-      this.setBackgroundEdit(false);
-      this.canvas.discardActiveObject();
-    }
-    this.canvas.skipTargetFind = on || this.panMode || this.bgEdit;
-    this.canvas.selection = !on && !this.panMode && !this.bgEdit;
-    this.canvas.defaultCursor = this.canvas.hoverCursor = on ? "pointer" : "default";
-    if (!on) this.cb.onFacePick?.(null);
-    this.canvas.requestRenderAll();
-  }
-
   getFaces(): Readonly<Record<string, string>> {
     return this.faces;
   }
 
-  /** Give a panel a face colour (null takes it away). One undo step. */
-  setFace(panelId: string, color: string | null) {
+  /** Give panels a face colour (null takes it away). One undo step. */
+  setFaces(panelIds: readonly string[], color: string | null) {
     const next = { ...this.faces };
-    if (color) next[panelId] = color;
-    else delete next[panelId];
+    for (const id of panelIds) {
+      if (color) next[id] = color;
+      else delete next[id];
+    }
     this.faces = next;
     this.canvas.requestRenderAll();
     this.commit();
   }
 
-  /** Keep the panel whose colour box is open outlined (null = none). */
+  /** Outline the panel that is about to get a colour (null = none). */
   chooseFace(panelId: string | null) {
     this.faceChosen = panelId;
     this.canvas.requestRenderAll();
@@ -646,21 +625,6 @@ export class EditorController {
     return panelUnder(this.shapes, this.pointerScene(e))?.id ?? null;
   }
 
-  private faceMove(e: MouseEvent) {
-    const id = this.panelAtPointer(e);
-    if (id === this.faceHover) return;
-    this.faceHover = id;
-    this.canvas.requestRenderAll();
-  }
-
-  private faceDown(e: MouseEvent) {
-    const id = this.panelAtPointer(e);
-    const r = this.canvas.upperCanvasEl.getBoundingClientRect();
-    this.faceChosen = id;
-    this.canvas.requestRenderAll();
-    this.cb.onFacePick?.(id ? { panelId: id, x: e.clientX - r.left, y: e.clientY - r.top } : null);
-  }
-
   // ---------------------------------------------------------------- background edit mode
 
   /** Switch the "move and resize the box background on the dieline" mode on or off. It needs a background that is loaded. */
@@ -669,8 +633,8 @@ export class EditorController {
     if (next === this.bgEdit) return;
     this.bgEdit = next;
     this.bgDrag = null;
-    this.canvas.skipTargetFind = next || this.panMode || this.faceMode;
-    this.canvas.selection = !next && !this.panMode && !this.faceMode;
+    this.canvas.skipTargetFind = next || this.panMode;
+    this.canvas.selection = !next && !this.panMode;
     if (next) this.canvas.discardActiveObject();
     this.setCursors(this.panMode ? "grab" : null);
     this.clearGuides();
@@ -956,8 +920,8 @@ export class EditorController {
   /** Hand tool: dragging moves the view, and objects cannot be picked or moved until it is switched off. */
   setPanMode(on: boolean) {
     this.panMode = on;
-    this.canvas.skipTargetFind = on || this.bgEdit || this.faceMode;
-    this.canvas.selection = !on && !this.bgEdit && !this.faceMode;
+    this.canvas.skipTargetFind = on || this.bgEdit;
+    this.canvas.selection = !on && !this.bgEdit;
     this.setCursors(on ? "grab" : null);
     if (on) this.canvas.discardActiveObject();
     this.canvas.requestRenderAll();
@@ -1059,8 +1023,8 @@ export class EditorController {
     this.cb.onBackgroundSelect?.(this.bgSel);
     this.canvas.requestRenderAll();
     this.commit();
-    // It can be moved and resized at once. Not while the hand or the face colour tool has the pointer.
-    if (!this.panMode && !this.faceMode) this.setBackgroundEdit(true);
+    // It can be moved and resized at once. Not while the hand tool has the pointer.
+    if (!this.panMode) this.setBackgroundEdit(true);
     // Its corners should be in view, unless the person chose the view.
     if (this.bgEdit && !this.ownView) this.zoomFit();
   }

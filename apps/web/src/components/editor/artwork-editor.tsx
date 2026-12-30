@@ -54,6 +54,7 @@ import { DEFAULT_OVERLAY, EditorController, type OverlayOptions, type Viewport }
 import { AutoSaver, type SaveState } from "@/lib/autosave";
 import { controlUsesKey } from "@/lib/shortcut-target";
 import { ExportDialog } from "./export-dialog";
+import { FaceColorPopup, type FaceColors } from "./face-color-popup";
 import { LayerList } from "./layer-list";
 import { UserMenuClient } from "@/components/app/user-menu-client";
 import { EditorSkeletonOverlay } from "./editor-skeleton";
@@ -84,16 +85,19 @@ const THREE_MS = 360;
 const SIDE_MS = 280;
 
 
-function ToolButton({ label, onClick, disabled, children, active }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode; active?: boolean }) {
+/** `expanded`: the button opens a popup, and whether it is open. */
+function ToolButton({ label, onClick, disabled, children, active, expanded }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode; active?: boolean; expanded?: boolean }) {
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
       aria-pressed={active}
+      aria-haspopup={expanded === undefined ? undefined : "dialog"}
+      aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
-      className={`flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-1.5 text-xs hover:bg-muted disabled:opacity-40 ${active ? "bg-muted" : ""}`}
+      className={`flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-1.5 text-xs hover:bg-muted disabled:opacity-40 ${active || expanded ? "bg-muted" : ""}`}
     >
       {children}
     </button>
@@ -111,76 +115,6 @@ const OVERLAY_TOGGLES = [
   { key: "softBackground", label: "Soft background" },
 ] as const;
 
-/** Colours offered for a face: plain board-like colours first, then strong ones. */
-const FACE_COLORS = ["#ffffff", "#f3e6d3", "#f4c95d", "#fbd5e3", "#e86a6a", "#8c1d1d", "#8a5a2b", "#0f6b1d", "#3b82f6", "#9ca3af", "#111111"] as const;
-
-/**
- * The box that opens on a panel in Face color mode: pick a colour for that whole panel, or take it away.
- * Colours are applied at once (one undo step each); the custom colour is applied when its picker closes.
- */
-function FaceColorBox({ name, color, left, top, onPick, onClose }: { name: string; color: string | null; left: number; top: number; onPick: (c: string | null) => void; onClose: () => void }) {
-  const custom = useRef<HTMLInputElement>(null);
-  // The browser's colour picker fires "input" all the time and "change" when it is closed: only the last counts as one step.
-  useEffect(() => {
-    const el = custom.current;
-    if (!el) return;
-    const done = () => onPick(el.value);
-    el.addEventListener("change", done);
-    return () => el.removeEventListener("change", done);
-  });
-  return (
-    <div
-      role="dialog"
-      aria-label={`Face color of ${name}`}
-      className="absolute z-30 w-64 rounded-xl border bg-background p-3 shadow-lg"
-      style={{ left, top }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">Face color</p>
-          <p className="truncate text-xs text-muted-foreground">{name}</p>
-        </div>
-        <button type="button" aria-label="Close" onClick={onClose} className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">×</button>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          title="No face color"
-          aria-label="No face color"
-          aria-pressed={color === null}
-          onClick={() => onPick(null)}
-          className={`relative grid size-7 place-items-center overflow-hidden rounded-full border bg-white ${color === null ? "ring-2 ring-foreground ring-offset-1" : ""}`}
-        >
-          <span aria-hidden className="absolute h-px w-9 rotate-45 bg-red-500" />
-        </button>
-        {FACE_COLORS.map((c) => (
-          <button
-            key={c}
-            type="button"
-            title={c}
-            aria-label={`Face color ${c}`}
-            aria-pressed={color?.toLowerCase() === c}
-            onClick={() => onPick(c)}
-            className={`size-7 rounded-full border ${color?.toLowerCase() === c ? "ring-2 ring-foreground ring-offset-1" : ""}`}
-            style={{ backgroundColor: c }}
-          />
-        ))}
-        <label title="Pick any color" className="relative grid size-7 cursor-pointer place-items-center overflow-hidden rounded-full border" style={{ background: "conic-gradient(#f43f5e, #f59e0b, #22c55e, #06b6d4, #6366f1, #d946ef, #f43f5e)" }}>
-          <span className="sr-only">Pick any color</span>
-          <input ref={custom} type="color" defaultValue={color ?? "#ffffff"} className="absolute inset-0 size-full cursor-pointer opacity-0" />
-        </label>
-      </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">Click another panel to colour it too. Press Esc to close.</p>
-    </div>
-  );
-}
-
 /** Bottom bar over the dieline: hand and face color tools, zoom (minus, plus, percentage, fit) and what to show on the sheet (grid, bleed, safe area). */
 function CanvasBar({
   viewport,
@@ -190,8 +124,8 @@ function CanvasBar({
   onFit,
   panMode,
   onPan,
-  faceTool,
-  onFace,
+  faces,
+  maxWidth,
 }: {
   viewport: Viewport | null;
   overlay: OverlayOptions;
@@ -200,11 +134,14 @@ function CanvasBar({
   onFit: () => void;
   panMode: boolean;
   onPan: () => void;
-  faceTool: boolean;
-  onFace: () => void;
+  faces: FaceColors;
+  /** The width of the dieline area less a margin (px): the Face color popup is not wider. */
+  maxWidth: number;
 }) {
   const z = viewport?.zoom ?? 1;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [facesOpen, setFacesOpen] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menuOpen) return;
@@ -224,9 +161,9 @@ function CanvasBar({
     };
   }, [menuOpen]);
   return (
-    <div className="absolute inset-x-2 bottom-3 z-10 mx-auto flex w-fit flex-wrap items-center justify-center gap-x-0.5 gap-y-0.5 rounded-lg border bg-background/95 px-1.5 py-1 shadow-md backdrop-blur" role="toolbar" aria-label="Dieline view">
+    <div ref={barRef} className="absolute inset-x-2 bottom-3 z-10 mx-auto flex w-fit flex-wrap items-center justify-center gap-x-0.5 gap-y-0.5 rounded-lg border bg-background/95 px-1.5 py-1 shadow-md backdrop-blur" role="toolbar" aria-label="Dieline view">
       <ToolButton label="Hand tool: drag to move the view (or hold Space, or drag with the right mouse button)" active={panMode} onClick={onPan}><Hand className="size-4" /></ToolButton>
-      <ToolButton label="Face color: click a panel of the dieline to give it a color" active={faceTool} onClick={onFace}><PaintBucket className="size-4" /></ToolButton>
+      <ToolButton label="Face color: color the whole box or one panel" expanded={facesOpen} onClick={() => setFacesOpen((o) => !o)}><PaintBucket className="size-4" /></ToolButton>
       <div className="mx-0.5 h-5 w-px bg-border" />
       <ToolButton label="Zoom out (Ctrl/Cmd+-)" onClick={() => onBy(0.8)}><Minus className="size-4" /></ToolButton>
       <span className="w-10 text-center text-xs tabular-nums" title="100% = real size on a 96 dpi screen. Mouse wheel zooms, Shift + wheel moves sideways.">{viewport ? `${Math.round((z / PX_PER_MM_AT_100) * 100)}%` : ""}</span>
@@ -240,7 +177,10 @@ function CanvasBar({
           aria-label="View options"
           aria-haspopup="true"
           aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((o) => !o)}
+          onClick={() => {
+            setFacesOpen(false); // both open over the bar
+            setMenuOpen((o) => !o);
+          }}
           className={`flex h-8 min-w-8 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring ${menuOpen ? "bg-muted" : ""}`}
         >
           <SlidersHorizontal className="size-4" />
@@ -265,6 +205,7 @@ function CanvasBar({
           </div>
         ) : null}
       </div>
+      {facesOpen ? <FaceColorPopup faces={faces} bar={barRef} maxWidth={maxWidth} onClose={() => setFacesOpen(false)} /> : null}
     </div>
   );
 }
@@ -411,10 +352,8 @@ export function ArtworkEditor({
   const [assets, setAssets] = useState<Asset[]>(initialAssets);
   const [uploading, setUploading] = useState(false);
   const [panMode, setPanMode] = useState(false);
-  // Face color: the tool, the panel whose colour box is open (and where), and the colours as panel id -> colour.
-  const [faceTool, setFaceTool] = useState(false);
   const [hostSize, setHostSize] = useState({ w: 800, h: 600 });
-  const [facePick, setFacePick] = useState<{ panelId: string; x: number; y: number } | null>(null);
+  /** Face colours: panel id -> colour. */
   const [faces, setFaces] = useState<Record<string, string>>(() => facesOf(initialArtwork));
   const [dropping, setDropping] = useState(false);
   /** Right-click menu of the selected artwork (px from the top-left of the dieline area), or null. */
@@ -717,7 +656,6 @@ export function ArtworkEditor({
       onError: (text) => notify.error(text),
       onBackgroundEdit: setBgEditing,
       onBackgroundSelect: setBgSelected,
-      onFacePick: setFacePick,
       // The pointer over a panel of the dieline blinks that panel in the 3D view.
       onPanelHover: (id) => view3d.current?.focusPanel(id),
     }, designSheet);
@@ -959,16 +897,6 @@ export function ArtworkEditor({
     const next = !panMode;
     setPanMode(next);
     ctl.current?.setPanMode(next);
-    if (next && faceTool) toggleFace();
-  };
-  const toggleFace = () => {
-    const next = !faceTool;
-    setFaceTool(next);
-    if (next && panMode) {
-      setPanMode(false);
-      ctl.current?.setPanMode(false);
-    }
-    ctl.current?.setFaceMode(next);
   };
 
   if (!geo) {
@@ -976,6 +904,13 @@ export function ArtworkEditor({
   }
 
   const c = ctl.current;
+  const faceColors: FaceColors = {
+    panels: geo.foldTree.panels,
+    colors: faces,
+    covered: backgrounds.length > 0,
+    onPick: (ids, color) => ctl.current?.setFaces(ids, color),
+    onTarget: (id) => ctl.current?.chooseFace(id),
+  };
   const layers = [...objects].reverse(); // top first
   // Grouping, from the saved data of the chosen objects: groupable when they are not already exactly one group.
   const chosen = objects.filter((o) => selected.includes(o.id));
@@ -1344,21 +1279,7 @@ export function ArtworkEditor({
                 </button>
               </div>
             ) : null}
-            {facePick ? (
-              <FaceColorBox
-                key={facePick.panelId}
-                name={geo.foldTree.panels.find((p) => p.id === facePick.panelId)?.label ?? facePick.panelId}
-                color={faces[facePick.panelId] ?? null}
-                left={Math.max(8, Math.min(facePick.x + 14, hostSize.w - 272))}
-                top={Math.max(8, Math.min(facePick.y + 14, hostSize.h - 150))}
-                onPick={(color) => ctl.current?.setFace(facePick.panelId, color)}
-                onClose={() => {
-                  setFacePick(null);
-                  ctl.current?.chooseFace(null);
-                }}
-              />
-            ) : null}
-            <CanvasBar viewport={viewport} overlay={overlay} onOverlay={setOverlay} onBy={(f) => c?.zoomBy(f)} onFit={() => c?.zoomFit()} panMode={panMode} onPan={togglePan} faceTool={faceTool} onFace={toggleFace} />
+            <CanvasBar viewport={viewport} overlay={overlay} onOverlay={setOverlay} onBy={(f) => c?.zoomBy(f)} onFit={() => c?.zoomFit()} panMode={panMode} onPan={togglePan} faces={faceColors} maxWidth={hostSize.w - 16} />
           </div>
         </div>
 
