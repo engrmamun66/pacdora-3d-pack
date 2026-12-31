@@ -200,9 +200,10 @@ export function makeMain(setup: FoldSetup, partRootId: string): FoldSetup {
       // the old main body becomes this part: it keeps the main body's name and is placed against the new main body
       const { relativeTo: _r, ...free } = placement;
       void _r;
-      const { name: _n, link: _l, ...noName } = p;
+      const { name: _n, link: _l, seat: _s, ...noName } = p;
       void _n;
       void _l;
+      void _s;
       return { ...noName, rootId: oldRoot, placement: free, ...(setup.mainName ? { name: setup.mainName } : {}) };
     }),
   };
@@ -376,10 +377,15 @@ export function applyFoldSteps(setup: FoldSetup, items: readonly { readonly id: 
   return moveAlong(setup, next, touched);
 }
 
-/** Close gaps in the step numbers (1, 3, 3, 7 becomes 1, 2, 2, 3). They count across the pieces, so what folds together still does. */
+/**
+ * Close gaps in the step numbers (1, 3, 3, 7 becomes 1, 2, 2, 3). They count across the pieces, so what folds together still does, and a
+ * piece that goes to its place in a step of its own (its seat) keeps its turn.
+ */
 export function compactOrders(setup: FoldSetup): FoldSetup {
-  const steps = stepsOf(setup);
-  return mapFolds(setup, (f) => ({ order: steps.indexOf(f.order) + 1 }));
+  const moves = (setup.parts ?? []).flatMap((p) => (p.seat ? [p.seat.step] : []));
+  const steps = [...new Set([...stepsOf(setup), ...moves])].sort((a, b) => a - b);
+  const next = mapFolds(setup, (f) => ({ order: steps.indexOf(f.order) + 1 }));
+  return moves.length > 0 ? { ...next, parts: next.parts!.map((p) => (p.seat ? { ...p, seat: { ...p.seat, step: steps.indexOf(p.seat.step) + 1 } } : p)) } : next;
 }
 
 /** How many steps the whole fold takes, one after another: pieces that fold in the same time share their step numbers, an "after" piece adds its own. */

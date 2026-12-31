@@ -498,10 +498,14 @@ export function partFits(tree: FoldTree): PartFit[] {
     const z = closedPiece(r);
     if (z) sizes.set(r, z);
   }
+  const pieceOf = new Map(pieceHingeGroups(tree).flatMap((g) => [g.rootId, ...g.hinges.map((h) => h.childId)].map((id) => [id, g.rootId] as const)));
   const out: PartFit[] = [];
   for (const q of parts) {
-    const size = sizes.get(q.rootId);
-    const rel = q.placement.relativeTo && q.placement.relativeTo !== q.rootId && sizes.has(q.placement.relativeTo) ? q.placement.relativeTo : tree.rootId;
+    const own = sizes.get(q.rootId);
+    // Turned a quarter in its exact place, it is as deep as it was wide.
+    const size = own && q.rest && Math.abs((q.rest.turn?.z ?? 0) + (q.rest.turn?.spin ?? 0)) % 180 === 90 ? { x: own.y, y: own.x, z: own.z } : own;
+    const wanted = q.rest ? pieceOf.get(q.rest.onId) : q.placement.relativeTo;
+    const rel = wanted && wanted !== q.rootId && sizes.has(wanted) ? wanted : tree.rootId;
     const space = sizes.get(rel);
     if (!size || !space) continue;
     const fits = fitsInside(space, size);
@@ -553,6 +557,14 @@ function foldPiece(tree: FoldTree, rootId: string, at: Readonly<Record<string, n
   }
 }
 
+/** The middle of a base panel on the sheet, and its longest side. */
+function baseMiddle(tree: FoldTree, rootId: string): { middle: Vec2; size: number } {
+  const poly = tree.panels.find((p) => p.id === rootId)!.polygon;
+  const [xs, ys] = [poly.map((v) => v.x), poly.map((v) => v.y)];
+  const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  return { middle: { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, size: Math.max(box.x1 - box.x0, box.y1 - box.y0) };
+}
+
 /**
  * World transform of every panel. The root panel stays in place; each child is
  * rotated about its hinge (in the flat frame) and then carried along by its
@@ -580,8 +592,23 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
 
     const rootIds = new Set([tree.rootId, ...parts.map((q) => q.rootId)]);
     const todo = parts.filter((q) => !q.rest);
+    // A part can also be placed against one with an exact place: that one is needed where it ends up, in the closed box.
+    const seated = todo.some((q) => parts.some((o) => o.rest && o.rootId === q.placement.relativeTo)) ? parts.filter((q) => q.rest) : [];
+    const closedAt = new Map(seated.length > 0 ? closedMain : []);
+    const settle = () => {
+      for (let at = seated.findIndex((q) => closedAt.has(q.rest!.onId)); at >= 0; at = seated.findIndex((q) => closedAt.has(q.rest!.onId))) {
+        const q = seated.splice(at, 1)[0]!;
+        const own = new Map<string, Mat4>();
+        foldPiece(tree, q.rootId, 1, own);
+        const move = restMove(q.rest!, baseMiddle(tree, q.rootId).middle, closedAt.get(q.rest!.onId)!, 0, 1);
+        const b = boundsOfPanels(tree, own, move);
+        if (b) finalBounds.set(q.rootId, b);
+        for (const [id, m] of own) closedAt.set(id, multiply(move, m));
+      }
+    };
     let guard = 0;
     while (todo.length > 0 && guard++ < 100) {
+      settle();
       // Next part whose reference piece is already placed (a missing or circular reference means the main body).
       let at = todo.findIndex((q) => !q.placement.relativeTo || q.placement.relativeTo === q.rootId || finalBounds.has(q.placement.relativeTo));
       if (at < 0) at = todo.findIndex((q) => !todo.some((o) => o.rootId === q.placement.relativeTo && o !== q));
@@ -600,6 +627,7 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
         placeAt = (t) => placementMatrix(refBounds, partBounds, mode, part.placement, t);
         const end = boundsOfPanels(tree, closedOwn, placeAt(1));
         if (end) finalBounds.set(part.rootId, end);
+        if (seated.length > 0) for (const [id, m] of closedOwn) closedAt.set(id, multiply(placeAt(1), m));
       }
       // The part's starting position: shifted at the start of the move into place, back to zero on arrival.
       const st = part.placement.start;
@@ -643,11 +671,9 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
       const rest = next.rest!;
       const own = new Map<string, Mat4>();
       foldPiece(tree, next.rootId, angles, own);
-      const poly = tree.panels.find((p) => p.id === next.rootId)!.polygon;
-      const [xs, ys] = [poly.map((v) => v.x), poly.map((v) => v.y)];
-      const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+      const { middle, size } = baseMiddle(tree, next.rootId);
       const t = only && !only.parts.has(next.rootId) ? 0 : (moved?.[next.rootId] ?? (opts.progress === undefined ? 1 : foldProgress));
-      const move = restMove(rest, { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, world.get(rest.onId) ?? IDENTITY, Math.max(box.x1 - box.x0, box.y1 - box.y0), t);
+      const move = restMove(rest, middle, world.get(rest.onId) ?? IDENTITY, size, t);
       for (const [id, m] of own) {
         if (world.has(id)) throw new Error(`Panel "${id}" reached twice: fold tree has a cycle.`);
         world.set(id, multiply(move, m));

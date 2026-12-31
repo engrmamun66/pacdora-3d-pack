@@ -102,7 +102,7 @@ export function QuickSortBar({
   lightIds?: readonly string[];
   /** How many steps to show (empty ones too), at least. */
   count: number;
-  /** A box of several boards: next to folds there are parts that go to their place (`move` of an item). */
+  /** A box of several parts: next to folds there are parts that go to their place (`move` of an item). */
   parts?: boolean;
   /** Give a line this step. */
   onSetStep: (id: string, step: number) => void;
@@ -305,7 +305,7 @@ export function QuickSortBar({
               {partNames.length === 1 ? "Part" : "Parts"}: {partNames.join(", ")}
             </span>
           ) : null}
-          <InfoTip label="Quick sort">{parts ? "This box is made of several boards. A click on a wall adds its fold to the open step; a click on the base of a part adds the moment the part goes to its place (the chip with an arrow). Click the name on such a chip to change where it goes. " : null}Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}); click a line that is in the open step to take it out. A click on a panel in the 3D view only adds. A panel can be in several steps: open another step and click it again, and it folds there too, with the same angle and direction. Click the name on a chip to change the angle and direction of that step, for example to bend the panel back the other way, or to make it flat again. Add step makes a new empty step right after the open one. The arrows at the right of a step move it up or down with its lines. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
+          <InfoTip label="Quick sort">{parts ? "This box is put together from several parts, in one list of steps. A click on a panel adds its fold to the open step; a click on the base of a part adds the moment the part goes to its place (the chip with an arrow). Click the name on such a chip to change where it goes. " : null}Click a step to open it, then click fold lines on the picture: they join the open step (now step {step}); click a line that is in the open step to take it out. A click on a panel in the 3D view only adds. A panel can be in several steps: open another step and click it again, and it folds there too, with the same angle and direction. Click the name on a chip to change the angle and direction of that step, for example to bend the panel back the other way, or to make it flat again. Add step makes a new empty step right after the open one. The arrows at the right of a step move it up or down with its lines. Lines with the same step fold together. Drag a chip into another step to move it, or onto another chip to put it before or after that chip. Strict: only the panels in the steps fold in the 3D view, the others stay flat. It changes the preview only: after Apply, panels that are in no step still fold, after the last step.</InfoTip>
         </div>
         <p className="text-xs text-muted-foreground" aria-live="polite">
           {`${picked} ${picked === 1 ? "panel" : "panels"} selected / ${total} ${total === 1 ? "panel" : "panels"}${items.length ? ` - in ${usedSteps} ${usedSteps === 1 ? "step" : "steps"}` : ""}`}
@@ -361,7 +361,7 @@ export function QuickSortBar({
               className={`flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border py-1.5 pr-2 pl-1.5 cursor-pointer transition-colors ${open ? "border-primary/50 bg-primary/5" : "bg-muted/30 hover:bg-muted/50"} ${g.items.some((x) => lightIds.includes(x.id)) ? "border-amber-400 ring-2 ring-amber-300/60" : ""} ${target ? "border-primary bg-primary/10 ring-2 ring-primary/30" : ""}`}
             >
               <button type="button" aria-pressed={open} aria-label={`Open step ${g.step}: the lines you click next join it`} className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${open ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground"}`}>Step {g.step}</button>
-              {g.items.length === 0 ? <span className="px-1 text-xs text-muted-foreground">{parts ? "Click a wall to fold it here, or the base of a part to put the part in its place" : "Click fold lines to add them here"}</span> : null}
+              {g.items.length === 0 ? <span className="px-1 text-xs text-muted-foreground">{parts ? "Click a panel to fold it here, or the base of a part to put the part in its place" : "Click fold lines to add them here"}</span> : null}
               {g.items.map((it, at) => (
                 <div
                   key={it.id}

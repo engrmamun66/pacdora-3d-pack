@@ -1,4 +1,5 @@
 import type { CreaseLine, CutSegment } from "../fold-tree/extract";
+import { pieceRoots, restOf } from "../fold-tree/seat";
 import type { FoldPart, Hinge, LinearAnnotation, Panel } from "../fold-tree/types";
 import type { CheckResult, DielineGeometry, SafeArea } from "../geometry-types";
 import type { Outline } from "../primitives/arc";
@@ -10,6 +11,9 @@ import { type FoldSetup, validateFoldSetup } from "./imported-fold";
 import { extendFoldLines } from "./imported-heal";
 import { type PartSizes, type ResizePlan, sheetMap, slotEdits, stretchPlanOf } from "./imported-resize";
 import type { GeneratorDefinition, ParamDescriptor } from "./registry";
+
+/** Room (mm) between two pieces that lie on each other, so their faces do not flicker. */
+const SEAT_CLEAR = 0.4;
 
 /**
  * Dielines that were drawn elsewhere (imported from an SVG) as a generator.
@@ -308,7 +312,14 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
       rootId = fold.rootId;
       groundId = fold.groundId;
       frontId = fold.frontId;
-      parts = (fold.parts ?? []).map((q) => ({ rootId: q.rootId, placement: q.placement, ...(q.name ? { name: q.name } : {}), ...(q.timing ? { timing: q.timing } : {}) }));
+      const at = pieceRoots({ panels, hinges });
+      parts = (fold.parts ?? []).map((q) => ({
+        rootId: q.rootId,
+        placement: q.placement,
+        ...(q.seat && q.seat.level !== "hidden" ? { rest: restOf({ panels, hinges }, at, q.rootId, q.seat, { thickness, clear: SEAT_CLEAR, rise: thickness }) } : {}),
+        ...(q.name ? { name: q.name } : {}),
+        ...(q.timing ? { timing: q.timing } : {}),
+      }));
       // A guide belongs to the panel that contains its first point (else its centre, else the root panel).
       safeAreas = guides.map((polygon) => {
         const centre = vec(polygon.reduce((a, v) => a + v.x, 0) / polygon.length, polygon.reduce((a, v) => a + v.y, 0) / polygon.length);

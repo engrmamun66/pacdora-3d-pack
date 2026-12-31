@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ImportedDielineError, MAX_FOLDS_PER_LINE, MAX_FOLD_PARTS, SEAT_ALIGNS, SEAT_LEVELS, SEAT_POSES, SEAT_SIDES, SEAT_TURNS, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
+import { ImportedDielineError, MAX_FOLDS_PER_LINE, MAX_FOLD_PARTS, MAX_LID_OPEN, SEAT_ALIGNS, SEAT_EDGES, SEAT_LEVELS, SEAT_POSES, SEAT_SIDES, SEAT_TURNS, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
 import { MAX_PIECES, PIECE_KINDS, SvgImportError, applyLineEdits, excludePaths, pieceDrawings, sheetPieces, toFlatDieline, type DielinePiece, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
 import { drawnBoxOf, rigidBox } from "@/lib/rigid-box";
 import { splitSource } from "@/lib/split-sheet";
@@ -46,7 +46,7 @@ const constructionSchema = z.object({
 /** A distance or shift of an extra part, in mm. */
 const partShift = z.number().finite().min(-5000).max(5000);
 
-/** Where a board of a split template goes in its 3D box (see engine PartSeat). */
+/** The exact place of a piece in the 3D box (see engine PartSeat). */
 const seatSchema = z.object({
   onId: z.string().min(1).max(40),
   level: z.enum(SEAT_LEVELS),
@@ -57,6 +57,8 @@ const seatSchema = z.object({
   y: z.enum(SEAT_ALIGNS).optional(),
   shift: z.object({ x: partShift.optional(), y: partShift.optional(), z: partShift.optional() }).optional(),
   from: z.enum(SEAT_SIDES).optional(),
+  open: z.number().finite().min(0).max(MAX_LID_OPEN).optional(),
+  edge: z.enum(SEAT_EDGES).optional(),
   step: z.number().int().min(1).max(100),
 });
 

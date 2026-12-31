@@ -1,9 +1,8 @@
-import { validateFoldSetup, type DielineGeometry, type FoldPart, type FoldPartSpec, type FoldSetup, type Hinge, type Panel } from "@packaging/dieline-engine";
+import { pieceRoots, restOf, validateFoldSetup, type DielineGeometry, type FoldPart, type FoldPartSpec, type FoldSetup, type Hinge, type Panel } from "@packaging/dieline-engine";
 import { pieceDrawings, type FlatDielineData, type PieceDrawing } from "@packaging/svg-import";
 import { boardAt, boardBox, boxOf, layBoards, readBoards, type Board, type BoardLayout, type PieceBoards } from "./rigid-boards";
 import { closeCorners } from "./rigid-corners";
-import { biggest, planBox, rowOf, type RigidPlan } from "./rigid-plan";
-import { pieceRoots, restOf } from "./rigid-seat";
+import { biggest, PAPERS, planBox, rowOf, type RigidPlan } from "./rigid-plan";
 import { splitPlanOf, splitSheet, type ImportedLike } from "./split-sheet";
 import { sheetDrawings } from "./split-view";
 
@@ -12,7 +11,7 @@ export { closeBridges } from "./rigid-boards";
 /**
  * The 3D box of a split template. A rigid box is made of hard boards that are folded and glued to each other by hand, so its file has no
  * single sheet that folds. Here every hard board is folded on its own (rigid-boards.ts), and the boards are then put together: by what
- * they are (rigid-plan.ts), or as the admin set it up. Both are a fold setup whose parts have a seat (rigid-seat.ts).
+ * they are (rigid-plan.ts), or as the admin set it up. Both are a fold setup whose parts have a seat (seat.ts of the engine).
  */
 
 /** Usual grey board of rigid boxes, mm. */
@@ -102,7 +101,7 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
   const hinges = folds.filter((h) => shown(h.childId)).map(hingeOf);
   const tree = { panels, hinges };
   const seat = (p: FoldPartSpec) => p.seat ?? { onId: setup.rootId, level: "stay" as const, step: 1 };
-  const seated: FoldPart[] = parts.filter((p) => !hidden.has(p.rootId)).map((p) => ({ rootId: p.rootId, placement: { mode: "inside" as const }, rest: restOf(tree, roots, p.rootId, seat(p), thickness) }));
+  const seated: FoldPart[] = parts.filter((p) => !hidden.has(p.rootId)).map((p) => ({ rootId: p.rootId, placement: { mode: "inside" as const }, rest: restOf(tree, roots, p.rootId, seat(p), { thickness, clear: PAPERS }) }));
 
   const all = boxOf(panels.flatMap((p) => p.polygon));
   const bounds = { min: { x: all.x0, y: all.y0 }, max: { x: all.x1, y: all.y1 } };

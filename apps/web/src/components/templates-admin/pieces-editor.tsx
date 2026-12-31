@@ -1,26 +1,25 @@
 "use client";
 
 import { InfoTip } from "./help-tip";
-import { RotateCcw } from "lucide-react";
-import type { FoldSetup, PartFit, PartPlacement, PartPlacementMode, PartSide } from "@packaging/dieline-engine";
+import { RotateCcw, Wand2 } from "lucide-react";
+import { MAX_LID_OPEN, type FoldSetup, type PartFit, type PartPlacement, type PartPlacementMode, type PartSide } from "@packaging/dieline-engine";
 import { Button } from "@/components/ui/button";
-import { makeMain, pieceNameOf, rootsOf, setMainName, updatePart, updatePartMeta } from "@/lib/fold-edit";
+import { autoPlace, changePlace, choosePlace, goes, howOf, makeMainPiece, partsOn, seatOf, setSeatStep, setSide, sideOf, takePlace, type How, type setSeat } from "@/lib/assembly-edit";
+import { pieceMap, pieceNameOf, rootsOf, setMainName, updatePart, updatePartMeta } from "@/lib/fold-edit";
+import { LiveNumber } from "./fold-row-panel";
+import { Choice, ComesFrom, Field as Labelled, GoesTo, HowPictures, PickButton, placeButton, PlaceDetails, TurnButtons } from "./part-place-panel";
 
 const field = "h-8 rounded-lg border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 const MAX_SHIFT = 5000;
+const MAX_STEP = 100;
 
-const MODES: { value: PartPlacementMode; label: string }[] = [
-  { value: "closed", label: "On top, closed" },
-  { value: "open", label: "On top, open (tilted)" },
-  { value: "inside", label: "Inside" },
-  { value: "auto", label: "Automatic (inside if fits)" },
-  { value: "beside", label: "Beside" },
-];
+/** The picture of a simple placement (null = automatic). */
+const PICTURE: Record<PartPlacementMode, How | null> = { closed: "rim", open: "open", inside: "floor", beside: "beside", auto: null };
 const SIDES: { value: PartSide; label: string }[] = [
   { value: "right", label: "Right" },
   { value: "left", label: "Left" },
-  { value: "front", label: "Front" },
-  { value: "back", label: "Back" },
+  { value: "front", label: "Top of the drawing" },
+  { value: "back", label: "Bottom of the drawing" },
 ];
 
 const mm = (n: number) => `${Math.round(n * 10) / 10} mm`;
@@ -59,21 +58,30 @@ function fitText(fit: PartFit, against: string): { ok: boolean; text: string } {
 }
 
 /**
- * The pieces of a sheet with more than one: name each, say which one is the main body, and where
- * every other piece (a lid, an insert) goes in 3D: against which piece, how it is set (on top, inside,
- * beside, open), the distance, a position shift, and whether it folds with the main body or after it.
+ * The pieces of a sheet with more than one: name each, say which one is the main body, and where every other piece (a lid, a tray, an insert)
+ * goes in 3D. A picture says how it goes there; what is seldom needed is under "More".
+ *
+ * A piece has one of two kinds of place. The simple one (`placement`) is what detection gives and what older templates have: on, in or next to
+ * another piece as a whole, after everything is folded. Anything it cannot do (another panel, a turn, a side to come from, a step) makes it an
+ * exact place (`seat`), as the parts of a split template have. A simple place that is not touched stays as it is.
  */
-export function PiecesEditor({ fold, fits, label, onChange }: { fold: FoldSetup; fits: readonly PartFit[]; label: (panelId: string) => string; onChange: (f: FoldSetup) => void }) {
+export function PiecesEditor({ fold, fits, label, picking, onPicking, onChange }: {
+  fold: FoldSetup;
+  fits: readonly PartFit[];
+  label: (panelId: string) => string;
+  /** The piece (its base panel) that goes to the next panel that is clicked. */
+  picking: string | null;
+  onPicking: (rootId: string | null) => void;
+  onChange: (f: FoldSetup) => void;
+}) {
   const parts = fold.parts ?? [];
-  const roots = rootsOf(fold);
   if (!parts.length) return null;
-  const name = (rootId: string) => pieceNameOf(fold, rootId);
 
   return (
     <section id="pieces-section" aria-label="Pieces" className="flex flex-col gap-2 rounded-xl border p-3">
       <p className="text-sm">
         <strong>{parts.length + 1} pieces.</strong>{" "}
-        <InfoTip label="Pieces">Each folds on its own, with its own steps (see its tab). Set where every piece except the main body goes in 3D.</InfoTip>
+        <InfoTip label="Pieces">Each folds on its own, with its own steps (see its tab). Click a picture to say how every piece except the main body goes to its place in 3D. A tray slides into a sleeve from the side by itself. With a step of its own, a piece can also go to its place before other panels fold.</InfoTip>
       </p>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/40 px-2.5 py-1.5 text-sm">
@@ -82,105 +90,150 @@ export function PiecesEditor({ fold, fits, label, onChange }: { fold: FoldSetup;
       </div>
 
       <ul className="flex flex-col gap-2">
-        {parts.map((part) => {
-          const pl = part.placement;
-          const mode = pl.mode;
-          const who = name(part.rootId);
-          const againstId = pl.relativeTo && roots.includes(pl.relativeTo) && pl.relativeTo !== part.rootId ? pl.relativeTo : fold.rootId;
-          const against = name(againstId);
-          const fit = fits.find((f) => f.rootId === part.rootId);
-          const verdict = fit ? fitText(fit, against) : null;
-          const set = (patch: Parameters<typeof patchPlacement>[1]) => onChange(updatePart(fold, part.rootId, patchPlacement(pl, patch)));
-          const off = pl.offset ?? {};
-          const start = pl.start ?? {};
-          const setStart = (axis: "x" | "y" | "z", raw: string) => set({ start: { ...start, [axis]: num(raw) } });
-          const setOff = (axis: "x" | "y" | "z", raw: string) => set({ offset: { ...off, [axis]: num(raw) } });
-          const distanceLabel = mode === "beside" ? "Gap" : mode === "inside" ? "Above floor" : mode === "auto" ? "Distance" : "Above rim";
-          const resolved = mode === "auto" && fit ? fit.auto : mode;
-          const changed = !!pl.offset || !!pl.start || pl.gap !== undefined || pl.hop !== undefined;
-          return (
-            <li key={part.rootId} className="flex flex-col gap-2 rounded-lg border px-2.5 py-2 text-sm">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <input aria-label={`Name of ${who}`} className={`${field} w-32 font-medium`} maxLength={40} placeholder={`Part ${roots.indexOf(part.rootId) + 1}`} value={part.name ?? ""} onChange={(e) => onChange(updatePartMeta(fold, part.rootId, { name: e.target.value }))} />
-                <span className="text-xs text-muted-foreground">base {label(part.rootId)}</span>
-                {verdict ? (
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${verdict.ok ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200" : "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"}`}>
-                    {verdict.ok ? "Fits inside" : "Too big to fit inside"}
-                  </span>
-                ) : null}
-                <Button type="button" variant="outline" size="xs" className="ml-auto" onClick={() => onChange(makeMain(fold, part.rootId))}>Make main body</Button>
-              </div>
-
-              <div className="flex flex-wrap items-end gap-x-2 gap-y-2">
-                <Field label="Placed against">
-                  <select aria-label={`Which piece ${who} is placed against`} className={`${field} w-32`} value={againstId} onChange={(e) => set({ relativeTo: e.target.value === fold.rootId ? undefined : e.target.value })}>
-                    {roots.filter((r) => r !== part.rootId).map((r) => <option key={r} value={r}>{name(r)}</option>)}
-                  </select>
-                </Field>
-                <Field label="Where it goes">
-                  <select aria-label={`Where ${who} goes in 3D`} className={`${field} w-44`} value={mode} onChange={(e) => set({ mode: e.target.value })}>
-                    {MODES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                </Field>
-                {mode === "open" ? (
-                  <Field label="Tilt °">
-                    <input aria-label={`How far ${who} is tilted open, in degrees`} className={`${field} w-16`} type="number" min={0} max={120} step={1} value={pl.openDeg ?? 30} onChange={(e) => set({ openDeg: Math.min(120, Math.max(0, Math.round(Number(e.target.value) || 0))) })} />
-                  </Field>
-                ) : null}
-                {mode === "beside" ? (
-                  <Field label="Side">
-                    <select aria-label={`Which side ${who} stands on`} className={`${field} w-24`} value={pl.side ?? "right"} onChange={(e) => set({ side: e.target.value })}>
-                      {SIDES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                    </select>
-                  </Field>
-                ) : null}
-                <Field label={`${distanceLabel} mm`}>
-                  <input aria-label={`${distanceLabel} of ${who}, in millimetres`} className={`${field} w-20`} type="number" min={-MAX_SHIFT} max={MAX_SHIFT} step={1} placeholder={mode === "beside" ? "auto" : "0"} value={pl.gap ?? ""} onChange={(e) => set({ gap: num(e.target.value) })} />
-                </Field>
-                {([["x", "Shift side"], ["y", "Shift back"], ["z", "Shift up"]] as const).map(([axis, text]) => (
-                  <Field key={axis} label={`${text} mm`}>
-                    <input aria-label={`${text} of ${who}, in millimetres`} className={`${field} w-20`} type="number" min={-MAX_SHIFT} max={MAX_SHIFT} step={1} placeholder="0" value={off[axis] ?? ""} onChange={(e) => setOff(axis, e.target.value)} />
-                  </Field>
-                ))}
-                <Field label="Start up in">
-                  <select aria-label={`Which side ${who} starts from`} title="Where the part starts: clear of the piece it goes against, on this side. Default: where it lies on the sheet." className={`${field} w-32`} value={start.from ?? ""} onChange={(e) => set({ start: { ...start, from: e.target.value as PartSide | "" } })}>
-                    <option value="">Where it lies</option>
-                    <option value="left">Left</option>
-                    <option value="right">Right</option>
-                    <option value="back">Back</option>
-                    <option value="front">Front</option>
-                  </select>
-                </Field>
-                {([["x", "Start side"], ["y", "Start back"], ["z", "Start up"]] as const).map(([axis, text]) => (
-                  <Field key={`s${axis}`} label={`${text} mm`}>
-                    <input aria-label={`${text} of ${who}, in millimetres`} title="Where the part starts, as a shift from its flat place, before it folds and travels into position." className={`${field} w-20`} type="number" min={-MAX_SHIFT} max={MAX_SHIFT} step={1} placeholder="0" value={start[axis] ?? ""} onChange={(e) => setStart(axis, e.target.value)} />
-                  </Field>
-                ))}
-                <Field label="Lift while moving mm">
-                  <input aria-label={`How high ${who} is lifted while it moves into place, in millimetres`} title="How high the part rises on its way, so it passes over the other piece instead of through it. Empty = automatic, 0 = straight line." className={`${field} w-24`} type="number" min={0} max={MAX_SHIFT} step={1} placeholder="auto" value={pl.hop ?? ""} onChange={(e) => { const n = num(e.target.value); set({ hop: n === undefined ? undefined : Math.max(0, n) }); }} />
-                </Field>
-                <Field label="Folds">
-                  <select aria-label={`When ${who} folds`} className={`${field} w-40`} value={part.timing ?? "together"} onChange={(e) => onChange(updatePartMeta(fold, part.rootId, { timing: e.target.value as "together" | "after" }))}>
-                    <option value="together">By step number</option>
-                    <option value="after">After previous</option>
-                  </select>
-                </Field>
-                <button type="button" aria-label={`Reset distance and shift of ${who}`} title="Reset distance, shift, start and lift" disabled={!changed} onClick={() => set({ offset: null, start: null, gap: undefined, hop: undefined })} className="grid size-8 place-items-center rounded-lg border text-muted-foreground hover:bg-muted disabled:opacity-40">
-                  <RotateCcw className="size-3.5" aria-hidden />
-                </button>
-              </div>
-
-              {fit && verdict ? (
-                <p className="text-xs text-muted-foreground" role="status">
-                  {who} {size3(fit.size)} · {against} {size3(fit.space)}. {verdict.text}
-                  {mode === "auto" ? ` Automatic: ${resolved === "inside" ? "inside" : "on top, closed"}.` : ""}
-                </p>
-              ) : null}
-            </li>
-          );
-        })}
+        {parts.map((part) => (
+          <PieceCard key={part.rootId} fold={fold} rootId={part.rootId} fit={fits.find((f) => f.rootId === part.rootId)} label={label} picking={picking === part.rootId} onPicking={(on) => onPicking(on ? part.rootId : null)} onChange={onChange} />
+        ))}
       </ul>
     </section>
+  );
+}
+
+function PieceCard({ fold, rootId, fit, label, picking, onPicking, onChange }: {
+  fold: FoldSetup;
+  rootId: string;
+  fit: PartFit | undefined;
+  label: (panelId: string) => string;
+  picking: boolean;
+  onPicking: (on: boolean) => void;
+  onChange: (f: FoldSetup) => void;
+}) {
+  const roots = rootsOf(fold);
+  const part = fold.parts!.find((p) => p.rootId === rootId)!;
+  const pl = part.placement;
+  const exact = goes(part);
+  // The setup in which this piece has an exact place: what its first exact change starts from.
+  const ready = exact ? fold : takePlace(fold, rootId, fit?.auto);
+  const seat = seatOf(ready, ready.parts!.find((p) => p.rootId === rootId)!);
+  const change = (patch: Parameters<typeof setSeat>[2]) => onChange(changePlace(ready, rootId, patch));
+  const setSimple = (patch: Parameters<typeof patchPlacement>[1]) => onChange(updatePart(fold, rootId, patchPlacement(pl, patch)));
+
+  const how = exact ? howOf(seat) : PICTURE[pl.mode];
+  const auto = !exact && pl.mode === "auto";
+  const who = pieceNameOf(fold, rootId);
+  const against = pieceNameOf(fold, roots[pieceMap(fold).get(seat.onId) ?? 0]!);
+  const verdict = fit && (!exact || how === "floor") ? fitText(fit, against) : null;
+  return (
+    <li className="flex flex-col gap-3 rounded-lg border px-2.5 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <input aria-label={`Name of ${who}`} className={`${field} w-32 font-medium`} maxLength={40} placeholder={`Part ${roots.indexOf(rootId) + 1}`} value={part.name ?? ""} onChange={(e) => onChange(updatePartMeta(fold, rootId, { name: e.target.value }))} />
+        <span className="text-xs text-muted-foreground">base {label(rootId)}</span>
+        {verdict ? (
+          <span className={`rounded-full px-2 py-0.5 text-xs ${verdict.ok ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200" : "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"}`}>
+            {verdict.ok ? "Fits inside" : "Too big to fit inside"}
+          </span>
+        ) : null}
+        <Button type="button" variant="outline" size="xs" className="ml-auto" onClick={() => onChange(makeMainPiece(fold, rootId))}>Make main body</Button>
+      </div>
+
+      <HowPictures value={how} onPick={(h) => (h === how ? undefined : onChange(choosePlace(fold, rootId, h)))} className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-1.5">
+        <button type="button" aria-pressed={auto} title="In it when it fits, on top when it does not. After everything is folded." onClick={() => (auto ? undefined : onChange(autoPlace(fold, rootId)))} className={`${placeButton} flex flex-col items-center gap-0.5 px-1 pt-1 pb-1.5`}>
+          <Wand2 className="m-1 size-5" aria-hidden /> Automatic
+        </button>
+      </HowPictures>
+
+      <div className="flex flex-wrap items-end gap-x-2 gap-y-2">
+        <div className="flex flex-col gap-1">
+          <p className="text-xs text-muted-foreground">{exact ? <><GoesTo setup={fold} rootId={rootId} onId={seat.onId} /> in step {seat.step}.</> : <>{who} goes to {against} when everything is folded.</>}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <PickButton picking={picking} onPicking={onPicking} />
+            <TurnButtons seat={seat} onChange={change} />
+          </div>
+        </div>
+        {how === "open" ? <div className="w-20"><LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} value={exact ? (seat.open ?? 0) : (pl.openDeg ?? 30)} onValue={(n) => (exact ? change({ open: n }) : setSimple({ openDeg: n }))} /></div> : null}
+        {how === "beside" ? <div className="w-44"><Labelled label="Side"><Choice<PartSide> label={`Which side ${who} stands on`} value={exact ? sideOf(seat) : (pl.side ?? "right")} options={SIDES} onChange={(side) => (exact ? onChange(setSide(fold, rootId, side)) : setSimple({ side }))} /></Labelled></div> : null}
+        <div className="w-52"><Labelled label="Comes"><ComesFrom seat={seat} onChange={change} /></Labelled></div>
+        <div className="w-20"><LiveNumber label="Step" min={1} max={MAX_STEP} value={seat.step} onValue={(n) => (n === seat.step ? undefined : onChange(setSeatStep(ready, rootId, n)))} /></div>
+      </div>
+
+      <details className="rounded-md border">
+        <summary className="cursor-pointer px-2 py-1.5 text-xs font-medium select-none">More</summary>
+        {exact ? (
+          <div className="grid gap-2.5 border-t p-2 sm:grid-cols-2 lg:grid-cols-3"><PlaceDetails setup={fold} rootId={rootId} onChange={change} /></div>
+        ) : (
+          <SimpleDetails fold={fold} rootId={rootId} set={setSimple} onChange={onChange} />
+        )}
+      </details>
+
+      {fit ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {who} {size3(fit.size)} · {against} {size3(fit.space)}.{verdict ? ` ${verdict.text}` : ""}
+          {auto ? ` Automatic: ${fit.auto === "inside" ? "in it" : "on top"}.` : ""}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+/** The distances of a simple placement, in mm. */
+function SimpleDetails({ fold, rootId, set, onChange }: { fold: FoldSetup; rootId: string; set: (patch: Parameters<typeof patchPlacement>[1]) => void; onChange: (f: FoldSetup) => void }) {
+  const roots = rootsOf(fold);
+  const part = fold.parts!.find((p) => p.rootId === rootId)!;
+  const pl = part.placement;
+  const { mode } = pl;
+  const who = pieceNameOf(fold, rootId);
+  const againstId = pl.relativeTo && roots.includes(pl.relativeTo) && pl.relativeTo !== rootId ? pl.relativeTo : fold.rootId;
+  const under = partsOn(fold, rootId);
+  const off = pl.offset ?? {};
+  const start = pl.start ?? {};
+  const setStart = (axis: "x" | "y" | "z", raw: string) => set({ start: { ...start, [axis]: num(raw) } });
+  const setOff = (axis: "x" | "y" | "z", raw: string) => set({ offset: { ...off, [axis]: num(raw) } });
+  const distanceLabel = mode === "beside" ? "Gap" : mode === "inside" ? "Above floor" : mode === "auto" ? "Distance" : "Above rim";
+  const changed = !!pl.offset || !!pl.start || pl.gap !== undefined || pl.hop !== undefined;
+  return (
+    <div className="flex flex-wrap items-end gap-x-2 gap-y-2 border-t p-2">
+      <Field label="Placed against">
+        <select aria-label={`Which piece ${who} is placed against`} className={`${field} w-32`} value={againstId} onChange={(e) => set({ relativeTo: e.target.value === fold.rootId ? undefined : e.target.value })}>
+          {roots.filter((r) => r !== rootId && !under.has(r)).map((r) => <option key={r} value={r}>{pieceNameOf(fold, r)}</option>)}
+        </select>
+      </Field>
+      <Field label={`${distanceLabel} mm`}>
+        <input aria-label={`${distanceLabel} of ${who}, in millimetres`} className={`${field} w-20`} type="number" min={-MAX_SHIFT} max={MAX_SHIFT} step={1} placeholder={mode === "beside" ? "auto" : "0"} value={pl.gap ?? ""} onChange={(e) => set({ gap: num(e.target.value) })} />
+      </Field>
+      {([["x", "Shift side"], ["y", "Shift back"], ["z", "Shift up"]] as const).map(([axis, text]) => (
+        <Field key={axis} label={`${text} mm`}>
+          <input aria-label={`${text} of ${who}, in millimetres`} className={`${field} w-20`} type="number" min={-MAX_SHIFT} max={MAX_SHIFT} step={1} placeholder="0" value={off[axis] ?? ""} onChange={(e) => setOff(axis, e.target.value)} />
+        </Field>
+      ))}
+      <Field label="Start up in">
+        <select aria-label={`Which side ${who} starts from`} title="Where the part starts: clear of the piece it goes against, on this side. Default: where it lies on the sheet." className={`${field} w-32`} value={start.from ?? ""} onChange={(e) => set({ start: { ...start, from: e.target.value as PartSide | "" } })}>
+          <option value="">Where it lies</option>
+          <option value="left">Left</option>
+          <option value="right">Right</option>
+          <option value="back">Back</option>
+          <option value="front">Front</option>
+        </select>
+      </Field>
+      {([["x", "Start side"], ["y", "Start back"], ["z", "Start up"]] as const).map(([axis, text]) => (
+        <Field key={`s${axis}`} label={`${text} mm`}>
+          <input aria-label={`${text} of ${who}, in millimetres`} title="Where the part starts, as a shift from its flat place, before it folds and travels into position." className={`${field} w-20`} type="number" min={-MAX_SHIFT} max={MAX_SHIFT} step={1} placeholder="0" value={start[axis] ?? ""} onChange={(e) => setStart(axis, e.target.value)} />
+        </Field>
+      ))}
+      <Field label="Lift while moving mm">
+        <input aria-label={`How high ${who} is lifted while it moves into place, in millimetres`} title="How high the part rises on its way, so it passes over the other piece instead of through it. Empty = automatic, 0 = straight line." className={`${field} w-24`} type="number" min={0} max={MAX_SHIFT} step={1} placeholder="auto" value={pl.hop ?? ""} onChange={(e) => { const n = num(e.target.value); set({ hop: n === undefined ? undefined : Math.max(0, n) }); }} />
+      </Field>
+      {/* With an exact place among the pieces, all of them share one list of steps. */}
+      {fold.parts!.some(goes) ? null : (
+        <Field label="Folds">
+          <select aria-label={`When ${who} folds`} className={`${field} w-40`} value={part.timing ?? "together"} onChange={(e) => onChange(updatePartMeta(fold, rootId, { timing: e.target.value as "together" | "after" }))}>
+            <option value="together">By step number</option>
+            <option value="after">After previous</option>
+          </select>
+        </Field>
+      )}
+      <button type="button" aria-label={`Reset distance and shift of ${who}`} title="Reset distance, shift, start and lift" disabled={!changed} onClick={() => set({ offset: null, start: null, gap: undefined, hop: undefined })} className="grid size-8 place-items-center rounded-lg border text-muted-foreground hover:bg-muted disabled:opacity-40">
+        <RotateCcw className="size-3.5" aria-hidden />
+      </button>
+    </div>
   );
 }
 

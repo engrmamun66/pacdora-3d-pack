@@ -1,6 +1,5 @@
-import { flatPoint, foldTree, PRINTED_NORMAL, transformDirection, transformPoint, type Hinge, type Mat4, type Panel, type Vec2, type Vec3 } from "@packaging/dieline-engine";
+import { flatPoint, foldTree, pieceRoots, PRINTED_NORMAL, transformDirection, transformPoint, type Hinge, type Mat4, type Panel, type Vec2, type Vec3 } from "@packaging/dieline-engine";
 import { boxOf } from "./rigid-boards";
-import { pieceRoots } from "./rigid-seat";
 
 /**
  * The corners of hard boards that are folded up and wrapped in paper. The drawing has the inside of the box, so where two boards stand

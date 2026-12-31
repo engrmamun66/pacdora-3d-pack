@@ -78,10 +78,14 @@ export type SeatAlign = (typeof SEAT_ALIGNS)[number];
 export const SEAT_POSES = ["up", "down", "stand"] as const;
 export const SEAT_SIDES = ["above", "left", "right", "up", "down"] as const;
 export const SEAT_TURNS = [0, 90, 180, 270] as const;
+/** The edges of a panel, as it lies on the sheet. */
+export const SEAT_EDGES = ["down", "up", "left", "right"] as const;
+/** How far a lid can stand open, in degrees. */
+export const MAX_LID_OPEN = 120;
 
 /**
- * Where a piece of a box goes that is put together from several boards (a rigid box): said in words, so that it holds for every size of
- * the box. It goes there in a fold step of its own.
+ * Where a piece of a box goes that is put together from several pieces (a rigid box, a tray in a sleeve): said in words, so that it holds
+ * for every size of the box. It goes there in a fold step of its own.
  */
 export interface PartSeat {
   /** The panel of another piece it goes to. */
@@ -105,6 +109,10 @@ export interface PartSeat {
   readonly shift?: { readonly x?: number; readonly y?: number; readonly z?: number };
   /** The side it comes from. Absent = above (from the inside of the panel). */
   readonly from?: (typeof SEAT_SIDES)[number];
+  /** A lid that stands open: on the rim (level "rim"), upside down, and turned up by this about one edge of the panel, in degrees. Absent = closed. */
+  readonly open?: number;
+  /** The edge of the panel an open lid hangs on. Absent = the lower one on the sheet, which is the back of the box. */
+  readonly edge?: (typeof SEAT_EDGES)[number];
   /** The fold step it moves in, counted together with the steps of the fold lines. */
   readonly step: number;
 }
@@ -119,7 +127,7 @@ export interface FoldPartSpec {
   readonly timing?: "together" | "after";
   /** How its sizes behave on the dieline page. Absent = follows the main body. */
   readonly link?: PartSizeLink;
-  /** Its place in a box made of several boards. When given, `placement` is not used. */
+  /** Its exact place, in a step of its own. When given, `placement` is not used. */
   readonly seat?: PartSeat;
 }
 
@@ -205,9 +213,10 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
 function seatProblems(seat: PartSeat, who: string): string[] {
   const known = (list: readonly unknown[], v: unknown) => v === undefined || list.includes(v);
   const out: string[] = [];
-  if (!(SEAT_LEVELS as readonly string[]).includes(seat.level) || !known(SEAT_POSES, seat.pose) || !known(SEAT_TURNS, seat.turn) || !known(SEAT_TURNS, seat.face) || !known(SEAT_ALIGNS, seat.x) || !known(SEAT_ALIGNS, seat.y) || !known(SEAT_SIDES, seat.from)) {
+  if (!(SEAT_LEVELS as readonly string[]).includes(seat.level) || !known(SEAT_POSES, seat.pose) || !known(SEAT_TURNS, seat.turn) || !known(SEAT_TURNS, seat.face) || !known(SEAT_ALIGNS, seat.x) || !known(SEAT_ALIGNS, seat.y) || !known(SEAT_SIDES, seat.from) || !known(SEAT_EDGES, seat.edge)) {
     out.push(`${who} has a place in the 3D box that is not known.`);
   }
+  if (seat.open !== undefined && !(Number.isFinite(seat.open) && seat.open >= 0 && seat.open <= MAX_LID_OPEN)) out.push(`The opening angle of ${who.toLowerCase()} must be between 0 and ${MAX_LID_OPEN} degrees.`);
   if (!Number.isInteger(seat.step) || seat.step < 1) out.push(`${who} needs a step that is a whole number of 1 or more.`);
   if ([seat.shift?.x, seat.shift?.y, seat.shift?.z].some((v) => v !== undefined && !(Number.isFinite(v) && Math.abs(v) <= MAX_PART_SHIFT_MM))) out.push(`The shift of ${who.toLowerCase()} must be within ${MAX_PART_SHIFT_MM} mm on each axis.`);
   return out;
@@ -242,7 +251,7 @@ function seatLoops(setup: FoldSetup, byId: ReadonlyMap<string, FoldPanelSpec>, l
         out.push(`${who} is put on ${label(at)}, which is not in the 3D box.`);
         break;
       }
-      at = next?.seat && next.seat.level !== "stay" ? rootOf(next.seat.onId) : undefined;
+      at = !next?.seat ? next?.placement?.relativeTo : next.seat.level !== "stay" ? rootOf(next.seat.onId) : undefined;
     }
   }
   return out;
@@ -360,6 +369,7 @@ export function validateFoldSetup(setup: FoldSetup): string[] {
   problems.push(...seatLoops(setup, byId, label));
   // Placed against each other in a circle is not possible: every chain must end at the main body.
   for (const part of parts) {
+    if (part.seat) continue; // its placement is not used
     const seen = new Set([part.rootId]);
     let at = part.placement?.relativeTo;
     while (at && at !== setup.rootId) {
@@ -368,7 +378,8 @@ export function validateFoldSetup(setup: FoldSetup): string[] {
         break;
       }
       seen.add(at);
-      at = parts.find((q) => q.rootId === at)?.placement?.relativeTo;
+      const next = parts.find((q) => q.rootId === at);
+      at = next?.seat ? undefined : next?.placement?.relativeTo;
     }
   }
   if (byId.has(setup.rootId) && dupPanels.size === 0) {

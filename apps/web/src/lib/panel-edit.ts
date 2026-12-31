@@ -212,6 +212,8 @@ export function mergePanels(setup: FoldSetup, hingeId: string): PanelEdit {
     hinges: setup.hinges.filter((h) => h.id !== hinge.id).map((h) => (h.parentId === gone ? { ...h, parentId: a.id } : h)),
     ...(setup.groundId === gone ? { groundId: a.id } : {}),
     ...(setup.frontId === gone ? { frontId: a.id } : {}),
+    // A piece that goes to the panel that is gone goes to the joined one.
+    ...(setup.parts?.some((p) => p.seat?.onId === gone) ? { parts: setup.parts.map((p) => (p.seat?.onId === gone ? { ...p, seat: { ...p.seat, onId: a.id } } : p)) } : {}),
   };
   return check(compactOrders(next));
 }

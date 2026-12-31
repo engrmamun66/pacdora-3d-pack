@@ -1,10 +1,21 @@
-import { foldTree, restTurn, transformPoint, type FoldTree, type Hinge, type Mat4, type PartRest, type PartSeat, type SeatAlign, type Vec3 } from "@packaging/dieline-engine";
-import { PAPERS } from "./rigid-plan";
+import type { PartSeat, SeatAlign } from "../templates/imported-fold";
+import { foldTree, restTurn, transformPoint, type Mat4, type Vec3 } from "./fold3d";
+import type { FoldTree, Hinge, PartRest } from "./types";
 
 /**
- * From the words of a seat ("on the floor of the box, in the middle, from above") to millimetres, for the boards as they are at this size.
- * Everything is measured in the frame of the panel the part goes to: x and y as on the sheet, z = how far inside, from its outside face.
+ * From the words of a seat ("on the floor of the box, in the middle, from above") to millimetres, for the panels as they are at this size.
+ * Everything is measured in the frame of the panel the part goes to: x and y as on the sheet, z = how far inside, from the panel itself.
  */
+
+/** What lies between a part and the panel it goes to, mm. */
+export interface SeatGaps {
+  /** Thickness of the board. */
+  readonly thickness: number;
+  /** Room between two boards that lie on each other, so their faces do not flicker. */
+  readonly clear: number;
+  /** How much higher a part goes that stands on the rim with its open side up: the board it stands on is below its base panel. Absent = 0. */
+  readonly rise?: number;
+}
 
 /** Room (mm) between a part that waits and the box it goes to. */
 const CLEAR = 20;
@@ -55,8 +66,11 @@ function folded(tree: Pick<FoldTree, "panels" | "hinges">, roots: ReadonlyMap<st
   return { world, points: panels.flatMap((p) => p.polygon.map((v) => transformPoint(world.get(p.id)!, { x: v.x, y: v.y, z: 0 }))) };
 }
 
+/** An opened lid turns about one edge of the panel it goes to: the turn about the upright that brings that edge to x, and the way it goes up. */
+const EDGES = { down: [0, -1], up: [0, 1], right: [90, 1], left: [90, -1] } as const;
+
 /** The exact place of a part in the box. `tree` = all panels and hinges, `rootId` = the base panel of the part. */
-export function restOf(tree: Pick<FoldTree, "panels" | "hinges">, roots: ReadonlyMap<string, string>, rootId: string, seat: PartSeat, thickness: number): PartRest {
+export function restOf(tree: Pick<FoldTree, "panels" | "hinges">, roots: ReadonlyMap<string, string>, rootId: string, seat: PartSeat, { thickness, clear, rise = 0 }: SeatGaps): PartRest {
   const outline = (id: string) => extentOf(tree.panels.find((p) => p.id === id)!.polygon.map((v) => ({ x: v.x, y: v.y, z: 0 })));
   const own = outline(rootId);
   const middle: Vec3 = { x: (own.x[0] + own.x[1]) / 2, y: (own.y[0] + own.y[1]) / 2, z: 0 };
@@ -65,8 +79,8 @@ export function restOf(tree: Pick<FoldTree, "panels" | "hinges">, roots: Readonl
   const pose = seat.pose ?? "up";
   const deg = seat.turn ?? 0;
   const turn: NonNullable<PartRest["turn"]> = pose === "up" ? { z: deg } : pose === "down" ? { x: 180, z: deg } : { x: -90, z: deg, spin: seat.face ?? 0 };
-  const matrix = restTurn(turn);
-  const held = (pts: readonly Vec3[]) => extentOf(pts.map((p) => transformPoint(matrix, { x: p.x - middle.x, y: p.y - middle.y, z: p.z })));
+  const heldBy = (by: PartRest["turn"]) => (pts: readonly Vec3[]) => extentOf(pts.map((p) => transformPoint(restTurn(by), { x: p.x - middle.x, y: p.y - middle.y, z: p.z })));
+  const held = heldBy(turn);
   const closed = held(folded(tree, roots, rootId).points);
   // Lying, its base decides where it goes, whatever hangs on it; standing, all of it.
   const base = pose === "stand" ? closed : held(tree.panels.find((p) => p.id === rootId)!.polygon.map((v) => ({ x: v.x, y: v.y, z: 0 })));
@@ -78,22 +92,34 @@ export function restOf(tree: Pick<FoldTree, "panels" | "hinges">, roots: Readonl
   };
   const place = (to: Range, part: Range, align: SeatAlign = "middle", shift = 0) => {
     const [mine, theirs] = ALIGNS[align];
-    const inside = align === "in-start" ? thickness + PAPERS : align === "in-end" ? -(thickness + PAPERS) : 0;
+    const inside = align === "in-start" ? thickness + clear : align === "in-end" ? -(thickness + clear) : 0;
     return to[0] + theirs * length(to) - part[0] - mine * length(part) + inside + shift;
   };
   const low = -closed.z[0];
   const heights: Record<Exclude<PartSeat["level"], "stay" | "hidden">, () => number> = {
-    floor: () => thickness + PAPERS + low,
-    over: () => Math.max(there(), low) + PAPERS,
-    rim: () => there() + low + PAPERS,
-    around: () => (pose === "stand" ? low + 0.05 : -(thickness + PAPERS)),
+    floor: () => thickness + clear + low,
+    over: () => Math.max(there(), low) + clear,
+    rim: () => there() + low + clear + (pose === "up" ? rise : 0),
+    around: () => (pose === "stand" ? low + 0.05 : -(thickness + clear)),
     beside: () => low,
   };
-  const at = { x: place(on.x, base.x, seat.x, seat.shift?.x), y: place(on.y, base.y, seat.y, seat.shift?.y), z: heights[seat.level]() + (seat.shift?.z ?? 0) };
+  let at: Vec3 = { x: place(on.x, base.x, seat.x, seat.shift?.x), y: place(on.y, base.y, seat.y, seat.shift?.y), z: heights[seat.level]() + (seat.shift?.z ?? 0) };
 
-  const waiting = held(folded(tree, roots, rootId, seat.step).points);
+  // An opened lid: put on the rim first, then turned up about the edge it hangs on.
+  let final = turn;
+  if (seat.open && pose === "down" && seat.level === "rim") {
+    const edge = seat.edge ?? "down";
+    const [spin, way] = EDGES[edge];
+    const end = edge === "down" || edge === "right" ? 1 : 0;
+    const pivot: Vec3 = { x: spin ? on.x[end] + (seat.shift?.x ?? 0) : at.x, y: spin ? at.y : on.y[end] + (seat.shift?.y ?? 0), z: there() + clear + (seat.shift?.z ?? 0) };
+    const to = transformPoint(restTurn({ x: way * seat.open, z: -spin, spin }), { x: at.x - pivot.x, y: at.y - pivot.y, z: at.z - pivot.z });
+    at = { x: to.x + pivot.x, y: to.y + pivot.y, z: to.z + pivot.z };
+    final = { x: 180 + way * seat.open, z: deg + spin, ...(spin ? { spin } : {}) };
+  }
+
+  const waiting = heldBy(final)(folded(tree, roots, rootId, seat.step).points);
   const far = (k: "x" | "y") => (length(on[k]) + length(waiting[k])) / 2 + Math.abs(at[k] - (on[k][0] + on[k][1]) / 2) + CLEAR;
   const from: PartRest["from"] =
     seat.from === "left" ? { x: -far("x") } : seat.from === "right" ? { x: far("x") } : seat.from === "up" ? { y: -far("y") } : seat.from === "down" ? { y: far("y") } : { z: length(waiting.z) + there(seat.step) + CLEAR };
-  return { onId: seat.onId, at, turn, step: seat.step, from };
+  return { onId: seat.onId, at, turn: final, step: seat.step, from };
 }

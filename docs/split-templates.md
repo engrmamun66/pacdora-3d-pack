@@ -61,7 +61,7 @@ Every hard board is folded on its own, and the boards are then put together. How
 
 1. **Read the boards** (`rigid-boards.ts`). Panels and folds of each board, from the lines. The files draw cut lines with small uncut bridges; ends up to 9 mm apart on one line are joined first (`closeBridges`). Boards that only the paper around them joins are put on that paper and become one part (`joinBoards`).
 2. **Make the plan** (`rigid-plan.ts`). The kinds of box below are recognised by their boards. Any other box is `known: false`: its boards fold where the drawing has them, until the admin says where they go.
-3. **Build the box** (`rigid-box.ts`, `rigid-seat.ts`). Seats become millimetres for the size and the board that were asked for.
+3. **Build the box** (`rigid-box.ts`, and `seat.ts` of the engine). Seats become millimetres for the size and the board that were asked for.
 
 Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another size only moves the points, so the panels keep their numbers and a setup keeps working.
 
@@ -96,7 +96,7 @@ What is different from one sheet of cardboard: the boards are parts, and next to
 
 - **Drawing**: every part has a colour. The black numbers are the steps of the folds, the blue number on the base of a part is the step it goes to its place in.
 - **Quick sort**: a click on a wall (drawing or 3D) adds its fold to the open step, a click on the base of a part adds the moment it goes to its place (a chip with an arrow; one per part). The steps count across all parts. What is in no step comes after them, in the order it had. "Quick sort" starts empty, "Sort again" with the steps as they are. "Strict" also holds back the parts that are in no step (`onlyParts`).
-- **Place** (`part-place-panel.tsx`, from the chip, or "Change its place" in the tab of the part): click the panel it goes to, choose a picture (in it, lid, on top, around, next to it), turn it by 90°, turn it upside down. Under "More": standing on an edge, where along the panel, a shift in mm, the side it comes from, leave it where the drawing has it, leave it out of the 3D box, let it be the part that lies still.
+- **Place** (`part-place-panel.tsx`, from the chip, or "Change its place" in the tab of the part): click the panel it goes to, choose a picture (in it, lid, open lid, on top, around, next to it), turn it by 90°, turn it upside down. Under "More": standing on an edge, where along the panel, a shift in mm, the side it comes from, leave it where the drawing has it, leave it out of the 3D box, let it be the part that lies still.
 - **Tabs**: one per part, with its name, where it goes, and the table of its folds. A part that is not in the 3D box has "Bring it in".
 - **Panel** (click it on the drawing): name, front of the box, base of its part.
 - The edits are pure functions in `assembly-edit.ts`; `assemblyQueue` and `applyAssemblySteps` turn a setup into the chips of Quick sort and back.
@@ -129,7 +129,7 @@ The online design page shows the merged dieline: the papers, with the outline of
 | Stored form and checks | `apps/web/src/lib/template-geometry.ts` (`piecesSchema`, `seatSchema`, `buildStoredGeometry`) |
 | Colours, places on the screen | `apps/web/src/lib/split-view.ts` |
 | Pieces list, Merged and Split view | `apps/web/src/components/dielines/split-views.tsx`, used by `workspace.tsx` |
-| 3D box: boards, plan, places, box | `apps/web/src/lib/rigid-boards.ts`, `rigid-plan.ts`, `rigid-seat.ts`, `rigid-corners.ts`, `rigid-box.ts` |
+| 3D box: boards, plan, places, box | `apps/web/src/lib/rigid-boards.ts`, `rigid-plan.ts`, `rigid-corners.ts`, `rigid-box.ts`; places in mm: `packages/dieline-engine/src/fold-tree/seat.ts` |
 | Papers and boards of the online design page | `apps/web/src/lib/design-sheet.ts` (tests: `design-sheet.test.ts`), drawn by `components/editor/editor-controller.ts` |
 | Artwork on the 3D box | `apps/web/src/lib/rigid-art.ts` |
 | Admin step "Pieces" | `apps/web/src/components/templates-admin/split-pieces-editor.tsx` |

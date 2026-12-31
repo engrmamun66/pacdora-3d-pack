@@ -3,21 +3,22 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FlipVertical2, MousePointerClick, RotateCw, X } from "lucide-react";
-import { SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign, type SeatLevel } from "@packaging/dieline-engine";
-import { goes, isHidden, partsOn, seatOf, setHow, setLevel, setMainPart, setSeat } from "@/lib/assembly-edit";
+import { MAX_LID_OPEN, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign } from "@packaging/dieline-engine";
+import { changePlace, goes, howOf, isHidden, partsOn, seatOf, setHow, setLevel, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
 
-const field = "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
-const press = "rounded-md border text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none bg-background hover:bg-muted aria-pressed:border-black aria-pressed:bg-black aria-pressed:text-white";
+export const placeField = "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+export const placeButton = "rounded-md border text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none bg-background hover:bg-muted aria-pressed:border-black aria-pressed:bg-black aria-pressed:text-white";
 
 /** The ways a part goes to a panel, each with a cut through the box: the box in grey, the part in blue. */
-const HOWS: { level: SeatLevel; text: string; tip: string; box: string; part: string }[] = [
-  { level: "floor", text: "In it", tip: "It stands on the panel, like a tray in a box", box: "M4 7V25H36V7", part: "M9 9V21H31V9" },
-  { level: "over", text: "Lid", tip: "Over what stands on the panel, like a lid", box: "M9 9V25H31V9", part: "M4 19V5H36V19" },
-  { level: "rim", text: "On top", tip: "On top of what stands on the panel", box: "M6 14V25H34V14", part: "M6 11V5H34V11" },
-  { level: "around", text: "Around", tip: "Around it, like a sleeve", box: "M10 9V21H30V9", part: "M5 4H35V25H5Z" },
-  { level: "beside", text: "Next to it", tip: "Next to the panel, at the same height", box: "M3 10V24H18V10", part: "M22 10V24H37V10" },
+const HOWS: { how: How; text: string; tip: string; box: string; part: string }[] = [
+  { how: "floor", text: "In it", tip: "It stands on the panel, like a tray in a box", box: "M4 7V25H36V7", part: "M9 9V21H31V9" },
+  { how: "over", text: "Lid", tip: "Over what stands on the panel, like a lid", box: "M9 9V25H31V9", part: "M4 19V5H36V19" },
+  { how: "open", text: "Open lid", tip: "A lid that stands open: it lies on the rim and is turned up at the back", box: "M6 18V26H34V18", part: "M8 6.5L9.9 2L35.9 12.4L34 17" },
+  { how: "rim", text: "On top", tip: "On top of what stands on the panel", box: "M6 14V25H34V14", part: "M6 11V5H34V11" },
+  { how: "around", text: "Around", tip: "Around it, like a sleeve", box: "M10 9V21H30V9", part: "M5 4H35V25H5Z" },
+  { how: "beside", text: "Next to it", tip: "Next to the panel, at the same height", box: "M3 10V24H18V10", part: "M22 10V24H37V10" },
 ];
 const POSES = [
   { value: "up", label: "As it folds, open side up" },
@@ -30,6 +31,13 @@ const FROM = [
   { value: "right", label: "From the right" },
   { value: "up", label: "From the top of the drawing" },
   { value: "down", label: "From the bottom of the drawing" },
+] as const;
+/** The edge of the panel an open lid hangs on. */
+const EDGES = [
+  { value: "down", label: "The bottom edge on the drawing" },
+  { value: "up", label: "The top edge on the drawing" },
+  { value: "left", label: "The left edge on the drawing" },
+  { value: "right", label: "The right edge on the drawing" },
 ] as const;
 const IN_BOX = [
   { value: "goes", label: "Goes to its place" },
@@ -55,7 +63,7 @@ const DOWN = places("top", "bottom");
 const MAX_STEP = 100;
 
 /** A number of mm that is only used when it is finished (Enter, or leaving the field), so nothing jumps while it is typed. */
-function Shift({ value, label, onCommit }: { value: number; label: string; onCommit: (n: number) => void }) {
+export function Shift({ value, label, onCommit }: { value: number; label: string; onCommit: (n: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
@@ -71,7 +79,7 @@ function Shift({ value, label, onCommit }: { value: number; label: string; onCom
         type="number"
         min={-1000}
         max={1000}
-        className={`${field} !w-16 tabular-nums`}
+        className={`${placeField} !w-16 tabular-nums`}
         value={draft ?? String(value)}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -87,30 +95,96 @@ function Shift({ value, label, onCommit }: { value: number; label: string; onCom
   );
 }
 
-function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void }) {
+export function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <select aria-label={label} className={field} value={String(value)} onChange={(e) => onChange(options.find((o) => String(o.value) === e.target.value)!.value)}>
+    <select aria-label={label} className={placeField} value={String(value)} onChange={(e) => onChange(options.find((o) => String(o.value) === e.target.value)!.value)}>
       {options.map((o) => <option key={o.value} value={String(o.value)}>{o.label}</option>)}
     </select>
   );
 }
 
-const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
+export const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
   <div className="flex flex-col gap-0.5 text-xs font-medium">
     <span>{label}</span>
     {children}
   </div>
 );
 
+/** The ways a part can go to its panel, as pictures. `value` = the one it has now. */
+export function HowPictures({ value, onPick, className, children }: { value: How | null; onPick: (how: How) => void; className: string; children?: React.ReactNode }) {
+  return (
+    <div role="group" aria-label="How it goes there" className={className}>
+      {HOWS.map((h) => (
+        <button key={h.how} type="button" aria-pressed={value === h.how} title={h.tip} onClick={() => onPick(h.how)} className={`${placeButton} group flex flex-col items-center gap-0.5 px-1 pt-1 pb-1.5`}>
+          <svg viewBox="0 0 40 29" className="h-7 w-10" fill="none" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+            <path d={h.box} className="stroke-neutral-400" />
+            <path d={h.part} className="stroke-blue-600 group-aria-pressed:stroke-sky-300" />
+          </svg>
+          {h.text}
+        </button>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/** Turn a part by a quarter, or put it upside down. */
+export function TurnButtons({ seat, onChange }: { seat: PartSeat; onChange: (patch: Parameters<typeof setSeat>[2]) => void }) {
+  const down = seat.pose === "down";
+  return (
+    <>
+      <button type="button" title="Turn it a quarter to the right" className={`${placeButton} flex h-8 flex-1 items-center justify-center gap-1.5 px-2.5`} onClick={() => onChange({ turn: SEAT_TURNS[(SEAT_TURNS.indexOf(seat.turn ?? 0) + 1) % SEAT_TURNS.length]! })}>
+        <RotateCw className="size-3.5" aria-hidden /> Turn 90°
+      </button>
+      <button type="button" aria-pressed={down} title="Its open side down, like a lid" className={`${placeButton} flex h-8 flex-1 items-center justify-center gap-1.5 px-2.5 whitespace-nowrap`} onClick={() => onChange({ pose: down ? "up" : "down" })}>
+        <FlipVertical2 className="size-3.5" aria-hidden /> Upside down
+      </button>
+    </>
+  );
+}
+
+/** The side a part comes from on the way to its place. */
+export const ComesFrom = ({ seat, onChange }: { seat: PartSeat; onChange: (patch: Parameters<typeof setSeat>[2]) => void }) => (
+  <Choice<NonNullable<PartSeat["from"]>> label="The side it comes from" value={seat.from ?? "above"} options={FROM} onChange={(from) => onChange({ from })} />
+);
+
+/** Every detail of the place of a part, for the cases the pictures do not cover. `setup` = the setup in which it has that place. */
+export function PlaceDetails({ setup, rootId, onChange }: { setup: FoldSetup; rootId: string; onChange: (patch: Parameters<typeof setSeat>[2]) => void }) {
+  const seat = seatOf(setup, setup.parts!.find((p) => p.rootId === rootId)!);
+  const map = pieceMap(setup);
+  const under = partsOn(setup, rootId);
+  /** Where it can go: every panel of a part that is in the box and does not lie on it itself. */
+  const targets = rootsOf(setup).flatMap((r, i) => (r === rootId || under.has(r) || (i > 0 && isHidden(setup.parts![i - 1]!)) ? [] : [{ name: pieceNameOf(setup, r), panels: setup.panels.filter((p) => map.get(p.id) === i) }]));
+  const pose = seat.pose ?? "up";
+  return (
+    <>
+      <Field label="To the panel">
+        <select aria-label="The panel it goes to" className={placeField} value={seat.onId} onChange={(e) => onChange({ onId: e.target.value })}>
+          {targets.map((g, i) => <optgroup key={i} label={g.name}>{g.panels.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}
+        </select>
+      </Field>
+      <Field label="Held"><Choice<NonNullable<PartSeat["pose"]>> label="Which way it is held" value={pose} options={POSES} onChange={(v) => onChange({ pose: v })} /></Field>
+      <Field label={pose === "stand" ? "Edge below" : "Turned"}><Choice label="Turned by" value={seat.turn ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(turn) => onChange({ turn })} /></Field>
+      {pose === "stand" ? <Field label="Faces"><Choice label="Turned about the upright by" value={seat.face ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(face) => onChange({ face })} /></Field> : null}
+      {howOf(seat) === "open" ? <Field label="Hangs on"><Choice<NonNullable<PartSeat["edge"]>> label="The edge the open lid hangs on" value={seat.edge ?? "down"} options={EDGES} onChange={(edge) => onChange({ edge })} /></Field> : null}
+      <Field label="Left to right"><span className="flex gap-1"><Choice<SeatAlign> label="Place from left to right" value={seat.x ?? "middle"} options={ACROSS} onChange={(x) => onChange({ x })} /><Shift label="Moved to the right" value={seat.shift?.x ?? 0} onCommit={(x) => onChange({ shift: { x } })} /></span></Field>
+      <Field label="Top to bottom"><span className="flex gap-1"><Choice<SeatAlign> label="Place from top to bottom" value={seat.y ?? "middle"} options={DOWN} onChange={(y) => onChange({ y })} /><Shift label="Moved to the bottom" value={seat.shift?.y ?? 0} onCommit={(y) => onChange({ shift: { y } })} /></span></Field>
+      <Field label="Higher by"><Shift label="Moved up" value={seat.shift?.z ?? 0} onCommit={(z) => onChange({ shift: { z } })} /></Field>
+    </>
+  );
+}
+
 /**
  * Where a part of a box of several boards goes, in a panel that slides in from the left of the window, like the settings of a fold
  * (FoldRowPanel). The panel it goes to is clicked on the drawing or on the box, the rest is a picture to click. Every change is applied at once.
  * What is seldom needed (standing on an edge, an exact shift, the side it comes from) is under "More".
  */
-export function PartPlacePanel({ setup, rootId, step, picking, onPicking, onStep, onChange, onClose }: {
+export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking, onStep, onChange, onMain, onClose }: {
   setup: FoldSetup;
   /** The base panel of the part. */
   rootId: string;
+  /** A split template: a part can also stay where the drawing has it, or be left out of the 3D box. */
+  boards: boolean;
   /** The step it goes to its place in: of the setup, or of Quick sort while that is open. */
   step: number;
   /** The next panel that is clicked is the one it goes to. */
@@ -118,6 +192,8 @@ export function PartPlacePanel({ setup, rootId, step, picking, onPicking, onStep
   onPicking: (on: boolean) => void;
   onStep: (step: number) => void;
   onChange: (next: FoldSetup) => void;
+  /** Make it the part that lies still. */
+  onMain: () => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -135,15 +211,8 @@ export function PartPlacePanel({ setup, rootId, step, picking, onPicking, onStep
   // A part that has no place yet gets one with the first thing chosen here: in the main part.
   const ready = goes(part) ? setup : setLevel(setup, rootId, "floor");
   const seat = seatOf(ready, ready.parts!.find((p) => p.rootId === rootId)!);
-  const change = (patch: Parameters<typeof setSeat>[2]) => onChange(setSeat(ready, rootId, patch));
+  const change = (patch: Parameters<typeof setSeat>[2]) => onChange(changePlace(ready, rootId, patch));
   const name = pieceNameOf(setup, rootId);
-  const map = pieceMap(setup);
-  const roots = rootsOf(setup);
-  const under = partsOn(setup, rootId);
-  /** Where it can go: every panel of a part that is in the box and does not lie on it itself. */
-  const targets = roots.flatMap((r, i) => (r === rootId || under.has(r) || (i > 0 && isHidden(setup.parts![i - 1]!)) ? [] : [{ name: pieceNameOf(setup, r), panels: setup.panels.filter((p) => map.get(p.id) === i) }]));
-  const on = setup.panels.find((p) => p.id === seat.onId)?.label ?? seat.onId;
-  const pose = seat.pose ?? "up";
 
   return createPortal(
     <aside aria-label={`Where ${name} goes`} className="row-panel-in fixed inset-y-0 left-0 z-50 flex w-[min(17rem,100vw)] flex-col border-r bg-background text-foreground shadow-2xl">
@@ -154,54 +223,24 @@ export function PartPlacePanel({ setup, rootId, step, picking, onPicking, onStep
       <div key={rootId} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs">
         {/* mt-auto: everything sits at the bottom, near the Quick sort bar, as in the panel of a fold. */}
         <div className="mt-auto flex flex-col gap-1.5">
-          <p className="leading-snug text-muted-foreground">{name} goes to <strong className="font-semibold text-foreground">{on}</strong> ({pieceNameOf(setup, roots[map.get(seat.onId) ?? 0]!)}).</p>
-          <button type="button" aria-pressed={picking} className={`${press} flex h-8 items-center justify-center gap-1.5`} onClick={() => onPicking(!picking)}>
-            <MousePointerClick className="size-3.5" aria-hidden /> {picking ? "Now click a panel" : "Click another panel"}
-          </button>
+          <p className="leading-snug text-muted-foreground"><GoesTo setup={setup} rootId={rootId} onId={seat.onId} />.</p>
+          <PickButton picking={picking} onPicking={onPicking} />
         </div>
-        <Field label="How">
-          <div role="group" aria-label="How it goes there" className="grid grid-cols-3 gap-1">
-            {HOWS.map((h) => (
-              <button key={h.level} type="button" aria-pressed={seat.level === h.level} title={h.tip} onClick={() => onChange(setHow(ready, rootId, h.level))} className={`${press} group flex flex-col items-center gap-0.5 px-1 pt-1 pb-1.5`}>
-                <svg viewBox="0 0 40 29" className="h-7 w-10" fill="none" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" aria-hidden>
-                  <path d={h.box} className="stroke-neutral-400" />
-                  <path d={h.part} className="stroke-blue-600 group-aria-pressed:stroke-sky-300" />
-                </svg>
-                {h.text}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <div className="flex gap-1">
-          <button type="button" title="Turn it a quarter to the right" className={`${press} flex h-8 flex-1 items-center justify-center gap-1.5`} onClick={() => change({ turn: SEAT_TURNS[(SEAT_TURNS.indexOf(seat.turn ?? 0) + 1) % SEAT_TURNS.length]! })}>
-            <RotateCw className="size-3.5" aria-hidden /> Turn 90°
-          </button>
-          <button type="button" aria-pressed={pose === "down"} title="Its open side down, like a lid" className={`${press} flex h-8 flex-1 items-center justify-center gap-1.5`} onClick={() => change({ pose: pose === "down" ? "up" : "down" })}>
-            <FlipVertical2 className="size-3.5" aria-hidden /> Upside down
-          </button>
-        </div>
+        <Field label="How"><HowPictures value={goes(part) ? howOf(seat) : null} onPick={(how) => onChange(setHow(setup, rootId, how))} className="grid grid-cols-3 gap-1" /></Field>
+        <div className="flex gap-1"><TurnButtons seat={seat} onChange={change} /></div>
+        {goes(part) && howOf(seat) === "open" ? <LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} value={seat.open ?? 0} onValue={(open) => change({ open })} /> : null}
         {goes(part) ? <LiveNumber label="Step" min={1} max={MAX_STEP} value={step} hint="Everything in one step happens together." onValue={onStep} /> : null}
         <details className="rounded-md border">
           <summary className="cursor-pointer px-2 py-1.5 font-medium select-none">More</summary>
           <div className="flex flex-col gap-2.5 border-t p-2">
-            <Field label="In the box"><Choice label="Whether it is in the 3D box" value={goes(part) ? "goes" : isHidden(part) ? "hidden" : "stay"} options={IN_BOX} onChange={(v) => onChange(setLevel(setup, rootId, v === "goes" ? "floor" : v))} /></Field>
+            {boards ? <Field label="In the box"><Choice label="Whether it is in the 3D box" value={goes(part) ? "goes" : isHidden(part) ? "hidden" : "stay"} options={IN_BOX} onChange={(v) => onChange(setLevel(setup, rootId, v === "goes" ? "floor" : v))} /></Field> : null}
             {goes(part) ? (
               <>
-                <Field label="To the panel">
-                  <select aria-label="The panel it goes to" className={field} value={seat.onId} onChange={(e) => change({ onId: e.target.value })}>
-                    {targets.map((g, i) => <optgroup key={i} label={g.name}>{g.panels.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>)}
-                  </select>
-                </Field>
-                <Field label="Held"><Choice<NonNullable<PartSeat["pose"]>> label="Which way it is held" value={pose} options={POSES} onChange={(v) => change({ pose: v })} /></Field>
-                <Field label={pose === "stand" ? "Edge below" : "Turned"}><Choice label="Turned by" value={seat.turn ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(turn) => change({ turn })} /></Field>
-                {pose === "stand" ? <Field label="Faces"><Choice label="Turned about the upright by" value={seat.face ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(face) => change({ face })} /></Field> : null}
-                <Field label="Left to right"><span className="flex gap-1"><Choice<SeatAlign> label="Place from left to right" value={seat.x ?? "middle"} options={ACROSS} onChange={(x) => change({ x })} /><Shift label="Moved to the right" value={seat.shift?.x ?? 0} onCommit={(x) => change({ shift: { x } })} /></span></Field>
-                <Field label="Top to bottom"><span className="flex gap-1"><Choice<SeatAlign> label="Place from top to bottom" value={seat.y ?? "middle"} options={DOWN} onChange={(y) => change({ y })} /><Shift label="Moved to the bottom" value={seat.shift?.y ?? 0} onCommit={(y) => change({ shift: { y } })} /></span></Field>
-                <Field label="Higher by"><Shift label="Moved up" value={seat.shift?.z ?? 0} onCommit={(z) => change({ shift: { z } })} /></Field>
-                <Field label="Comes"><Choice<NonNullable<PartSeat["from"]>> label="The side it comes from" value={seat.from ?? "above"} options={FROM} onChange={(from) => change({ from })} /></Field>
+                <PlaceDetails setup={setup} rootId={rootId} onChange={change} />
+                <Field label="Comes"><ComesFrom seat={seat} onChange={change} /></Field>
               </>
             ) : null}
-            {isHidden(part) ? null : <button type="button" title="The other parts go to the part that lies still" className={`${press} h-8`} onClick={() => { onClose(); onChange(setMainPart(setup, rootId)); }}>Let this part lie still</button>}
+            {isHidden(part) ? null : <button type="button" title="The other parts go to the part that lies still" className={`${placeButton} h-8`} onClick={() => { onClose(); onMain(); }}>Let this part lie still</button>}
           </div>
         </details>
       </div>
@@ -209,3 +248,15 @@ export function PartPlacePanel({ setup, rootId, step, picking, onPicking, onStep
     document.body,
   );
 }
+
+/** "Lid goes to Bottom (Bottom box)" */
+export const GoesTo = ({ setup, rootId, onId }: { setup: FoldSetup; rootId: string; onId: string }) => (
+  <>{pieceNameOf(setup, rootId)} goes to <strong className="font-semibold text-foreground">{setup.panels.find((p) => p.id === onId)?.label ?? onId}</strong> ({pieceNameOf(setup, rootsOf(setup)[pieceMap(setup).get(onId) ?? 0]!)})</>
+);
+
+/** The next click on a panel says where the part goes. */
+export const PickButton = ({ picking, onPicking }: { picking: boolean; onPicking: (on: boolean) => void }) => (
+  <button type="button" aria-pressed={picking} className={`${placeButton} flex h-8 items-center justify-center gap-1.5 px-2.5`} onClick={() => onPicking(!picking)}>
+    <MousePointerClick className="size-3.5" aria-hidden /> {picking ? "Now click a panel" : "Click another panel"}
+  </button>
+);

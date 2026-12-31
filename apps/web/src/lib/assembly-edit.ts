@@ -1,9 +1,10 @@
-import type { FoldPartSpec, FoldSetup, PartSeat, SeatAlign, SeatLevel } from "@packaging/dieline-engine";
-import { mapFolds, pieceMap, rootAt, rootsOf, sortedFolds, withFolds, type FoldRow } from "./fold-edit";
+import type { FoldPartSpec, FoldSetup, PartFit, PartSeat, PartSide, SeatAlign, SeatLevel } from "@packaging/dieline-engine";
+import { makeMain, mapFolds, pieceMap, rootAt, rootsOf, sortedFolds, withFolds, type FoldRow } from "./fold-edit";
 import type { QueuedLine } from "./quick-sort";
 
 /**
- * Pure edits of the 3D setup of a split template (boards that fold on their own and are put together), used by the admin's 3D setup screen.
+ * Pure edits of a box that is put together from several parts, used by the admin's 3D setup screen: every split template (boards that fold on
+ * their own), and an ordinary template with a piece that has an exact place (its seat; a tray in a sleeve).
  * What happens is one list of steps: a fold line bends, or a part goes to its place. Everything in a step happens at the same time.
  */
 
@@ -168,7 +169,7 @@ export function setBase(setup: FoldSetup, panelId: string): FoldSetup {
 export function partsOn(setup: FoldSetup, rootId: string): Set<string> {
   const roots = rootsOf(setup);
   const map = pieceMap(setup);
-  const under = new Map((setup.parts ?? []).filter(goes).map((p) => [p.rootId, roots[map.get(p.seat!.onId) ?? 0]!]));
+  const under = new Map((setup.parts ?? []).flatMap((p): [string, string][] => (goes(p) ? [[p.rootId, roots[map.get(p.seat!.onId) ?? 0]!]] : !p.seat && p.placement.relativeTo ? [[p.rootId, p.placement.relativeTo]] : [])));
   const out = new Set<string>();
   for (const start of under.keys()) {
     const path: string[] = [];
@@ -197,28 +198,112 @@ export function setLevel(setup: FoldSetup, rootId: string, level: SeatLevel): Fo
   return withSteps(next, steps);
 }
 
+/** How a part goes to its panel, as the pictures of the place panel have it: a level, or a lid that stands open on the rim. */
+export type How = SeatLevel | "open";
+export const howOf = (seat: PartSeat): How => (seat.open !== undefined && seat.level === "rim" ? "open" : seat.level);
+/** How far a lid opens at first, in degrees. */
+const LID_OPEN = 30;
+
+/** Middle and area of a panel on the sheet (of the box around it). */
+const boxOf = (setup: FoldSetup, panelId: string) => {
+  const p = setup.panels.find((x) => x.id === panelId)?.polygon ?? [0, 0, 0, 0];
+  const [xs, ys] = [p.filter((_, i) => i % 2 === 0), p.filter((_, i) => i % 2 === 1)];
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, area: (x1 - x0) * (y1 - y0) };
+};
+
+/**
+ * Seen from this panel: is its piece folded round like a sleeve, open at two ends? Then the open end nearest to where the other piece lies on the
+ * sheet: what goes in or comes over it slides there. Undefined for everything that is open at the top, or closed all round.
+ */
+function sleeveEnd(setup: FoldSetup, panelId: string, otherId: string): "left" | "right" | "up" | "down" | undefined {
+  const lines = new Map<string, { to: string; flat: boolean; deg: number }[]>();
+  const add = (from: string, to: string, l: readonly number[], deg: number) => lines.set(from, [...(lines.get(from) ?? []), { to, flat: Math.abs(l[2]! - l[0]!) >= Math.abs(l[3]! - l[1]!), deg }]);
+  for (const h of setup.hinges) {
+    add(h.parentId, h.childId, h.line, h.angleDeg);
+    add(h.childId, h.parentId, h.line, h.angleDeg);
+  }
+  const first = lines.get(panelId) ?? [];
+  if (first.length === 0 || first.some((l) => l.flat !== first[0]!.flat)) return undefined;
+  // Along the folds that run the same way: is there a panel about as big that lies over this one, and do the walls go all the way round?
+  // (A cover of three panels does not: what goes in it comes from above, before it closes.)
+  const own = boxOf(setup, panelId);
+  const seen = new Set([panelId]);
+  let over = false;
+  let round = 0;
+  for (const start of first) {
+    let far = 0;
+    const queue = [{ ...start }];
+    for (const at of queue) {
+      if (seen.has(at.to) || at.flat !== start.flat) continue;
+      seen.add(at.to);
+      far = Math.max(far, at.deg);
+      if (Math.abs(at.deg - 180) <= 30 && boxOf(setup, at.to).area > own.area / 2) over = true;
+      for (const l of lines.get(at.to) ?? []) queue.push({ ...l, deg: at.deg + l.deg });
+    }
+    round += far;
+  }
+  if (!over || round < 240) return undefined;
+  const other = boxOf(setup, otherId);
+  return first[0]!.flat ? (other.x < own.x ? "left" : "right") : other.y < own.y ? "up" : "down";
+}
+
+/** The side a part comes from by itself: into a sleeve, or as a sleeve over something, through the open end. Undefined = from above. */
+const ownWay = (setup: FoldSetup, rootId: string, seat: Pick<PartSeat, "level" | "onId">) =>
+  seat.level === "floor" ? sleeveEnd(setup, seat.onId, rootId) : seat.level === "around" ? flipSide(sleeveEnd(setup, rootId, seat.onId)) : undefined;
+const flipSide = (side: ReturnType<typeof sleeveEnd>) => side && ({ left: "right", right: "left", up: "down", down: "up" } as const)[side];
+
 /**
  * setLevel, and the part is held and put the way that goes with it: a lid upside down, a tray in a box or a sleeve with its open side up,
- * and what stands next to the panel past its right edge (not in the middle of it).
+ * and what stands next to the panel past its right edge (not in the middle of it). Into a sleeve it slides from the side.
  */
-export function setHow(setup: FoldSetup, rootId: string, level: SeatLevel): FoldSetup {
-  const was = setup.parts?.find((p) => p.rootId === rootId)?.seat;
-  if (was?.level === level) return setup;
-  const patch: Parameters<typeof setSeat>[2] = {};
+export function setHow(setup: FoldSetup, rootId: string, how: How): FoldSetup {
+  const part = setup.parts?.find((p) => p.rootId === rootId);
+  const was = part?.seat;
+  if (!part || (was && howOf(was) === how)) return setup;
+  const level = how === "open" ? "rim" : how;
+  const patch: Parameters<typeof setSeat>[2] = { open: how === "open" ? LID_OPEN : undefined };
   const pose = was?.pose ?? "up";
-  if (level === "over" && pose === "up") patch.pose = "down";
+  if ((level === "over" && pose === "up") || how === "open" || (level === "rim" && !goes(part))) patch.pose = "down";
   if (pose === "down" && (level === "floor" || level === "around" || level === "beside")) patch.pose = "up";
   const past = (at?: SeatAlign) => at === "before" || at === "after";
   if (level === "beside" && !past(was?.x) && !past(was?.y)) Object.assign(patch, { x: "after", from: "right" });
   if (was?.level === "beside") Object.assign(patch, past(was.x) ? { x: "middle", from: "above" } : {}, past(was.y) ? { y: "middle", from: "above" } : {});
-  return setSeat(setLevel(setup, rootId, level), rootId, patch);
+  const next = setLevel(setup, rootId, level);
+  const seat = seatOf(setup, part);
+  const way = ownWay(setup, rootId, { level, onId: seat.onId });
+  if (way) patch.from = way;
+  else if (was?.from && was.from === ownWay(setup, rootId, was)) patch.from ??= "above";
+  return setSeat(next, rootId, patch);
 }
 
+/** Send a part to another panel. When it came in the way that goes with its place, it still does. */
+export function setTarget(setup: FoldSetup, rootId: string, onId: string): FoldSetup {
+  const seat = seatOf(setup, setup.parts!.find((p) => p.rootId === rootId)!);
+  const usual = !seat.from || seat.from === ownWay(setup, rootId, seat);
+  return setSeat(setup, rootId, { onId, ...(usual ? { from: ownWay(setup, rootId, { ...seat, onId }) ?? "above" } : {}) });
+}
+
+/** Change a detail of the place of a part: setTarget for another panel, else setSeat. */
+export const changePlace = (setup: FoldSetup, rootId: string, { onId, ...patch }: Parameters<typeof setSeat>[2]): FoldSetup => (onId === undefined ? setSeat(setup, rootId, patch) : setTarget(setup, rootId, onId));
+
+/** The side of the panel a part that stands next to it is on. */
+const SIDES: Record<PartSide, { x: SeatAlign; y: SeatAlign; from: PartSeat["from"] }> = {
+  right: { x: "after", y: "middle", from: "right" },
+  left: { x: "before", y: "middle", from: "left" },
+  front: { x: "middle", y: "before", from: "up" },
+  back: { x: "middle", y: "after", from: "down" },
+};
+export const sideOf = (seat: PartSeat): PartSide => (seat.x === "before" ? "left" : seat.y === "before" ? "front" : seat.y === "after" ? "back" : "right");
+export const setSide = (setup: FoldSetup, rootId: string, side: PartSide): FoldSetup => setSeat(setup, rootId, SIDES[side]);
+
 /** Change the place of a part. Words that say nothing new (the middle, no shift, from above...) are not kept. */
-export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string; pose?: PartSeat["pose"]; turn?: PartSeat["turn"]; face?: PartSeat["face"]; x?: SeatAlign; y?: SeatAlign; from?: PartSeat["from"]; shift?: { x?: number; y?: number; z?: number } }): FoldSetup {
+export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string; pose?: PartSeat["pose"]; turn?: PartSeat["turn"]; face?: PartSeat["face"]; x?: SeatAlign; y?: SeatAlign; from?: PartSeat["from"]; shift?: { x?: number; y?: number; z?: number }; open?: number | undefined; edge?: PartSeat["edge"] }): FoldSetup {
   return changeSeat(setup, rootId, (seat) => {
-    const { onId, level, step, shift: old, pose, turn, face, x, y, from } = { ...seat, ...patch, shift: { ...seat.shift, ...patch.shift } };
+    const { onId, level, step, shift: old, pose, turn, face, x, y, from, open, edge } = { ...seat, ...patch, shift: { ...seat.shift, ...patch.shift } };
     const shift = Object.fromEntries(Object.entries(old).filter(([, v]) => v !== undefined && v !== 0));
+    // Only a lid that lies on the rim can stand open.
+    const lid = open !== undefined && level === "rim" && pose === "down";
     return {
       onId, level, step,
       ...(pose && pose !== "up" ? { pose } : {}),
@@ -227,9 +312,84 @@ export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string
       ...(x && x !== "middle" ? { x } : {}),
       ...(y && y !== "middle" ? { y } : {}),
       ...(from && from !== "above" ? { from } : {}),
+      ...(lid ? { open } : {}),
+      ...(lid && edge && edge !== "down" ? { edge } : {}),
       ...(Object.keys(shift).length > 0 ? { shift } : {}),
     };
   });
+}
+
+/**
+ * All the pieces in one list of steps. A piece that folds after the one before it, whatever its numbers, gets the numbers that come after:
+ * it folds as it did, and other things can be put between its steps.
+ */
+export function oneList(setup: FoldSetup): FoldSetup {
+  if (!setup.parts?.some((p) => p.timing === "after")) return setup;
+  const map = pieceMap(setup);
+  const groupOf = [0];
+  for (const p of setup.parts) groupOf.push(groupOf.at(-1)! + (p.timing === "after" ? 1 : 0));
+  const order = new Map<string, number>();
+  let done = 0;
+  for (let g = 0; g <= groupOf.at(-1)!; g++) {
+    const folds = sortedFolds(setup).filter((f) => groupOf[map.get(f.childId) ?? 0] === g);
+    const steps = [...new Set(folds.map((f) => f.order))];
+    for (const f of folds) order.set(f.key, done + steps.indexOf(f.order) + 1);
+    done += steps.length;
+  }
+  const next = mapFolds(setup, (f) => ({ order: order.get(f.key)! }));
+  return { ...next, parts: next.parts!.map(({ timing: _t, ...p }) => (void _t, p)) };
+}
+
+/** The exact place that is the same as the simple placement of a piece (on top, open, inside, beside), as the last step. */
+export function takePlace(given: FoldSetup, rootId: string, fits: PartFit["auto"] = "closed"): FoldSetup {
+  const part = given.parts?.find((p) => p.rootId === rootId);
+  if (!part || goes(part)) return given;
+  const setup = oneList(given);
+  const { mode: kind, relativeTo, openDeg, side = "right", gap, offset } = part.placement;
+  const mode = kind === "auto" ? fits : kind;
+  const beside = mode === "beside";
+  // Next to it, the distance is to the side; otherwise it is up.
+  const [across, along] = beside ? ({ right: [1, 0], left: [-1, 0], front: [0, -1], back: [0, 1] } as const)[side] : [0, 0];
+  const far = beside ? (gap ?? 10) : 0;
+  const next = setHow(changeSeat(setup, rootId, () => ({ onId: relativeTo && rootsOf(setup).includes(relativeTo) && relativeTo !== rootId ? relativeTo : setup.rootId, level: "stay", step: 1 })), rootId, mode === "inside" ? "floor" : mode === "closed" ? "rim" : mode);
+  return setSeat(next, rootId, {
+    ...(beside ? SIDES[side] : {}),
+    ...(mode === "open" ? { open: openDeg ?? LID_OPEN } : {}),
+    shift: { x: (offset?.x ?? 0) + across * far, y: (offset?.y ?? 0) + along * far, z: (offset?.z ?? 0) + (beside ? 0 : (gap ?? 0)) },
+  });
+}
+
+/** A picture was clicked for a piece of an ordinary template: it gets an exact place like that, without the shifts it had. */
+export function choosePlace(given: FoldSetup, rootId: string, how: How): FoldSetup {
+  const part = given.parts?.find((p) => p.rootId === rootId);
+  if (!part) return given;
+  if (goes(part)) return setHow(given, rootId, how);
+  const setup = oneList(given);
+  const onto = part.placement.relativeTo;
+  return setHow(changeSeat(setup, rootId, () => ({ onId: onto && onto !== rootId && rootsOf(setup).includes(onto) ? onto : setup.rootId, level: "stay", step: 1 })), rootId, how);
+}
+
+/** Back to the simple placement: the system looks whether the piece fits inside, and puts it on top if not. */
+export const autoPlace = (setup: FoldSetup, rootId: string): FoldSetup => ({
+  ...setup,
+  parts: (setup.parts ?? []).map((p) => {
+    if (p.rootId !== rootId) return p;
+    const { seat: _s, ...rest } = p;
+    void _s;
+    return { ...rest, placement: { mode: "auto", ...(p.placement.relativeTo ? { relativeTo: p.placement.relativeTo } : {}) } };
+  }),
+});
+
+/**
+ * Make another piece of an ordinary template the main body. What was the main body takes the place of that piece; when that was an exact
+ * place, it goes the other way round: the sleeve over the tray that was in it, and anything else next to it.
+ */
+export function makeMainPiece(setup: FoldSetup, rootId: string): FoldSetup {
+  const was = setup.parts?.find((p) => p.rootId === rootId);
+  if (!was) return setup;
+  const next = makeMain(setup, rootId);
+  if (!goes(was)) return next;
+  return choosePlace(next, setup.rootId, was.seat!.level === "floor" ? "around" : was.seat!.level === "around" ? "floor" : "beside");
 }
 
 /** Make another part the one that lies still. The old one goes next to it; everything else keeps the place it had on its panel. */

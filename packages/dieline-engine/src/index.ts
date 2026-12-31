@@ -4,6 +4,7 @@ export * from "./primitives/arc";
 export * from "./fold-tree/types";
 export * from "./fold-tree/extract";
 export * from "./fold-tree/fold3d";
+export { pieceRoots, restOf, type SeatGaps } from "./fold-tree/seat";
 export * from "./geometry-types";
 export * from "./watermark";
 export type { CartonExpectations } from "./validate/checks";
