@@ -22,6 +22,13 @@ const tray = (group: string, w: number, h: number, z: number, holes: Lines = [])
   const cut = [rect(0, 0, W, H), ...corner(0, z, 1, 1), ...corner(W, z, -1, 1), ...corner(0, H - z, 1, -1), ...corner(W, H - z, -1, -1), ...holes];
   return piece("board", group, W, H, cut, [line(z, z, W - z, z), line(z, H - z, W - z, H - z), line(z, z, z, H - z), line(W - z, z, W - z, H - z)]);
 };
+/** Half of a frame: two walls next to each other, with fingers of 2 mm at both ends that go into the other half. */
+const half = (group: string, a: number, b: number, h: number, first: 0 | 1) => {
+  const [W, u, v] = [a + b, h / 4, (3 * h) / 4];
+  const [l, r] = first === 0 ? [0, W] : [2, W - 2];
+  const [li, ri] = first === 0 ? [2, W - 2] : [0, W];
+  return piece("board", group, W, h, [{ closed: true, pts: [l, 0, r, 0, r, u, ri, u, ri, v, r, v, r, h, l, h, l, v, li, v, li, u, l, u] }], [line(a, 0, a, h)]);
+};
 /** A board with panels of these heights below each other. */
 const cover = (w: number, sizes: number[]) => {
   const total = sizes.reduce((a, b) => a + b, 0);
@@ -54,6 +61,50 @@ describe("rigidBox", () => {
     expect(lid.z[1]).toBeCloseTo(44.4, 3); // on top, open side down to the floor
     expect(lid.z[0]).toBeCloseTo(0.4, 3);
     for (const k of ["x", "y"] as const) expect((lid[k][0] + lid[k][1]) / 2).toBeCloseTo((base[k][0] + base[k][1]) / 2, 3);
+  });
+
+  describe("a frame of two boards between the box and its lid", () => {
+    const boxWith = (h: number) => rigidBox([tray("Bottom box", 184, 104, 50), tray("Top box", 184, 104, 40), half("Left interior frame", 179.2, 99.2, h, 0), half("Right interior frame", 179.2, 99.2, h, 1)])!;
+    const [bottom, lid, frame] = [/^1-/, /^2-/, /^[34]-/].map((r) => (id: string) => r.test(id)) as [(id: string) => boolean, (id: string) => boolean, (id: string) => boolean];
+
+    it("stands in the box, higher than its rim, and the lid goes over it", () => {
+      const { geo, by, openAt, setup } = boxWith(58);
+      expect(by).toBe("system");
+      expect(setup.parts!.map((p) => p.seat!.level)).toEqual(["floor", "floor", "rim"]);
+      const [floor, around, top] = [corners(geo, 1, (id) => id === geo.foldTree.rootId), corners(geo, 1, frame), corners(geo, 1, lid)];
+      expect(around.z[0]).toBeCloseTo(2.4, 3);
+      expect(around.z[1]).toBeCloseTo(60.4, 3);
+      expect(top.z[1]).toBeCloseTo(90.4, 3); // on the rim: 50 + 40
+      // The boards are 2 mm thick to the outside, so there are 0.4 mm left to the walls of the box.
+      expect(around.x[0] - floor.x[0]).toBeCloseTo(2.4, 3);
+      expect(floor.x[1] - around.x[1]).toBeCloseTo(2.4, 3);
+      // It is in the box while the lid is still off.
+      const open = corners(geo, openAt, frame);
+      expect(open.z[1]).toBeCloseTo(60.4, 3);
+      expect(corners(geo, openAt, bottom).z[1]).toBeCloseTo(50, 3);
+    });
+
+    it("closes the corners between its halves: each reaches over the other one at one end", () => {
+      const { geo } = boxWith(58);
+      const wall = (id: string) => corners(geo, 1, (q) => q === id);
+      const [a, aSide, b, bSide] = ["3-p1", "3-p2", "4-p1", "4-p2"].map(wall) as [ReturnType<typeof wall>, ReturnType<typeof wall>, ReturnType<typeof wall>, ReturnType<typeof wall>];
+      expect(size(a.x)).toBeCloseTo(179.2, 3);
+      expect(size(aSide.y)).toBeCloseTo(101.2, 3); // 99.2 and the 2 mm of the board it meets
+      expect(size(bSide.y)).toBeCloseTo(101.2, 3);
+      expect(Math.abs(a.y[0] - b.y[0])).toBeCloseTo(99.2, 3); // the walls stand where the drawing has them
+      expect(Math.abs(aSide.x[0] - bSide.x[0])).toBeCloseTo(179.2, 3);
+    });
+
+    it("carries the lid when it is higher than both", () => {
+      const { geo } = boxWith(96);
+      expect(corners(geo, 1, frame).z[1]).toBeCloseTo(98.4, 3);
+      expect(corners(geo, 1, lid).z[1]).toBeCloseTo(98.8, 3);
+    });
+
+    it("is left out when it does not fit the box", () => {
+      const other = rigidBox([tray("Bottom box", 184, 104, 50), tray("Top box", 184, 104, 40), half("Left interior frame", 120, 60, 58, 0), half("Right interior frame", 120, 60, 58, 1)])!;
+      expect(other.setup.parts!.map((p) => p.seat!.level)).toEqual(["rim", "hidden", "hidden"]);
+    });
   });
 
   it("turns a lid that is drawn the other way round", () => {

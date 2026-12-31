@@ -148,8 +148,40 @@ const wallNames = (tray: Tray, floor: string): Record<string, string> => ({
   ...Object.fromEntries(tray.walls.map((w) => [w.id, w.side.x < 0 ? "Left wall" : w.side.x > 0 ? "Right wall" : w.side.y < 0 ? "Back wall" : "Front wall"])),
 });
 
-/** Two trays: the bottom, and the lid that goes over it (or on its rim, when both are as wide). A third one stands in the bottom, as a neck. */
-function lidOnBox(trays: readonly Tray[], t: number): Assembly | null {
+/** Two boards of two walls each that make a ring in the box. It is higher than the box, and the lid goes over it. */
+interface Frame extends Pick<Assembly, "hinges" | "parts" | "used"> {
+  names: Record<string, string>;
+  height: number;
+}
+function frameIn(box: Tray, boards: readonly Board[], t: number): Frame | null {
+  const near = (size: number, room: number) => size <= room + 0.5 && size > room - 4 * t;
+  const halves = boards.flatMap((board) => {
+    const row = rowOf(board);
+    if (row?.length !== 2) return [];
+    const across = upright(board.folds[0]!.line);
+    const [a, b] = row as [RowPanel, RowPanel];
+    // The first wall stands along the box or across it, the other one goes around the corner.
+    const along = near(a.size, box.box.w) && near(b.size, box.box.h);
+    if (!along && !(near(a.size, box.box.h) && near(b.size, box.box.w))) return [];
+    return [{ board, wall: a, side: b, across, along, height: across ? Math.max(a.box.h, b.box.h) : Math.max(a.box.w, b.box.w) }];
+  });
+  const [one, two] = halves;
+  if (halves.length !== 2 || !one || !two || Math.abs(one.height - two.height) > 1) return null;
+  return {
+    hinges: halves.flatMap((q) => hingesFrom(q.board, q.wall.id, () => 1)),
+    // Across from each other: the end of one half meets the start of the other.
+    parts: halves.map((q, i) => ({ root: q.wall.id, seat: { onId: box.floor, level: "floor" as const, pose: "stand" as const, turn: q.across ? (0 as const) : (90 as const), face: TURNS[(q.along ? 0 : 1) + 2 * i]!, step: 2 } })),
+    names: Object.fromEntries(halves.flatMap((q, i) => [[q.wall.id, `Frame wall ${2 * i + 1}`], [q.side.id, `Frame wall ${2 * i + 2}`]])),
+    used: halves.map((q) => q.board),
+    height: Math.max(one.height, two.height),
+  };
+}
+
+/**
+ * Two trays: the bottom, and the lid that goes over it (or on its rim, when both are as wide). Between them there can be a neck that sticks
+ * out of the bottom: a third tray, or a frame of two boards.
+ */
+function lidOnBox(trays: readonly Tray[], boards: readonly Board[], t: number): Assembly | null {
   const lids = trays.filter((q) => /top|lid/i.test(q.board.group));
   const boxes = trays.filter((q) => /bottom|base/i.test(q.board.group));
   const [box, lid] = boxes.length === 1 && lids.length === 1 ? [boxes[0]!, lids[0]!] : [];
@@ -161,15 +193,19 @@ function lidOnBox(trays: readonly Tray[], t: number): Assembly | null {
   if (lw < box.box.w - 4 * t || lh < box.box.h - 4 * t) return null;
   const over = lw - box.box.w > t && lh - box.box.h > t;
   if (neck && Math.max(neck.box.w, neck.box.h) > Math.max(box.box.w, box.box.h)) return null;
+  const frame = neck ? null : frameIn(box, boards, t);
+  // A frame that is higher than the box and its lid carries the lid: a gap stays between them, in which the frame shows.
+  const gap = frame ? frame.height + t + PAPERS - (over ? Math.max(box.height, lid.height) : box.height + lid.height) : 0;
   return {
     root: box.floor,
-    hinges: [box, lid, ...(neck ? [neck] : [])].flatMap((q) => hingesFrom(q.board, q.floor, () => 1)),
+    hinges: [...[box, lid, ...(neck ? [neck] : [])].flatMap((q) => hingesFrom(q.board, q.floor, () => 1)), ...(frame?.hinges ?? [])],
     parts: [
       ...(neck ? [{ root: neck.floor, seat: { onId: box.floor, level: "floor", turn: flat(neck.box, box.box), step: 2 } as const }] : []),
-      { root: lid.floor, seat: { onId: box.floor, level: over ? "over" : "rim", pose: "down", turn: deg, step: neck ? 3 : 2 } },
+      ...(frame?.parts ?? []),
+      { root: lid.floor, seat: { onId: box.floor, level: over ? "over" : "rim", pose: "down", turn: deg, ...(gap > 0.05 ? { shift: { z: Math.round(gap * 10) / 10 } } : {}), step: neck || frame ? 3 : 2 } },
     ],
-    names: { ...wallNames(box, "Bottom"), ...wallNames(lid, "Top"), ...(neck ? wallNames(neck, "Floor") : {}) },
-    used: [box.board, lid.board, ...(neck ? [neck.board] : [])],
+    names: { ...wallNames(box, "Bottom"), ...wallNames(lid, "Top"), ...(neck ? wallNames(neck, "Floor") : {}), ...frame?.names },
+    used: [box.board, lid.board, ...(neck ? [neck.board] : []), ...(frame?.used ?? [])],
   };
 }
 
@@ -518,7 +554,7 @@ export function planBox(layout: BoardLayout, pieces: readonly PieceDrawing[], t:
   let settled: ReturnType<typeof settleBoards> = [];
   let trays = traysOf(boards);
   let covers = boards.filter(isCover);
-  let made = trays.length >= 2 && covers.length === 0 ? lidOnBox(trays, t) : trays.length === 1 && covers.length > 0 ? bookBox(trays[0]!, wider(covers), t) : null;
+  let made = trays.length >= 2 && covers.length === 0 ? lidOnBox(trays, boards, t) : trays.length === 1 && covers.length > 0 ? bookBox(trays[0]!, wider(covers), t) : null;
   if (!made) {
     // Boards that only the paper around them joins.
     settled = settleBoards(layout, pieces);

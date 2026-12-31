@@ -85,7 +85,7 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
   const chosen = admin ?? plan.setup;
   let folds = chosen.hinges.map((h) => ({ ...h, line: lines.get(pair(h.parentId, h.childId))! }));
   const hingeOf = (h: (typeof folds)[number]): Hinge => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg, foldOrder: h.order, ...(h.earlier ? { earlier: h.earlier } : {}) });
-  closeCorners(boards.flatMap((b) => b.panels), folds.map(hingeOf), thickness);
+  const over = closeCorners(boards.flatMap((b) => b.panels), folds.map(hingeOf), thickness);
   const moved = movedParts(chosen, new Map([...onBoard].map(([id, { panel }]) => [id, panel.poly])));
   if (moved) {
     const by = (id: string, p: Vec2): Vec2 => { const d = moved(id); return { x: p.x + d.x, y: p.y + d.y }; };
@@ -106,7 +106,8 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
     return { id: p.id, role: p.role, label: board.group, polygon: panel.poly, printable: true, ...(panel.holes.length > 0 ? { holes: panel.holes } : {}) };
   });
   const hinges = folds.filter((h) => shown(h.childId)).map(hingeOf);
-  const tree = { panels, hinges };
+  const cut = (p: Panel, axis: "x" | "y") => { const end = Math.max(...p.polygon.map((v) => v[axis])); return p.polygon.map((v) => (end - v[axis] < 0.05 ? { ...v, [axis]: v[axis] - thickness } : v)); };
+  const tree = { panels: panels.map((p) => { const axis = over.get(p.id); return axis ? { ...p, polygon: cut(p, axis) } : p; }), hinges };
   const seat = (p: FoldPartSpec) => p.seat ?? { onId: setup.rootId, level: "stay" as const, step: 1 };
   const seated: FoldPart[] = parts.filter((p) => !hidden.has(p.rootId)).map((p) => ({ rootId: p.rootId, placement: { mode: "inside" as const }, rest: restOf(tree, roots, p.rootId, seat(p), { thickness, clear: PAPERS }) }));
 

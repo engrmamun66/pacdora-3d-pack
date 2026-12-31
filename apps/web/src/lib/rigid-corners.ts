@@ -32,14 +32,24 @@ const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z 
 const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 const EDGES = [["x", 0], ["x", 1], ["y", 0], ["y", 1]] as const;
 
-/** Changes the outlines of these panels. `hinges` as they are in the closed box, `t` = thickness of the board. */
-export function closeCorners(panels: readonly CornerPanel[], hinges: readonly Hinge[], t: number): void {
-  if (!(t > 0)) return;
+/**
+ * Changes the outlines of these panels. `hinges` as they are in the closed box, `t` = thickness of the board. Returns the panels that now
+ * reach over another board at their high end on that axis: a part is put in its place by its size without that.
+ */
+export function closeCorners(panels: readonly CornerPanel[], hinges: readonly Hinge[], t: number): Map<string, Axis> {
+  const over = new Map<string, Axis>();
+  if (!(t > 0)) return over;
   const isFree = (p: CornerPanel, axis: Axis, at: number) => !hinges.some((h) => (h.parentId === p.id || h.childId === p.id) && Math.abs(h.a[axis] - at) < 1.3 * t && Math.abs(h.b[axis] - at) < 1.3 * t);
   const sideOf = (p: CornerPanel, axis: Axis, end: 0 | 1) => boxOf(p.poly)[`${axis}${end}`];
   const moveEdge = (p: CornerPanel, axis: Axis, from: number, to: number, near: number) => { p.poly = p.poly.map((v) => (Math.abs(v[axis] - from) < near ? { ...v, [axis]: to } : v)); };
   // Fingers are as deep as the board is thick. What is deeper is a real cut, such as the one for a thumb.
-  for (const p of panels) for (const [axis, end] of EDGES) { const at = sideOf(p, axis, end); if (isFree(p, axis, at)) moveEdge(p, axis, at, at, 1.3 * t); }
+  const fingers = new Set<string>();
+  for (const p of panels) for (const [axis, end] of EDGES) {
+    const at = sideOf(p, axis, end);
+    if (!isFree(p, axis, at)) continue;
+    if (p.poly.some((v) => Math.abs(v[axis] - at) > 0.3 * t && Math.abs(v[axis] - at) < 1.3 * t)) fingers.add(`${p.id} ${axis}${end}`);
+    moveEdge(p, axis, at, at, 1.3 * t);
+  }
 
   const tree = { panels: panels.map((p): Panel => ({ id: p.id, role: "body", label: "", polygon: p.poly, printable: true })), hinges };
   const roots = pieceRoots(tree);
@@ -87,5 +97,18 @@ export function closeCorners(panels: readonly CornerPanel[], hinges: readonly Hi
       }
     }
   }
+  // Half of a frame: two walls with fingers at both ends, which go into the other half. The halves are drawn the same way round, so the end
+  // of one meets the start of the other, and each of them closes the corner at its end.
+  for (const h of hinges) {
+    const own = placed.filter((p) => p.root === roots.get(h.childId));
+    const axis: Axis = Math.abs(h.a.x - h.b.x) < Math.abs(h.a.y - h.b.y) ? "x" : "y";
+    const ends = own.flatMap((p) => p.edges.filter((e) => e.axis === axis && fingers.has(`${p.id} ${axis}${e.end}`)));
+    if (own.length !== 2 || ends.length !== 2 || ends[0]!.panel === ends[1]!.panel) continue;
+    for (const edge of ends) if (edge.end === 1) {
+      moves.push({ edge, to: edge.at + t });
+      over.set(edge.panel.id, axis);
+    }
+  }
   for (const { edge, to } of moves) moveEdge(edge.panel, edge.axis, edge.at, to, 0.05);
+  return over;
 }

@@ -67,7 +67,7 @@ Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another siz
 
 | Kind of box | How it is known | What happens |
 |---|---|---|
-| Lid on a base | two trays, one part named bottom/base, one top/lid; a third tray is a neck | walls up, lid turns over and comes down: over the base when it is wider, on its rim when it is as wide |
+| Lid on a base | two trays, one part named bottom/base, one top/lid; a third tray is a neck, two boards of two walls each are a frame | walls up, neck or frame goes into the base, lid turns over and comes down: over the base when it is wider, on its rim when it is as wide. A frame that is higher than the base and the lid carries the lid, and shows in the gap between them (`frameIn`) |
 | Book box | one tray and a "cover" board of 3 to 5 panels in a row | tray walls up, tray goes on the floor of the cover, then spine, top and flap |
 | Drawer | one tray and one sleeve | sleeve closes, tray slides in |
 | Two half sleeves | one tray and two sleeves | the sleeves close from both sides |
@@ -80,12 +80,12 @@ Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another siz
 
 - A tray = a board with a floor and four walls. The wall with the round holes (magnets) is turned to the flap.
 - The boards are as thick as the size fields say; 2 mm unless the file is drawn for another board.
-- Boards without a place (extra strips, frames) are in the setup as "Not in the 3D box", so the admin can bring them in.
+- Boards without a place (extra strips, layers) are in the setup as "Not in the 3D box", so the admin can bring them in.
 - The moving of a part to its place is a fold step of its own: `FoldPart.rest` in the engine (`fold-tree/types.ts`). The camera steps back while the boards lie apart (auto focus, `CartonView`).
 
 ### How it looks
 - **Material** ("Choose material" on the dieline page) is the paper that is glued around the hard boards: `WRAP_PAPERS` in `components/dielines/units.ts`. The first one (white art paper) is what a box has until someone picks another. The thickness of the hard board is the field under the sizes; a paper does not change it. The choice is saved with the project (`template.material`), with its paper pattern (`docs/paper-patterns.md`), and the design page and the shared pages show it (`wrapOf`, `lib/board-look.ts`).
-- **Corners** (`rigid-corners.ts`). The drawing has the inside of the box, so between two boards that stand next to each other without a fold a corner of one board thickness stays open. One of them reaches over the edge of the other: the one further from the base, of two walls the one drawn longer, else the long one. Fingers as deep as the board is thick are filled; deeper cuts (for a thumb) stay. The flap of a cover that ends before the bottom stays short. Only the 3D box is changed, never the dieline.
+- **Corners** (`rigid-corners.ts`). The drawing has the inside of the box, so between two boards that stand next to each other without a fold a corner of one board thickness stays open. One of them reaches over the edge of the other: the one further from the base, of two walls the one drawn longer, else the long one. Fingers as deep as the board is thick are filled; deeper cuts (for a thumb) stay. The two halves of a frame are separate boards: each of them reaches over the other one at its end. The flap of a cover that ends before the bottom stays short. Only the 3D box is changed, never the dieline.
 - **Folds** are sharp corners, and the paper goes around the edges of the boards (`wrappedEdges` of `buildCartonModel`). An ordinary carton keeps its round folds and bare edges.
 - **Light**: the same as for every other box (`STUDIO_LIGHT` in `carton-view.tsx`): soft, with little from above, so a white top shows on a white backdrop. The backdrop itself is Settings > 3D view.
 
@@ -138,7 +138,7 @@ The online design page shows the merged dieline: the papers, with the outline of
 | Export / Import between servers | `apps/web/src/lib/template-transfer-item.ts` (the pieces and the 3D setup travel with the geometry) |
 
 ## Not there yet
-- 3D for papers around the walls that lie on no board.
+- 3D for papers around the walls that lie on no board, and for a frame whose two papers are one piece in the file (`ehbbaabbc`, `ehbbaab`, `ehbbaac`): the frame is in the 3D box, but without the artwork of its paper.
 - Artwork in Design Online is not kept to the papers: it can be put beside them, where it is not printed.
 - Downloads hold all the pieces on one sheet, without the bleed of the papers.
 - Sizes for the 2 files without a plan (see "Sizes").
