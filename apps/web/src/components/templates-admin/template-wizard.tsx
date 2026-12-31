@@ -32,6 +32,7 @@ import { importedStartParams } from "@/lib/imported-start";
 import { PageHeader } from "@/components/admin/page-header";
 import { CleanupEditor } from "./cleanup-editor";
 import { linesKey } from "@/lib/fold-edit";
+import { keepOpenTab, readOpenTab } from "@/lib/open-tab";
 import { placedSheet } from "@/lib/piece-drag";
 import { drawnBoxOf, setupFits } from "@/lib/rigid-box";
 import { splitSource } from "@/lib/split-sheet";
@@ -432,6 +433,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
           // On a failed picture upload go to the edit page of the saved template so it can be retried.
           router.push(bgOk ? "/doraadmin/templates" : `/doraadmin/templates/${finalSlug}/edit`);
         } else if (finalSlug !== initial.slug) {
+          keepOpenTab(finalSlug, readOpenTab(initial.slug));
           router.replace(`/doraadmin/templates/${finalSlug}/edit`); // renamed: the page address changes
         }
         setLineEdits({}); // saved with the template now

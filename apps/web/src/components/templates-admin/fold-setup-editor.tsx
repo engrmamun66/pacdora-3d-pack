@@ -37,6 +37,7 @@ import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { WindowEditorModal } from "./window-editor-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createPref } from "@/lib/local-pref";
+import { keepOpenTab, readOpenTab } from "@/lib/open-tab";
 import { createSize } from "@/lib/saved-size";
 import { isTyping } from "@/lib/shortcut-target";
 import { RangeSlider } from "@/components/ui/range-slider";
@@ -66,8 +67,7 @@ const ROLE_OPTIONS: { value: PanelRole; label: string; hint: string }[] = [
   { value: "lock-flap", label: "Lock flap", hint: "Inner flap of a glued bottom." },
 ];
 
-/** The open fold tab of each template being edited. It lives outside the component so it survives the rebuild after a save. */
-const openTabs = new Map<string, number>();
+const noSubscribe = () => () => {};
 
 
 const DEPTH_COLORS = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fbcfe8", "#ddd6fe", "#fed7aa", "#a5f3fc"];
@@ -264,10 +264,13 @@ export function FoldSetupEditor({
   // The fold line of the panel just clicked while Quick sort is open: its row in the steps table is lit (the page does not scroll to it).
   const [picked, setPicked] = useState<string | null>(null);
   // Which piece's fold list is shown (one tab per piece). Selecting something in the picture switches to its piece.
-  const [tab, setTab] = useState(() => (memoryKey ? (openTabs.get(memoryKey) ?? 0) : 0));
+  // The page is built again after every save, so the tab chosen last is kept outside of it.
+  const keptTab = useSyncExternalStore(noSubscribe, () => readOpenTab(memoryKey), () => 0);
+  const [chosenTab, setTab] = useState<number | null>(null);
+  const tab = chosenTab ?? keptTab;
   useEffect(() => {
-    if (memoryKey) openTabs.set(memoryKey, tab);
-  }, [memoryKey, tab]);
+    if (memoryKey && chosenTab !== null) keepOpenTab(memoryKey, chosenTab);
+  }, [memoryKey, chosenTab]);
   const [seenSel, setSeenSel] = useState<Sel>(null);
   if (seenSel !== sel) {
     setSeenSel(sel);
