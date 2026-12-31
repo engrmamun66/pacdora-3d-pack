@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateFoldSetup, type FoldSetup, type PartSeat } from "@packaging/dieline-engine";
-import { applyAssemblySteps, assemblyQueue, assemblySteps, moveFoldRow, partsOn, placeItem, setBase, setHow, setLevel, setMainPart, setSeat, setSeatStep } from "./assembly-edit";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, lastStep, moveFoldRow, partsOn, placeItem, setBase, setHow, setLevel, setMainPart, setSeat, setSeatStep, shiftPart } from "./assembly-edit";
 import { addToStep, moveChip, removeChip } from "./quick-sort";
 
 const sq = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
@@ -86,6 +86,49 @@ describe("Quick sort of a split template", () => {
     expect(steps(moveFoldRow(setup(), "ab", 1))).toEqual(["tu", "move:t", "bc", "ab", "move:l"]);
     expect(moveFoldRow(setup(), "ab", 0)).toEqual(setup());
     expect(moveFoldRow(setup(), "move:t", 1)).toEqual(setup());
+  });
+});
+
+describe("the last step", () => {
+  it("is the highest number of all the parts, of a fold or of a place", () => {
+    expect(lastStep(setup())).toBe(5); // the lid goes to its place
+    expect(lastStep(shiftPart(shiftPart(setup(), 0, 1), 0, 1))).toBe(6); // a fold of the main part
+    expect(lastStep(setSeatStep(setup(), "t", 9))).toBe(9);
+  });
+
+  it("can leave out the place of one part, however high its step is", () => {
+    expect(lastStep(setup(), "l")).toBe(4); // the last fold
+    expect(lastStep(setSeatStep(setup(), "t", 25), "t")).toBe(5); // the lid
+  });
+
+  it("leaves out a part that is not in the box, and is 1 when nothing happens", () => {
+    expect(lastStep(setSeatStep(setup(), "x", 40))).toBe(5);
+    expect(lastStep({ rootId: "a", panels: setup().panels, hinges: [] })).toBe(1);
+  });
+});
+
+describe("Step + and Step - of a part", () => {
+  const at = (s: FoldSetup) => assemblySteps(s).flat().map((i) => `${i.key} ${i.step}`);
+
+  it("moves the folds of a part and the step it goes to its place in, and nothing else", () => {
+    const later = shiftPart(setup(), 1, 1);
+    expect(at(later)).toEqual(["tu 2", "ab 3", "move:t 3", "bc 4", "move:l 5"]);
+    expect(validateFoldSetup(later)).toEqual([]);
+    expect(shiftPart(later, 1, -1)).toEqual(setup());
+  });
+
+  it("moves the folds of the main part", () => {
+    expect(at(shiftPart(setup(), 0, 1))).toEqual(["tu 1", "move:t 2", "ab 4", "bc 5", "move:l 5"]);
+    expect(at(shiftPart(setup(), 0, -1))).toEqual(["tu 1", "ab 2", "move:t 2", "bc 3", "move:l 5"]);
+  });
+
+  it("does nothing past step 1 or step 100, for the folds and for the place", () => {
+    const now = setup();
+    expect(shiftPart(now, 1, -1)).toBe(now); // its fold is in step 1
+    const first = setSeatStep({ ...now, hinges: now.hinges.map((h) => (h.id === "tu" ? { ...h, order: 3 } : h)) }, "t", 1);
+    expect(shiftPart(first, 1, -1)).toBe(first); // it goes to its place in step 1
+    const last = setSeatStep(now, "t", 100);
+    expect(shiftPart(last, 1, 1)).toBe(last);
   });
 });
 

@@ -4,7 +4,7 @@ import { InfoTip } from "./help-tip";
 import { RotateCcw, Wand2 } from "lucide-react";
 import { MAX_LID_OPEN, type FoldSetup, type PartFit, type PartPlacement, type PartPlacementMode, type PartSide } from "@packaging/dieline-engine";
 import { Button } from "@/components/ui/button";
-import { autoPlace, changePlace, choosePlace, goes, howOf, makeMainPiece, partsOn, seatOf, setSeatStep, setSide, sideOf, takePlace, type How, type setSeat } from "@/lib/assembly-edit";
+import { autoPlace, changePlace, choosePlace, goes, howOf, lastStep, makeMainPiece, partsOn, seatOf, setSeatStep, setSide, sideOf, takePlace, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf, setMainName, updatePart, updatePartMeta } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
 import { Choice, ComesFrom, Field as Labelled, GoesTo, HowPictures, Jump, PickButton, placeButton, PlaceDetails, TurnButtons } from "./part-place-panel";
@@ -117,6 +117,10 @@ function PieceCard({ fold, rootId, fit, label, picking, onPicking, onChange }: {
   const change = (patch: Parameters<typeof setSeat>[2]) => onChange(changePlace(ready, rootId, patch));
   const setSimple = (patch: Parameters<typeof patchPlacement>[1]) => onChange(updatePart(fold, rootId, patchPlacement(pl, patch)));
 
+  // For "Max": the highest step of all the parts. Not the one this piece goes to its place in, else a number that is too high could never come down.
+  const last = Math.min(MAX_STEP, lastStep(ready, rootId));
+  const toStep = (n: number) => (n === seat.step ? undefined : onChange(setSeatStep(ready, rootId, n)));
+
   const how = exact ? howOf(seat) : PICTURE[pl.mode];
   const auto = !exact && pl.mode === "auto";
   const who = pieceNameOf(fold, rootId);
@@ -154,7 +158,16 @@ function PieceCard({ fold, rootId, fit, label, picking, onPicking, onChange }: {
         <div className="w-44"><Labelled label="Comes"><ComesFrom seat={seat} onChange={change} /></Labelled></div>
         {/* A simple place can jump up or not at all; to a side only a piece with an exact place can. */}
         <div className="w-56"><Labelled label="Jump on the way"><Jump setup={ready} rootId={rootId} onChange={(j) => (exact || (j.hop && j.hopTo && j.hopTo !== "above") ? change(j) : setSimple({ hop: j.hop }))} /></Labelled></div>
-        <div className="w-20"><LiveNumber label="Step" min={1} max={MAX_STEP} value={seat.step} onValue={(n) => (n === seat.step ? undefined : onChange(setSeatStep(ready, rootId, n)))} /></div>
+        <div className="w-20">
+          <LiveNumber
+            label="Step"
+            min={1}
+            max={MAX_STEP}
+            value={seat.step}
+            onValue={toStep}
+            action={<button type="button" aria-label={`Put ${who} in the last step, ${last}`} title={`The last step of all the parts: ${last}`} onClick={() => onChange(setSeatStep(ready, rootId, last))} className={`${placeButton} px-1 text-[10px] leading-3.5`}>Max</button>}
+          />
+        </div>
       </div>
 
       <details className="rounded-md border">

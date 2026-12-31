@@ -1,5 +1,5 @@
 import type { FoldPartSpec, FoldSetup, PartFit, PartSeat, PartSide, SeatAlign, SeatLevel } from "@packaging/dieline-engine";
-import { makeMain, mapFolds, pieceMap, rootAt, rootsOf, sortedFolds, withFolds, type FoldRow } from "./fold-edit";
+import { makeMain, mapFolds, pieceMap, rootAt, rootsOf, shiftSteps, sortedFolds, withFolds, type FoldRow } from "./fold-edit";
 import type { QueuedLine } from "./quick-sort";
 
 /**
@@ -156,6 +156,21 @@ const changeSeat = (setup: FoldSetup, rootId: string, to: (seat: PartSeat) => Pa
 
 /** The step a part goes to its place in. */
 export const setSeatStep = (setup: FoldSetup, rootId: string, step: number): FoldSetup => changeSeat(setup, rootId, (seat) => ({ ...seat, step: Math.min(100, Math.max(1, Math.round(step))) }));
+
+/**
+ * shiftSteps ("Step +" and "Step -") for a part that can have an exact place: the step it goes to its place in moves along, so what the
+ * part does keeps its order. The other parts stay in the steps they are in.
+ */
+export function shiftPart(setup: FoldSetup, piece: number, delta: 1 | -1): FoldSetup {
+  const part = piece > 0 ? setup.parts?.[piece - 1] : undefined;
+  if (!part || !goes(part)) return shiftSteps(setup, piece, delta);
+  const step = part.seat!.step + delta;
+  const next = step < 1 || step > 100 ? setup : shiftSteps(setup, piece, delta);
+  return next === setup ? setup : setSeatStep(next, part.rootId, step);
+}
+
+/** The highest step number anything in the box has, of all the parts: a fold, or a part that goes to its place (not the place of `except`). */
+export const lastStep = (setup: FoldSetup, except?: string): number => Math.max(1, ...assemblyItems(setup).filter((i) => except === undefined || i.key !== moveKey(except)).map((i) => i.step));
 
 /** Another panel of a part is the one that stays flat while the others fold. */
 export function setBase(setup: FoldSetup, panelId: string): FoldSetup {

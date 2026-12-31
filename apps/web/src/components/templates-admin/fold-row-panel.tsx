@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
@@ -20,12 +20,17 @@ export interface FoldRowPatch {
  * A number field that applies each valid number as it is typed. While the box is empty (or being retyped) the
  * typed text stays on screen; leaving the field shows the real value again.
  */
-export function LiveNumber({ value, min, max, label, hint, onValue }: { value: number; min: number; max: number; label: string; hint?: string; onValue: (n: number) => void }) {
+export function LiveNumber({ value, min, max, label, hint, action, onValue }: { value: number; min: number; max: number; label: string; hint?: string; /** A small button right of the label. */ action?: ReactNode; onValue: (n: number) => void }) {
+  const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <label className="flex flex-col gap-0.5 text-xs font-medium">
-      {label}
+    <div className="flex flex-col gap-0.5 text-xs font-medium">
+      <span className="flex items-center gap-1.5">
+        <label htmlFor={id}>{label}</label>
+        {action}
+      </span>
       <input
+        id={id}
         className={field}
         type="number"
         min={min}
@@ -41,7 +46,7 @@ export function LiveNumber({ value, min, max, label, hint, onValue }: { value: n
         onBlur={() => setDraft(null)}
       />
       {hint ? <span className="text-[11px] font-normal text-muted-foreground">{hint}</span> : null}
-    </label>
+    </div>
   );
 }
 

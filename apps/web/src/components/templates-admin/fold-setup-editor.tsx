@@ -8,8 +8,8 @@ import type { FlatDielineData } from "@packaging/svg-import";
 import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
-import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setTarget, takePlace } from "@/lib/assembly-edit";
+import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setTarget, shiftPart, takePlace } from "@/lib/assembly-edit";
 import { carryWindows, dragStep, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { rigidStops, type RigidBox } from "@/lib/rigid-box";
@@ -1516,10 +1516,10 @@ export function FoldSetupEditor({
                   </InfoTip>
                 </p>
                 <div className="flex items-center gap-2">
-                  {sortedHinges(fold, curTab.i).length && !oneList ? (
+                  {sortedHinges(fold, curTab.i).length && !notInBox(curTab.i) ? (
                     <div role="group" aria-label="Move every step of this part" className="flex items-center gap-px">
-                      <Button type="button" variant="dark" size="xs" className="rounded-r-none" disabled={stale || sortedFolds(fold, curTab.i).some((f) => f.order <= 1)} title="Every row of this part folds one step earlier" onClick={() => onChange(shiftSteps(fold, curTab.i, -1))}><Minus className="size-3.5" aria-hidden /> Step</Button>
-                      <Button type="button" variant="dark" size="xs" className="rounded-l-none" disabled={stale || sortedFolds(fold, curTab.i).some((f) => f.order >= 100)} title="Every row of this part folds one step later" onClick={() => onChange(shiftSteps(fold, curTab.i, 1))}><Plus className="size-3.5" aria-hidden /> Step</Button>
+                      <Button type="button" variant="dark" size="xs" className="rounded-r-none" disabled={stale || shiftPart(fold, curTab.i, -1) === fold} title="Every step of this part happens one step earlier" onClick={() => onChange(shiftPart(fold, curTab.i, -1))}><Minus className="size-3.5" aria-hidden /> Step</Button>
+                      <Button type="button" variant="dark" size="xs" className="rounded-l-none" disabled={stale || shiftPart(fold, curTab.i, 1) === fold} title="Every step of this part happens one step later" onClick={() => onChange(shiftPart(fold, curTab.i, 1))}><Plus className="size-3.5" aria-hidden /> Step</Button>
                     </div>
                   ) : null}
                   {boards || sortedHinges(fold, curTab.i).length ? <Button type="button" variant="dark" size="xs" disabled={stale} aria-pressed={quick} title="Open Quick sort with the lines already grouped in their steps" onClick={sortAgain}><ListOrdered className="size-3.5" aria-hidden /> Sort again</Button> : null}
