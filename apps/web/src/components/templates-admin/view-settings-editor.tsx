@@ -78,7 +78,7 @@ function Strip({ title, children }: { title: string; children: React.ReactNode }
  * client would; or use the buttons, and "Save view"
  * stores exactly what is on screen, including how far the box is folded.
  */
-export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSaved, onDone }: { slug: string; data: TemplateViewData; /** Shown on the box on screen, never on the saved product image. */ watermark?: WatermarkSpec | null; /** Window holes to show instead of the saved ones (the admin page may have unsaved changes). */ windows?: readonly WindowSpec[]; onSaved?: (v: ViewSettings | null) => void; /** Called after an action button (save / remove) succeeded, so the host can close the editor. */ onDone?: () => void }) {
+export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSaved, onImages, onDone }: { slug: string; data: TemplateViewData; /** Shown on the box on screen, never on the saved product image. */ watermark?: WatermarkSpec | null; /** Window holes to show instead of the saved ones (the admin page may have unsaved changes). */ windows?: readonly WindowSpec[]; onSaved?: (v: ViewSettings | null) => void; /** Called after a product image was added, replaced or deleted, or another one became the main one. */ onImages?: () => void; /** Called after an action button (save / remove) succeeded, so the host can close the editor. */ onDone?: () => void }) {
   const ref = useRef<CartonViewHandle>(null);
   const theme = useSceneTheme();
   const [saved, setSaved] = useState<ViewSettings | null>(data.view);
@@ -281,7 +281,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             </div>
           </section>
 
-          <ProductImagesPanel slug={slug} initial={data.productImages} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} artworkScale={artworkScale} onArtworkScale={setArtworkScale} shoot={shoot} disabled={busy} />
+          <ProductImagesPanel slug={slug} initial={data.productImages} {...(onImages ? { onChanged: onImages } : {})} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} artworkScale={artworkScale} onArtworkScale={setArtworkScale} shoot={shoot} disabled={busy} />
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Camera, X } from "lucide-react";
 import { loadTemplateViewData, type TemplateViewData } from "@/app/doraadmin/template-view-actions";
 import type { WindowSpec, WatermarkSpec } from "@packaging/dieline-engine";
@@ -11,6 +12,7 @@ type State = { status: "loading" } | { status: "error"; message: string } | { st
 
 /** Icon button that opens the starting-3D-view editor of one template in a dialog (data is loaded when it opens). */
 export function ViewSettingsButton({ slug, name, className }: { slug: string; name: string; className: string }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State>({ status: "loading" });
   const ref = useRef<HTMLDialogElement | null>(null);
@@ -52,7 +54,7 @@ export function ViewSettingsButton({ slug, name, className }: { slug: string; na
           <div className="p-5">
             {state.status === "loading" ? <p className="py-16 text-center text-sm text-muted-foreground">Loading…</p> : null}
             {state.status === "error" ? <p role="alert" className="py-10 text-center text-sm text-destructive">{state.message}</p> : null}
-            {state.status === "ready" ? <ViewSettingsEditor slug={slug} data={state.data} /> : null}
+            {state.status === "ready" ? <ViewSettingsEditor slug={slug} data={state.data} onImages={() => router.refresh() /* the list shows how many there are */} /> : null}
           </div>
         </dialog>
       ) : null}

@@ -25,7 +25,7 @@ async function call(url: string, init: RequestInit): Promise<ProductImage[]> {
  * The product images of a template: the artwork the box wears for them, and the pictures taken of it. `shoot` takes a picture of the
  * 3D view as it is on screen (a PNG data URL, null when it is not ready). The template list shows the main one first.
  */
-export function ProductImagesPanel({ slug, initial, background, artwork, artworkState, onArtwork, artworkScale, onArtworkScale, shoot, disabled }: { slug: string; initial: ProductImage[]; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; /** How large the artwork is: 1 = it covers the sheet once, smaller = it repeats. */ artworkScale: number; onArtworkScale: (scale: number) => void; shoot: () => string | null; disabled: boolean }) {
+export function ProductImagesPanel({ slug, initial, onChanged, background, artwork, artworkState, onArtwork, artworkScale, onArtworkScale, shoot, disabled }: { slug: string; initial: ProductImage[]; /** Called after every saved change of the pictures. */ onChanged?: () => void; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; /** How large the artwork is: 1 = it covers the sheet once, smaller = it repeats. */ artworkScale: number; onArtworkScale: (scale: number) => void; shoot: () => string | null; disabled: boolean }) {
   const [images, setImages] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -38,6 +38,7 @@ export function ProductImagesPanel({ slug, initial, background, artwork, artwork
       const next = await work();
       if (!next) return;
       setImages(next);
+      onChanged?.();
       notify.success(done);
     } catch (e) {
       notify.error(e instanceof Error ? e.message : "Something went wrong. Please try again.");

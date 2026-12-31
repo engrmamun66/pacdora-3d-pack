@@ -13,6 +13,7 @@ import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
 import { getAdminPageSize } from "@/server/admin-page-size";
 import { readPage } from "@/lib/admin-paging";
+import { MAX_PRODUCT_IMAGES, productImageFiles } from "@/lib/product-images";
 import { templateListWhere } from "@/lib/template-list-filter";
 import { isPublicStatus, templateStatus, templateStatusLabel } from "@/lib/template-status";
 
@@ -36,7 +37,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
       skip: (page - 1) * size,
       take: size,
       select: {
-        id: true, name: true, source: true, status: true, published: true, updatedAt: true, generatorId: true, hasFold: true, splitPieces: true, defaultParameters: true, thumbnail: true, widthMm: true, heightMm: true,
+        id: true, name: true, source: true, status: true, published: true, updatedAt: true, generatorId: true, hasFold: true, splitPieces: true, defaultParameters: true, thumbnail: true, widthMm: true, heightMm: true, productImageKey: true, productImageKeys: true,
         categories: { select: { id: true, name: true, kind: true }, orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
         _count: { select: { projects: true } },
       },
@@ -85,6 +86,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
               <th scope="col" className="w-10 py-2.5 pr-0 pl-4"><HeaderCheck noun="templates" /></th>
               <th scope="col" className="px-4 py-2.5 font-medium"><span className="sr-only">Preview</span></th>
               <th scope="col" className="px-4 py-2.5 font-medium">Template</th>
+              <th scope="col" className="px-4 py-2.5 font-medium" title={`Pictures of the 3D box captured for this template (product images), at most ${MAX_PRODUCT_IMAGES}`}>Captured images</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Categories</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Source</th>
               <th scope="col" className="px-4 py-2.5 font-medium" title="A box made of separate pieces, joined by hand">Split</th>
@@ -96,6 +98,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
           <tbody>
             {rows.map((t) => {
               const thumb = t.source === "svg" ? (t.thumbnail ? svgDataUrl(t.thumbnail) : null) : tryThumbnail(t.generatorId, t.defaultParameters);
+              const pictures = productImageFiles(t).length;
               return (
                 <tr key={t.id} className="border-b transition-colors last:border-0 hover:bg-muted/40 has-[[data-row-check]:checked]:bg-muted/60">
                   <td className="py-3 pr-0 pl-4">{t.source === "svg" ? <RowCheck id={t.id} name={t.name} /> : null}</td>
@@ -114,6 +117,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
                     <p className="font-mono text-xs text-muted-foreground">{t.id}</p>
                     {t.widthMm ? <p className="text-xs text-muted-foreground">{t.widthMm.toFixed(0)} × {t.heightMm?.toFixed(0)} mm sheet</p> : null}
                   </td>
+                  <td className="px-4 py-3 text-xs tabular-nums">{pictures > 0 ? <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300">{pictures}</span> : <span className="text-muted-foreground">0</span>}</td>
                   <td className="px-4 py-3">
                     <div className="flex max-w-64 flex-wrap gap-1">
                       {t.categories.length ? t.categories.map((c) => <span key={c.id} className="rounded-full bg-muted px-2 py-0.5 text-xs" title={c.kind === "use" ? "By uses" : "By models"}>{c.name}</span>) : <span className="text-xs text-amber-700">No category</span>}
@@ -127,7 +131,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
                 </tr>
               );
             })}
-            {rows.length === 0 ? <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">No templates match.</td></tr> : null}
+            {rows.length === 0 ? <tr><td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">No templates match.</td></tr> : null}
           </tbody>
         </table>
       </div>
