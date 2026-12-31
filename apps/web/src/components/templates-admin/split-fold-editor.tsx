@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useMemo } from "react";
 import { Wand2 } from "lucide-react";
-import type { FoldSetup, WatermarkSpec } from "@packaging/dieline-engine";
+import { unmovePieces, type FoldSetup, type WatermarkSpec } from "@packaging/dieline-engine";
 import { pieceDrawings, type FlatDielineData, type SheetPiece } from "@packaging/svg-import";
 import { Button } from "@/components/ui/button";
 import { boardLines } from "@/lib/assembly-edit";
@@ -41,7 +41,7 @@ export function SplitFoldEditor({ source: given, assembly, onChange, onQuickChan
   // The automatic setup is only passed on, never stored: a better recogniser then reaches every template that was not set up by hand.
   const fits = assembly === null || (boards !== null && setupFits(assembly, boards.automatic));
   const fold = boards && (assembly && fits ? assembly : boards.automatic);
-  const flat = useMemo<FlatDielineData | null>(() => (fold ? { ...boardLines(fold), bleed: [], guide: [] } : null), [fold]);
+  const flat = useMemo<FlatDielineData | null>(() => (fold ? { ...boardLines(unmovePieces(fold)), bleed: [], guide: [] } : null), [fold]);
 
   if (!boards || !fold || !flat) return <p className="rounded-xl border p-6 text-center text-sm text-muted-foreground">There is no hard board in this drawing that can be folded. Check in Pieces what each piece is.</p>;
   if (!fits) {

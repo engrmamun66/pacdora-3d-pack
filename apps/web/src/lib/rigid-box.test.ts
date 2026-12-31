@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldTree, transformPoint, type DielineGeometry } from "@packaging/dieline-engine";
+import { foldTree, movePiece, pieceBoxes, transformPoint, type DielineGeometry } from "@packaging/dieline-engine";
 import type { PieceDrawing, PieceKind } from "@packaging/svg-import";
 import { assemblySteps, placeItem, setLevel, setSeat } from "./assembly-edit";
 import { updateHinge } from "./fold-edit";
@@ -142,6 +142,26 @@ describe("rigidBox", () => {
     const boards = outsideOnly(bare); // no paper: the picture goes on the board, panel by panel
     expect(boards.prints).toHaveLength(bare.geo.foldTree.panels.length);
     expect(boards.geo.bleedBounds).toEqual(bare.geo.cutBounds);
+  });
+
+  it("lays a part where the admin moved it while the box is open, with its paper, and closes as before", () => {
+    const paper = piece("outside", "Top box", 298, 218, [rect(0, 0, 298, 218)], [line(57, 0, 57, 218), line(241, 0, 241, 218), line(15, 0, 15, 218), line(283, 0, 283, 218), line(0, 57, 298, 57), line(0, 161, 298, 161), line(0, 15, 298, 15), line(0, 203, 298, 203)]);
+    const pieces = [tray("Bottom box", 178, 98, 40), tray("Top box", 184, 104, 42), paper];
+    const box = rigidBox(pieces)!;
+    const setup = movePiece(movePiece(box.setup, 1, { x: -40, y: 500 }), 0, { x: 7, y: 0 });
+    const now = rigidBox(pieces, 2, { setup })!;
+    expect(now.by).toBe("admin");
+    const is = (n: string) => (id: string) => id.startsWith(n);
+    const [base, lid] = ["1-", "2-"].map((n) => [corners(box.geo, 0, is(n)), corners(now.geo, 0, is(n))] as const) as [readonly [ReturnType<typeof corners>, ReturnType<typeof corners>], readonly [ReturnType<typeof corners>, ReturnType<typeof corners>]];
+    expect([base[1].x[0] - base[0].x[0], base[1].y[0] - base[0].y[0]].map(Math.round)).toEqual([7, 0]);
+    expect([lid[1].x[0] - lid[0].x[0], lid[1].y[0] - lid[0].y[0]].map(Math.round)).toEqual([-40, 500]);
+    // The setup that comes out lies where the drawing has it.
+    pieceBoxes(now.setup).forEach((b, i) => { const s = pieceBoxes(setup)[i]!; for (const k of ["x0", "x1", "y0", "y1"] as const) expect(b[k]).toBeCloseTo(s[k], 3); });
+    const [before, after] = [box.prints[0]!, now.prints[0]!];
+    expect([after.toX - before.toX, after.toY - before.toY, after.board.x0 - before.board.x0, after.x - before.x]).toEqual([expect.closeTo(-40, 3), expect.closeTo(500, 3), expect.closeTo(-40, 3), 0]);
+    expect([before.alone, after.alone]).toEqual([undefined, true]);
+    const [was, is1] = [corners(box.geo, 1), corners(now.geo, 1)];
+    for (const k of ["x", "y", "z"] as const) expect(size(is1[k])).toBeCloseTo(size(was[k]), 3);
   });
 
   it("folds the boards of a box it does not know where the sheet has them", () => {

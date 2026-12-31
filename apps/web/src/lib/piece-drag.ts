@@ -5,6 +5,8 @@ import type { ImportedDieline } from "@packaging/svg-import";
 
 /** Pieces stay at least this far apart, mm. */
 export const PIECE_ROOM = 1;
+/** The same for the boards of a split template: the paper on each one goes around its edges, which are up to 4 mm thick. */
+export const BOARD_ROOM = 10;
 
 export interface DragStep {
   /** How far the piece goes, mm. */
@@ -18,9 +20,10 @@ const moved = (b: Box2, by: PieceMove): Box2 => ({ x0: b.x0 + by.x, x1: b.x1 + b
 
 /**
  * Where a piece goes when it is dragged `by` that much from `boxes[piece]`: it snaps in line with the other pieces (closer than `snap` mm),
- * and it never lies on one. Where another piece is in its way, it lies against the side of that piece that is nearest to the pointer.
+ * and it never lies on one, or closer to it than `room`. Where another piece is in its way, it lies against the side of that piece that is
+ * nearest to the pointer.
  */
-export function dragStep(boxes: readonly Box2[], piece: number, by: PieceMove, snap: number): DragStep {
+export function dragStep(boxes: readonly Box2[], piece: number, by: PieceMove, snap: number, room = PIECE_ROOM): DragStep {
   const own = boxes[piece]!;
   const others = boxes.filter((_, i) => i !== piece);
   const near = (lo: "x0" | "y0", hi: "x1" | "y1", want: number): number => {
@@ -34,9 +37,9 @@ export function dragStep(boxes: readonly Box2[], piece: number, by: PieceMove, s
     return best;
   };
   const want = { x: near("x0", "x1", by.x), y: near("y0", "y1", by.y) };
-  const free = (at: PieceMove) => others.every((o) => !boxesOverlap(moved(own, at), o, PIECE_ROOM - 1e-3));
+  const free = (at: PieceMove) => others.every((o) => !boxesOverlap(moved(own, at), o, room - 1e-3));
   /** Where it lies against the others, in whole tenths of a millimetre away from them. */
-  const against = (lo: "x0" | "y0", hi: "x1" | "y1") => others.flatMap((o) => [Math.floor((o[lo] - PIECE_ROOM - own[hi]) * 10 + 1e-3) / 10, Math.ceil((o[hi] + PIECE_ROOM - own[lo]) * 10 - 1e-3) / 10]);
+  const against = (lo: "x0" | "y0", hi: "x1" | "y1") => others.flatMap((o) => [Math.floor((o[lo] - room - own[hi]) * 10 + 1e-3) / 10, Math.ceil((o[hi] + room - own[lo]) * 10 - 1e-3) / 10]);
   const far = (at: PieceMove) => Math.hypot(at.x - by.x, at.y - by.y);
   const beside = () => [want.x, ...against("x0", "x1")].flatMap((x) => [want.y, ...against("y0", "y1")].map((y) => ({ x, y }))).filter(free).sort((p, q) => far(p) - far(q))[0];
   const to = free(want) ? want : (beside() ?? { x: 0, y: 0 });
@@ -77,6 +80,24 @@ export function pieceGaps(boxes: readonly Box2[], piece: number): PieceGap[] {
     out.push({ line: [x, Math.min(a.y1, o.y1), x, Math.max(a.y0, o.y0)], mm: dy });
   }
   return out;
+}
+
+/**
+ * Pieces that were laid out by hand (`placed`), now that each has another size: where the top left corner of each one goes. What lies right
+ * of a piece, or below it, stays as far from it as it was, so two pieces never end up on each other.
+ */
+export function spreadPieces(placed: readonly Box2[], sizes: readonly { w: number; h: number }[]): PieceMove[] {
+  const along = (lo: "x0" | "y0", hi: "x1" | "y1", side: "w" | "h"): number[] => {
+    const at: number[] = [];
+    for (const i of placed.map((_, k) => k).sort((a, b) => placed[a]![lo] - placed[b]![lo])) {
+      const own = placed[i]!;
+      const before = placed.flatMap((o, k) => (k !== i && o[hi] <= own[lo] && at[k] !== undefined ? [at[k] + sizes[k]![side] + own[lo] - o[hi]] : []));
+      at[i] = before.length > 0 ? Math.max(...before) : own[lo];
+    }
+    return at;
+  };
+  const [xs, ys] = [along("x0", "x1", "w"), along("y0", "y1", "h")];
+  return placed.map((_, i) => ({ x: xs[i]!, y: ys[i]! }));
 }
 
 /**

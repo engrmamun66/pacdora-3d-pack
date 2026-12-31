@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Box2, FoldSetup } from "@packaging/dieline-engine";
 import type { ImportedDieline } from "@packaging/svg-import";
-import { carryWindows, dragStep, pieceGaps, placedSheet, startOnSheet } from "./piece-drag";
+import { BOARD_ROOM, carryWindows, dragStep, pieceGaps, placedSheet, spreadPieces, startOnSheet } from "./piece-drag";
 
 const box = (x0: number, y0: number, w: number, h: number): Box2 => ({ x0, y0, x1: x0 + w, y1: y0 + h });
 /** The main body, and a lid 20 mm to its right that starts 10 mm lower. */
@@ -10,6 +10,11 @@ const boxes = [box(0, 0, 100, 80), box(120, 10, 60, 50)];
 describe("dragging a piece on the sheet", () => {
   it("goes with the pointer, in tenths of a millimetre", () => {
     expect(dragStep(boxes, 1, { x: 33.333, y: 20.06 }, 0)).toEqual({ by: { x: 33.3, y: 20.1 }, inLine: [] });
+  });
+
+  it("keeps the room that is asked for", () => {
+    expect(dragStep(boxes, 1, { x: -18, y: 0 }, 0).by.x).toBe(-18);
+    expect(dragStep(boxes, 1, { x: -18, y: 0 }, 0, BOARD_ROOM).by.x).toBe(-10);
   });
 
   it("snaps in line with the other piece", () => {
@@ -61,5 +66,20 @@ describe("dragging a piece on the sheet", () => {
     const next = carryWindows([a, b], sheet(100), sheet(130));
     expect(next[0]).toBe(a);
     expect(next[1]).toEqual({ ...b, cx: 155 });
+  });
+});
+
+describe("pieces that were laid out by hand, at another size", () => {
+  const size = (b: Box2) => ({ w: b.x1 - b.x0, h: b.y1 - b.y0 });
+  /** A tray, a lid under it that starts a bit further right, and a strip right of both. */
+  const placed = [box(0, 0, 100, 80), box(20, 95, 100, 60), box(140, 40, 30, 100)];
+
+  it("lie where they were put at the size they were drawn", () => {
+    expect(spreadPieces(placed, placed.map(size))).toEqual([{ x: 0, y: 0 }, { x: 20, y: 95 }, { x: 140, y: 40 }]);
+  });
+
+  it("stay as far from what is above and left of them, bigger or smaller", () => {
+    expect(spreadPieces(placed, [{ w: 300, h: 200 }, { w: 300, h: 60 }, { w: 30, h: 100 }])).toEqual([{ x: 0, y: 0 }, { x: 20, y: 215 }, { x: 340, y: 40 }]);
+    expect(spreadPieces(placed, [{ w: 50, h: 40 }, { w: 50, h: 30 }, { w: 15, h: 50 }])).toEqual([{ x: 0, y: 0 }, { x: 20, y: 55 }, { x: 90, y: 40 }]);
   });
 });

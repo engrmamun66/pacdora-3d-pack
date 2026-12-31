@@ -1,5 +1,6 @@
-import { pieceRoots, restOf, validateFoldSetup, type DielineGeometry, type FoldPart, type FoldPartSpec, type FoldSetup, type Hinge, type Panel } from "@packaging/dieline-engine";
+import { hasPieceMoves, pieceBoxes, pieceRoots, restOf, validateFoldSetup, type DielineGeometry, type FoldPart, type FoldPartSpec, type FoldSetup, type Hinge, type Panel, type PieceMove, type Vec2 } from "@packaging/dieline-engine";
 import { pieceDrawings, type FlatDielineData, type PieceDrawing } from "@packaging/svg-import";
+import { spreadPieces } from "./piece-drag";
 import { boardAt, boardBox, boxOf, layBoards, readBoards, type Board, type BoardLayout, type PieceBoards } from "./rigid-boards";
 import { closeCorners } from "./rigid-corners";
 import { biggest, PAPERS, planBox, rowOf, type RigidPlan } from "./rigid-plan";
@@ -18,7 +19,7 @@ export { closeBridges } from "./rigid-boards";
 export const RIGID_THICKNESS = 2;
 
 export interface RigidBox {
-  /** The boards, laid out as in the Merged view, with their folds. Only what the 3D view needs is filled in. */
+  /** The boards, laid out as in the Merged view or where the admin moved them, with their folds. Only what the 3D view needs is filled in. */
   geo: DielineGeometry;
   thickness: number;
   /** Fold amount (0..1) at which the box stands open: a lid beside its box, a cover not closed yet. 0 = it has no such moment. */
@@ -26,7 +27,7 @@ export interface RigidBox {
   /** The panel to point at for a piece (by its number in the file, from 0): the biggest one of its board, or of the board a paper lies on. */
   panelOf: ReadonlyMap<number, string>;
   /** Where the papers go: the part of the sheet (mm) each one is, and its place on the boards of `geo`. */
-  prints: { side: "outside" | "inside"; x: number; y: number; w: number; h: number; toX: number; toY: number; mirror: "x" | "y" | null; /** The board it lies on. */ board: { x0: number; y0: number; x1: number; y1: number } }[];
+  prints: { side: "outside" | "inside"; x: number; y: number; w: number; h: number; toX: number; toY: number; mirror: "x" | "y" | null; /** The board it lies on. */ board: { x0: number; y0: number; x1: number; y1: number }; /** The board was moved and can lie close to another one: nothing of the paper is painted beside it. */ alone?: true }[];
   /** Boards and other pieces that are not in the 3D box, by their number in the file (from 0). */
   left: number[];
   /** How the boards fold and where they go, with every board of the drawing in it. */
@@ -82,9 +83,15 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
 
   const admin = own && setupFits(own, plan.setup) && validateFoldSetup(own).length === 0 ? own : null;
   const chosen = admin ?? plan.setup;
-  const folds = chosen.hinges.map((h) => ({ ...h, line: lines.get(pair(h.parentId, h.childId))! }));
+  let folds = chosen.hinges.map((h) => ({ ...h, line: lines.get(pair(h.parentId, h.childId))! }));
   const hingeOf = (h: (typeof folds)[number]): Hinge => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg, foldOrder: h.order, ...(h.earlier ? { earlier: h.earlier } : {}) });
   closeCorners(boards.flatMap((b) => b.panels), folds.map(hingeOf), thickness);
+  const moved = movedParts(chosen, new Map([...onBoard].map(([id, { panel }]) => [id, panel.poly])));
+  if (moved) {
+    const by = (id: string, p: Vec2): Vec2 => { const d = moved(id); return { x: p.x + d.x, y: p.y + d.y }; };
+    for (const { panels: own } of boards) for (const p of own) [p.poly, p.holes] = [p.poly.map((v) => by(p.id, v)), p.holes.map((h) => h.map((v) => by(p.id, v)))];
+    folds = folds.map((h) => { const d = moved(h.childId); return { ...h, line: [h.line[0] + d.x, h.line[1] + d.y, h.line[2] + d.x, h.line[3] + d.y] as const }; });
+  }
   const setup: FoldSetup = {
     ...chosen,
     panels: chosen.panels.map((p) => ({ ...p, polygon: onBoard.get(p.id)!.panel.poly.flatMap((v) => [v.x, v.y]) })),
@@ -117,12 +124,24 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
     cutBounds: bounds, bleedBounds: bounds,
   };
   const used = boards.map((b) => ({ ...b, panels: b.panels.filter((p) => shown(p.id)) })).filter((b) => b.panels.length > 0);
-  const { panelOf, prints } = papersOn(layout, pieces, used);
+  const { panelOf, prints } = papersOn(layout, pieces, used, moved);
   return { geo, thickness, openAt: openAtOf(hinges, seated), panelOf, prints, left: pieces.map((_, i) => i).filter((i) => !panelOf.has(i)), setup, by: admin ? "admin" : plan.known ? "system" : "loose" };
 }
 
-/** Which panel stands for each piece, and where the papers go on the boards. */
-function papersOn({ cells }: BoardLayout, pieces: readonly PieceDrawing[], used: readonly Board[]): Pick<RigidBox, "panelOf" | "prints"> {
+/** How far a panel is from where the layout has it, or null when the admin moved no part. `polys` = the panels as laid out now, at the size that was asked for. */
+function movedParts(setup: FoldSetup, polys: ReadonlyMap<string, readonly Vec2[]>): ((panelId: string) => PieceMove) | null {
+  if (!hasPieceMoves(setup)) return null;
+  const roots = pieceRoots(setup as unknown as Parameters<typeof pieceRoots>[0]);
+  const parts = [setup.rootId, ...(setup.parts ?? []).map((p) => p.rootId)];
+  const now = parts.map((root) => boxOf(setup.panels.filter((p) => roots.get(p.id) === root).flatMap((p) => polys.get(p.id)!)));
+  // The panels of the setup lie where the admin put them, at the size of the file.
+  const to = spreadPieces(pieceBoxes(setup), now);
+  const by = new Map(parts.map((root, i) => [root, { x: to[i]!.x - now[i]!.x0, y: to[i]!.y - now[i]!.y0 }]));
+  return (id) => by.get(roots.get(id)!)!;
+}
+
+/** Which panel stands for each piece, and where the papers go on the boards. `moved` = how far a panel is from where the layout has it. */
+function papersOn({ cells }: BoardLayout, pieces: readonly PieceDrawing[], used: readonly Board[], moved: ((panelId: string) => PieceMove) | null): Pick<RigidBox, "panelOf" | "prints"> {
   const panelOf = new Map<number, string>();
   for (const b of used) {
     for (const piece of new Set(b.panels.map((p) => p.piece))) if (!panelOf.has(piece)) panelOf.set(piece, biggest({ ...b, panels: b.panels.filter((p) => p.piece === piece) }).id);
@@ -138,11 +157,20 @@ function papersOn({ cells }: BoardLayout, pieces: readonly PieceDrawing[], used:
     numbers.forEach((i) => pieces[i]!.kind !== "board" && panelOf.set(i, stands));
     // The panels of a cover lie in a row, and the papers fit it only that way round: mirror across the row.
     const across = (rowOf(under) ?? []).some((p, i, row) => i > 0 && Math.abs(p.box.cx - row[0]!.box.cx) > 1);
-    const { x0, y0, x1, y1 } = boardBox({ group: "", folds: [], panels: lying.flatMap((b) => b.panels) });
-    for (const q of c.stack.pieces) {
-      const { kind, x, y, w, h } = q.piece;
-      if (kind !== "outside" && kind !== "inside") continue;
-      prints.push({ side: kind, x, y, w, h, toX: q.x + c.x - c.box.x, toY: q.y + c.y - c.box.y, mirror: kind === "outside" ? null : across ? "y" : "x", board: { x0, y0, x1, y1 } });
+    // Parts on one paper that were moved each take their own piece of it along.
+    const spots = new Map<string, { by: PieceMove; panels: Board["panels"] }>();
+    for (const p of lying.flatMap((b) => b.panels)) {
+      const by = moved?.(p.id) ?? { x: 0, y: 0 };
+      const key = `${by.x.toFixed(3)} ${by.y.toFixed(3)}`;
+      spots.set(key, { by, panels: [...(spots.get(key)?.panels ?? []), p] });
+    }
+    for (const { by, panels } of spots.values()) {
+      const { x0, y0, x1, y1 } = boardBox({ group: "", folds: [], panels });
+      for (const q of c.stack.pieces) {
+        const { kind, x, y, w, h } = q.piece;
+        if (kind !== "outside" && kind !== "inside") continue;
+        prints.push({ side: kind, x, y, w, h, toX: q.x + c.x - c.box.x + by.x, toY: q.y + c.y - c.box.y + by.y, mirror: kind === "outside" ? null : across ? "y" : "x", board: { x0, y0, x1, y1 }, ...(moved ? { alone: true as const } : {}) });
+      }
     }
   }
   return { panelOf, prints };

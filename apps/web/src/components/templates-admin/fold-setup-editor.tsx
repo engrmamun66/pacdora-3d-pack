@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
 import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setTarget, shiftPart, takePlace } from "@/lib/assembly-edit";
-import { carryWindows, dragStep, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
+import { BOARD_ROOM, carryWindows, dragStep, PIECE_ROOM, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { rigidStops, type RigidBox } from "@/lib/rigid-box";
 import { notify } from "@/lib/notify";
@@ -144,7 +144,7 @@ export function FoldSetupEditor({
   watermark = null,
   boards = null,
 }: {
-  /** Given, this is a split template: `fold` is the setup of its boards, and `flat` their outlines. Keep it the same while the drawing is. */
+  /** Given, this is a split template: `fold` is the setup of its boards, and `flat` their outlines, before any was moved. Keep it the same while the drawing is. */
   boards?: BoardsMode | null;
   /** The watermark of the admin settings, shown on the 3D box; null = switched off. */
   watermark?: WatermarkSpec | null;
@@ -440,7 +440,8 @@ export function FoldSetupEditor({
   const turnedFrom = useRef<ViewSettings | null>(null);
   const lookFromBelow = (smooth: boolean) => {
     const h = view.current;
-    if (boards || !h || h.isKeepView()) return; // the boards of a split template are seen from above, where they are put together
+    // The boards of a split template are seen from above, where they are put together, but as the drawing has them while they are moved in it.
+    if ((boards && !asSheet) || !h || h.isKeepView()) return;
     const now = h.getView();
     if (!now || now.elevationDeg <= -60) return; // already below
     turnedFrom.current = now;
@@ -448,15 +449,16 @@ export function FoldSetupEditor({
     if (smooth) h.setViewSmooth(to);
     else h.setView(to);
   };
+  const lookBack = () => {
+    const now = turnedFrom.current && view.current?.getView();
+    if (now) view.current!.setViewSmooth({ ...turnedFrom.current!, progress: now.progress });
+    turnedFrom.current = null;
+  };
   useEffect(() => {
     if (wasFlat.current === flatNow) return;
     wasFlat.current = flatNow;
     if (flatNow) lookFromBelow(true);
-    else if (turnedFrom.current && view.current) {
-      const now = view.current.getView();
-      if (now) view.current.setViewSmooth({ ...turnedFrom.current, progress: now.progress });
-      turnedFrom.current = null;
-    }
+    else lookBack();
   });
   // A sheet that is already open when the preview first appears (its start view or a fold amount of 0) is turned at once.
   const onViewReady = () => {
@@ -538,8 +540,9 @@ export function FoldSetupEditor({
 
   /** The lines of the sheet, each with its piece: where they are now, also during a drag. */
   const lines = useMemo(() => ({ cut: placeLines(flat.cut, live), crease: placeLines(flat.crease, live) }), [flat, live]);
-  const movable = useMemo(() => !boards && !stale && canMovePieces(flat as FlatDieline, fold), [boards, stale, flat, fold]);
+  const movable = useMemo(() => !stale && canMovePieces(flat as FlatDieline, fold), [stale, flat, fold]);
   const moving = tool === "move" && movable;
+  const room = boards ? BOARD_ROOM : PIECE_ROOM;
   if (tool === "move" && !movable) setTool(null);
   if (!moving && (drag || held !== null)) {
     setDrag(null);
@@ -559,7 +562,7 @@ export function FoldSetupEditor({
     baseRef.current = base;
   });
   // Of the file: moving a piece is not a different sheet.
-  const boundsKey = useMemo(() => Object.values(boundsOf(flat.cut)).join("|"), [flat]);
+  const boundsKey = useMemo(() => Object.values(boundsOf(flat.cut)).map((v) => v.toFixed(2)).join("|"), [flat]);
   const [seenBounds, setSeenBounds] = useState(boundsKey);
   if (seenBounds !== boundsKey) {
     setSeenBounds(boundsKey);
@@ -642,7 +645,7 @@ export function FoldSetupEditor({
       const by = { x: (m.clientX - from.x) * unit, y: (m.clientY - from.y) * unit };
       if (!dragged.current && Math.hypot(by.x, by.y) < 3 * unit) return;
       dragged.current = true;
-      now = dragStep(still, piece, by, SNAP_PX * unit);
+      now = dragStep(still, piece, by, SNAP_PX * unit, room);
       setDrag({ piece, ...now });
     };
     const end = (keep: boolean) => {
@@ -681,7 +684,7 @@ export function FoldSetupEditor({
     if (!fold || held === null || drag || (!x && !y) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTyping(e.target) || (e.target instanceof HTMLElement && e.target.closest("input, [role='slider'], [role='tablist'], [role='separator'], [role='menu'], dialog"))) return;
     e.preventDefault();
     const step = e.shiftKey ? 10 : 1;
-    const next = movePiece(fold, held, dragStep(pieceBoxes(fold), held, { x: x! * step, y: y! * step }, 0).by);
+    const next = movePiece(fold, held, dragStep(pieceBoxes(fold), held, { x: x! * step, y: y! * step }, 0, room).by);
     if (next !== fold) keepMove(next);
   });
   useEffect(() => {
@@ -731,7 +734,9 @@ export function FoldSetupEditor({
     if (on) {
       foldedAt.current = progress;
       if (progress > 0) foldTo(0);
+      else lookFromBelow(true);
     } else if (flatNow && foldedAt.current > 0) foldTo(foldedAt.current);
+    else if (boards) lookBack();
   });
   useEffect(() => {
     if (wasMoving.current === moving) return;

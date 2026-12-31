@@ -1,7 +1,11 @@
+import { BOARD_ROOM } from "./piece-drag";
 import { boxOf } from "./rigid-boards";
 import type { RigidBox } from "./rigid-box";
 
 type PaintPaper = ((c: CanvasRenderingContext2D, w: number, h: number, pxPerMm: number) => void) | undefined;
+
+/** A paper is painted this far (mm) past the edge of a board that can lie close to another one: half of the room there always is between two. */
+const BESIDE = BOARD_ROOM / 2;
 
 /** Part of a sheet (mm) a picture covers. */
 interface Rect {
@@ -80,6 +84,12 @@ export function rigidPictures(box: RigidBox, art: HTMLCanvasElement, rect: Rect,
       if (p.side !== side) continue;
       const [w, h] = [p.w * px, p.h * px];
       c.save();
+      if (p.alone) {
+        const { x0, y0, x1, y1 } = p.board;
+        c.beginPath();
+        c.rect((x0 - BESIDE - to.minX) * px, (y0 - BESIDE - to.minY) * px, (x1 - x0 + 2 * BESIDE) * px, (y1 - y0 + 2 * BESIDE) * px);
+        c.clip();
+      }
       c.translate((p.toX - to.minX) * px, (p.toY - to.minY) * px);
       // An inside paper is drawn as its printed side is seen; the board is seen from its other side.
       if (p.mirror === "x") c.transform(-1, 0, 0, 1, w, 0);
