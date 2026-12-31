@@ -330,7 +330,7 @@ export function FoldSeamsDialog({
       <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
         <p className="max-w-xl text-xs text-muted-foreground">Apply finds the panels again with these slits. Panel names and kinds, fold steps, directions and angles you changed go back to what is detected. Window holes are kept.</p>
         <div className="flex gap-2">
-          <Button type="button" variant="destructive" onClick={() => ref.current?.close()}>Cancel</Button>
+          <Button type="button" variant="cancel" onClick={() => ref.current?.close()}>Cancel</Button>
           <Button type="button" variant="dark" disabled={!changed} onClick={() => {
             onApply(selected.map((s) => [...s]));
             ref.current?.close();

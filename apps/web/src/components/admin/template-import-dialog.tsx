@@ -126,7 +126,7 @@ export function TemplateImportButton() {
                 />
               </label>
               {step.error ? <p role="alert" className="text-sm text-destructive">{step.error}</p> : null}
-              <Footer><Button type="button" variant="destructive" onClick={() => dialog.current?.close()}>Cancel</Button></Footer>
+              <Footer><Button type="button" variant="cancel" onClick={() => dialog.current?.close()}>Cancel</Button></Footer>
             </>
           ) : step.kind === "reading" ? (
             <p role="status" className="py-6 text-center text-sm text-muted-foreground">Reading the file…</p>
@@ -196,7 +196,7 @@ function Review({ items, chosen, onChoose, onCancel, onSend }: { items: Item[]; 
         {used > 0 ? <p className="text-sm text-amber-700">{plural(used, "client project")} on this site use templates that will be replaced. They get the new drawing.</p> : null}
       </div>
       <Footer>
-        <Button type="button" variant="destructive" onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="cancel" onClick={onCancel}>Cancel</Button>
         <Button type="button" disabled={picked.length === 0} onClick={() => onSend(picked)}>Import {plural(picked.length, "template")}</Button>
       </Footer>
     </>

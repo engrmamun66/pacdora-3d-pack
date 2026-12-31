@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Link2, Pencil, Trash2 } from "lucide-react";
 import { deleteClientProject, renameClientProject } from "@/app/doraadmin/client-project-actions";
+import { cancelLook } from "@/components/ui/button";
 import { confirmAction } from "@/lib/confirm";
 import { notify } from "@/lib/notify";
 
@@ -90,7 +91,7 @@ export function ClientProjectActions({ id, name, links }: { id: string; name: st
           <h2 id={`rename-${id}`} className="text-base font-semibold">Rename project</h2>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={100} autoFocus aria-label="Project name" className="h-9 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => dialog.current?.close()} className="h-9 rounded-lg border border-red-600 bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-700">Cancel</button>
+            <button type="button" onClick={() => dialog.current?.close()} className={`h-9 rounded-lg px-3 text-sm font-medium ${cancelLook}`}>Cancel</button>
             <button type="submit" disabled={!draft.trim()} className="h-9 rounded-lg border border-black bg-black px-3 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50">Save</button>
           </div>
         </form>

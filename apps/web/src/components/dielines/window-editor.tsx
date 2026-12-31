@@ -25,6 +25,7 @@ import {
   type WindowSpec,
 } from "@packaging/dieline-engine";
 import { dielineViewBox, renderDielineSvg } from "@packaging/render-svg";
+import { cancelLook } from "@/components/ui/button";
 import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { svgDataUrl } from "@/lib/dieline-preview";
 import { FoldPreview } from "./side-cards";
@@ -1047,7 +1048,7 @@ export function WindowEditor({
         </div>
         <div className="ml-auto flex items-center gap-2">
           {bad ? <span role="status" className="hidden text-xs text-destructive sm:block">{result.problems.length} {result.problems.length === 1 ? "window does" : "windows do"} not fit</span> : null}
-          <button type="button" onClick={onCancel} className="inline-flex h-8 items-center rounded-lg border border-red-600 bg-red-600 text-white hover:bg-red-700 px-3 text-[13px] font-medium">Cancel</button>
+          <button type="button" onClick={onCancel} className={`inline-flex h-8 items-center rounded-lg px-3 text-[13px] font-medium ${cancelLook}`}>Cancel</button>
           <button
             type="button"
             disabled={bad}

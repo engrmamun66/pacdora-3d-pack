@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FilePlus2, RefreshCw } from "lucide-react";
 import type { SavedOfTemplate } from "@/app/(app)/projects/actions";
+import { cancelLook } from "@/components/ui/button";
 import { firstFree, isProjectSlug, projectSlug } from "@/lib/project-slug";
 
 type Result = { ok: boolean; message: string | null };
@@ -132,7 +133,7 @@ function SaveChoiceForm({ existing, name, onClose, onOverwrite, onSaveNew }: { e
         </label>
         {problem || error ? <p role="alert" className="text-sm text-destructive">{error ?? problem}</p> : null}
         <div className="flex justify-end gap-2">
-          <button type="button" disabled={busy !== null} onClick={onClose} className="inline-flex h-9 items-center rounded-lg border border-red-600 bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">Cancel</button>
+          <button type="button" disabled={busy !== null} onClick={onClose} className={`inline-flex h-9 items-center rounded-lg px-4 text-sm font-medium disabled:opacity-50 ${cancelLook}`}>Cancel</button>
           <button type="submit" disabled={busy !== null || problem !== null} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black bg-black px-4 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50">
             <FilePlus2 className="size-4" aria-hidden /> {busy === "new" ? "Saving…" : "Save as new template"}
           </button>

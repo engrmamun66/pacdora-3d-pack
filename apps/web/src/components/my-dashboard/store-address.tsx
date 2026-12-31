@@ -3,12 +3,11 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, Pencil, X } from "lucide-react";
+import { cancelLook } from "@/components/ui/button";
 import { notify } from "@/lib/notify";
 import { MAX_STORE_SLUG, MIN_STORE_SLUG, isStoreSlug, typedStoreSlug } from "@/lib/store-slug";
 import { checkMyStoreSlug, saveMyStoreSlug } from "@/app/(dash)/my-dashboard/portal-actions";
 import type { StoreSlugCheck } from "@/server/store-address";
-
-const btn = "inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 /**
  * The address of the Client's shop page, with a pencil to change the name in it. While they type, the server says whether the name is
@@ -106,7 +105,7 @@ export function StoreAddress({ origin, name }: { origin: string; name: string })
           {checking || saving ? <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden /> : problem ? <X className="size-4 shrink-0 text-destructive" aria-hidden /> : check?.state === "free" ? <Check className="size-4 shrink-0 text-emerald-600" aria-hidden /> : null}
         </label>
         <button type="submit" disabled={!valid || same || saving || problem !== null} className="cta inline-flex h-9 items-center rounded-lg px-4 text-sm font-medium disabled:opacity-50">{saving ? "Saving…" : "Save"}</button>
-        <button type="button" onClick={close} disabled={saving} className={btn}>Cancel</button>
+        <button type="button" onClick={close} disabled={saving} className={`inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium focus-visible:ring-2 disabled:opacity-50 ${cancelLook}`}>Cancel</button>
       </div>
       <p id="store-address-note" role="status" className={`text-xs ${problem ? "text-destructive" : check?.state === "free" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>{note}</p>
       {check?.state === "taken" && check.ideas.length > 0 ? (

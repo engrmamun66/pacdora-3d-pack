@@ -329,7 +329,7 @@ export function QuickSortBar({
             <Plus className="size-4" aria-hidden /> Add step
           </Button>
           <Button type="button" variant="dark" size="sm" disabled={idle} onClick={onClear} title="Remove every line and step"><Trash2 className="size-4" aria-hidden /> Clear</Button>
-          <Button type="button" variant="destructive" size="sm" onClick={onCancel}>Cancel</Button>
+          <Button type="button" variant="cancel" size="sm" onClick={onCancel}>Cancel</Button>
           <Button type="button" variant="dark" size="sm" disabled={!items.length} onClick={onApply}>Apply</Button>
         </div>
       </div>

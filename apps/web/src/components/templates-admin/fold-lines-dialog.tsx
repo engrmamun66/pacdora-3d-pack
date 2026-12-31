@@ -335,7 +335,7 @@ export function FoldLinesDialog({
         <p className="text-xs text-muted-foreground" aria-live="polite">{changedIds.length === 0 ? "No line is changed yet." : `${changedIds.length} ${changedIds.length === 1 ? "line" : "lines"} changed. After Apply, press Detect again.`}</p>
         <div className="flex gap-2">
           <Button type="button" variant="dark" disabled={changedIds.length === 0} onClick={() => setEdits({})}>Reset all</Button>
-          <Button type="button" variant="destructive" onClick={() => ref.current?.close()}>Cancel</Button>
+          <Button type="button" variant="cancel" onClick={() => ref.current?.close()}>Cancel</Button>
           <Button
             type="button"
             variant="dark"

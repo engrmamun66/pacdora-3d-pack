@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Folder, Pencil, Tag, Trash2, X } from "lucide-react";
 import { createCategory, createTag, deleteCategory, deleteTag, renameCategory, renameTag, type MyResult } from "@/app/(dash)/my-dashboard/actions";
+import { cancelLook } from "@/components/ui/button";
 import { notify } from "@/lib/notify";
 import { confirmAction } from "@/lib/confirm";
 import type { MyLabel } from "@/server/my-templates";
@@ -141,7 +142,7 @@ export function LabelSettings({ kind, labels }: { kind: Kind; labels: Label[] })
               <input name="name" defaultValue={renaming.name} maxLength={40} required autoFocus onFocus={(e) => e.currentTarget.select()} className={input} />
             </label>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={(e) => e.currentTarget.closest("dialog")?.close()} className="h-9 rounded-lg border border-red-600 bg-red-600 text-white hover:bg-red-700 px-3 text-sm font-medium">Cancel</button>
+              <button type="button" onClick={(e) => e.currentTarget.closest("dialog")?.close()} className={`h-9 rounded-lg px-3 text-sm font-medium ${cancelLook}`}>Cancel</button>
               <button type="submit" disabled={working} className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/85 disabled:opacity-60">Save</button>
             </div>
           </form>

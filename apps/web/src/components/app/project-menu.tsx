@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CopyPlus, Menu, Pencil, Save } from "lucide-react";
 import { deleteProject } from "@/app/(app)/projects/actions";
+import { cancelLook } from "@/components/ui/button";
 import { useConfirmedSubmit } from "@/components/ui/confirm-host";
 import { authClient } from "@/lib/auth-client";
 import type { SaveAsOptions } from "@/server/projects";
@@ -226,7 +227,6 @@ function SaveAsForm({ name, options, note = "Keeps what you see now as a new tem
   const toggleTag = (id: string) => setTagIds((t) => (t.includes(id) ? t.filter((x) => x !== id) : [...t, id]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ghost = "inline-flex h-10 items-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60";
   const primary = "inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/85 disabled:cursor-not-allowed disabled:opacity-70";
   return (
     <form
@@ -291,7 +291,7 @@ function SaveAsForm({ name, options, note = "Keeps what you see now as a new tem
       ) : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
-        <button type="button" className={`${ghost} !border-red-600 !bg-red-600 !text-white hover:!bg-red-700`} disabled={busy} onClick={onDone}>Cancel</button>
+        <button type="button" className={`inline-flex h-10 items-center rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${cancelLook}`} disabled={busy} onClick={onDone}>Cancel</button>
         <button type="submit" className={primary} disabled={busy}>{busy ? "Saving…" : "Save as new template"}</button>
       </div>
     </form>

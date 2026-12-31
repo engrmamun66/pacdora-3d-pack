@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, HelpCircle } from "lucide-react";
+import { cancelLook } from "@/components/ui/button";
 import { confirmAction, registerConfirmHost, type ConfirmOptions } from "@/lib/confirm";
 
 interface Pending {
@@ -63,7 +64,7 @@ export function ConfirmHost() {
           </div>
         </div>
         <div className="flex justify-end gap-2">
-          <button type="button" autoFocus onClick={(e) => e.currentTarget.closest("dialog")?.close()} className="h-9 rounded-lg border border-red-600 bg-red-600 text-white hover:bg-red-700 px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">Cancel</button>
+          <button type="button" autoFocus onClick={(e) => e.currentTarget.closest("dialog")?.close()} className={`h-9 rounded-lg px-3 text-sm font-medium focus-visible:ring-2 focus-visible:outline-none ${cancelLook}`}>Cancel</button>
           <button
             type="button"
             onClick={(e) => {
