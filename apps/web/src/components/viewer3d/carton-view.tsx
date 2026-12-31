@@ -7,6 +7,7 @@ import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import type { DielineGeometry, WatermarkSpec } from "@packaging/dieline-engine";
 import { buildCartonModel, disposeCartonModel, type CartonModel, type TextureRect } from "@packaging/model3d";
 import { cameraToView, STANDARD_VIEW, viewToCamera, type ViewSettings } from "@/lib/view-settings";
+import { type Focus, shownView, startZoom, stepBack, storedView } from "@/lib/fold-focus";
 import { layoutInstances, layoutView, type LayoutSpec } from "@/lib/scene-layout";
 import { drawWatermark } from "@/lib/watermark-canvas";
 import { PLAIN_PAPER, type PaperPattern } from "@/lib/paper-patterns";
@@ -59,7 +60,7 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
  * sides. A lot of light from all sides and little from above: white walls are white, and a white top still shows against a white backdrop.
  */
 const STUDIO_LIGHT = { sun: 1.3, room: 0.7, overhead: 1, fill: 0.35 };
-/** In a layout that is followed while the box folds: the most the camera comes closer for pieces that lie apart. */
+/** In a layout with auto focus: the most the camera comes closer for pieces that lie apart. */
 const MAX_CLOSER = 1.35;
 /** The harder light the layout icons were drawn in. Fixed: saved icons must keep matching new ones. */
 const ICON_LIGHT = { sun: 1.75, room: 0.44, overhead: 3.2, fill: 0.5 };
@@ -140,10 +141,10 @@ export interface CartonViewProps {
   /** Keep the camera where it is when the geometry changes, also when the person did not ask for that (`setKeepView`): while something is dragged. */
   holdView?: boolean;
   /**
-   * In a layout: while the box folds, the camera steps back and turns to the middle of what is shown now, so pieces that lie apart stay in
-   * the picture. Without a layout the page does that itself (`useFollowFold`).
+   * While the box folds, the camera looks at the middle of everything that is shown and steps back as far as it takes to keep it in the
+   * picture. The turn, zoom and shift the person chose are kept on top of it. For views with the checkbox: `useAutoFocus()`. Default off.
    */
-  followLayout?: boolean;
+  autoFocus?: boolean;
   /** Called with the id of the panel under the mouse (null when none, while dragging, or when the mouse leaves). */
   onPanelHover?: (id: string | null) => void;
   /** Called with the id of the panel the person clicks (a click, not a camera drag). Not called when the click misses the box. */
@@ -188,8 +189,10 @@ export interface CartonViewHandle {
   /** The carton object currently shown (for GLB export). */
   getModelObject(): THREE.Object3D | null;
   resetView(): void;
-  /** The camera as a template view (rotation, zoom, pan) plus the current fold amount; null before the model exists. */
+  /** The camera as a view (rotation, zoom, pan) plus the current fold amount; null before the model exists. With auto focus the zoom and pan are measured against what is shown now, so the same view fits at every fold amount. */
   getView(): ViewSettings | null;
+  /** What is on screen as the starting view of a template (`initialView`), to be saved. */
+  getStartView(): ViewSettings | null;
   /** Move the camera to a view. */
   setView(v: ViewSettings): void;
   /** Glide the camera to a view over `ms` (default 600), turning by the short way round; a new call replaces a running glide. */
@@ -268,7 +271,7 @@ const FLOOR = 0.5;
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, holdView = false, followLayout = false, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, holdView = false, autoFocus = false, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -293,7 +296,10 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const progressRef = useRef(progress);
   /** The layout (an arrangement of copies), the copies added to the scene besides the main box, and the size and centre of the whole group (null = one box). */
   const layoutRef = useRef<LayoutSpec | null>(layout);
-  const followLayoutRef = useRef(followLayout);
+  /** `autoFocus` as the camera knows it: changed by its own effect, after the view on screen was read with the old value. */
+  const focused = useRef(autoFocus);
+  /** One box: the middle of all of it as it is now, and how much further back the camera is for it than for the closed box. Null in a layout, which measures its whole group. */
+  const focus = useRef<Focus | null>(null);
   /** In a layout: how much more room the box takes as it is now than the closed one (1 = it is closed). */
   const apart = useRef(1);
   const appliedLayout = useRef<LayoutSpec | null>(layout);
@@ -303,7 +309,6 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const groupBounds = useRef<{ r: number; center: [number, number, number] } | null>(null);
   useEffect(() => {
     layoutRef.current = layout;
-    followLayoutRef.current = followLayout;
     initialViewRef.current = initialView;
     onViewChangeRef.current = onViewChange;
     onUserViewRef.current = onUserView;
@@ -363,6 +368,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const gridReachGeo = useRef<unknown>(null);
   const rotationListeners = useRef(new Set<(r: Rotation) => void>());
   const rebuild = useRef<(p: number, hingeProgress?: Readonly<Record<string, number>>) => void>(() => {});
+  /** What the camera looks at in the starting view, kept until the box or that view changes. */
+  const startFocusOf = useRef<{ geo: DielineGeometry; thickness: number; progress: number; focus: Focus } | null>(null);
   /** The fold amount the model was last built at (an export rebuilds the model with the same fold). */
   const lastBuild = useRef<{ p: number; hp?: Readonly<Record<string, number>> }>({ p: progress });
   const three = useRef<{
@@ -392,6 +399,13 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const g = groupBounds.current;
     const r = Math.max(frameMm ?? Math.max(t.model.size.x, t.model.size.y, t.model.size.z), g?.r ?? 0);
     return { r, base: g ? g.center : ([0, t.model.size.y / 2, 0] as [number, number, number]) };
+  };
+
+  /** The same for the camera: with auto focus against the box as it is now, else against the closed one. */
+  const viewBase = () => {
+    const fb = frameBase();
+    const f = focus.current;
+    return fb && f && focused.current ? { r: fb.r * f.back, base: f.center } : fb;
   };
 
   /**
@@ -439,7 +453,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   /** Move the camera to a view (position, zoom, pan and roll). */
   const applyView = (v: ViewSettings) => {
     const t = three.current;
-    const fb = frameBase();
+    const fb = viewBase();
     if (!t || !fb) return;
     const { position, target } = viewToCamera(v, fb.base, fb.r);
     t.camera.position.set(...position);
@@ -448,9 +462,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     t.controls.update();
   };
 
-  const getView = (): ViewSettings | null => {
+  const getView = (fb = viewBase()): ViewSettings | null => {
     const t = three.current;
-    const fb = frameBase();
     if (!t || !fb) return null;
     const p = t.camera.position;
     const c = t.controls.target;
@@ -577,12 +590,38 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     applyShadow();
   };
 
-  /** With `followLayout`: how much closer than for a closed box the camera is, so pieces that lie apart do not look small. */
-  const closer = () => (followLayoutRef.current ? Math.min(MAX_CLOSER, Math.max(1, apart.current)) : 1);
-  /** The camera of a layout, for the box as it is now. */
-  const ownLayoutView = (spec: LayoutSpec): ViewSettings => {
-    const v = layoutView(spec, progressRef.current);
-    return { ...v, zoom: v.zoom * closer() };
+  /** What the camera looks at when the box is folded as in the starting view, whatever it is now. Null = that view shows it closed. */
+  const startFocus = (v: ViewSettings): Focus | null => {
+    if (v.progress >= 1) return null;
+    const known = startFocusOf.current;
+    if (known?.geo === geo && known.thickness === thickness && known.progress === v.progress) return known.focus;
+    const model = buildCartonModel(geo, { progress: v.progress, outsideColor, insideColor, thickness });
+    const found = rest(model).focus;
+    disposeCartonModel(model);
+    if (found) startFocusOf.current = { geo, thickness, progress: v.progress, focus: found };
+    return found;
+  };
+  /**
+   * The zoom of the view the box starts with, for the box as it is folded now. With auto focus it changes a little on the way: in a layout the
+   * camera comes closer for pieces that lie apart, so they do not look small; from a starting view close to an open box it goes back to the usual zoom.
+   */
+  const homeZoom = (): number => {
+    const spec = layoutRef.current;
+    if (spec) return spec.zoom * (focused.current ? Math.min(MAX_CLOSER, Math.max(1, apart.current)) : 1);
+    const v = initialViewRef.current;
+    if (!v || !focused.current) return v?.zoom ?? 1;
+    const open = startFocus(v);
+    const fb = frameBase();
+    if (!open || !fb) return v.zoom;
+    return startZoom(v.zoom, shownView(v, fb, open).zoom, open.back, Math.abs(lastBuild.current.p - v.progress) < 0.005 ? open.back : (focus.current?.back ?? 1));
+  };
+  /** The view the box starts with and "reset view" returns to. Null = the standard one. */
+  const homeView = (): ViewSettings | null => {
+    if (layoutRef.current) return { ...layoutView(layoutRef.current, progressRef.current), zoom: homeZoom() };
+    const v = initialViewRef.current;
+    const open = v && focused.current ? startFocus(v) : null;
+    const fb = frameBase();
+    return v && open && fb ? { ...shownView(v, fb, open), zoom: homeZoom() } : v;
   };
 
   const frame = () => {
@@ -595,8 +634,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     t.controls.target.set(...(fb?.base ?? [0, t.model.size.y / 2, 0]));
     fitBounds();
     t.controls.update();
-    if (layoutRef.current) applyView(ownLayoutView(layoutRef.current));
-    else if (initialViewRef.current) applyView(initialViewRef.current);
+    const to = homeView() ?? (focused.current ? getView(fb) : null); // the standard view was just set for the closed box
+    if (to) applyView(to);
     notifyRotation();
   };
 
@@ -664,10 +703,18 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
    * The height of `obj` that belongs on the floor: its lowest point, but never far under the base. The base of a box lies on the
    * floor all the time; a flap that swings below it for a moment while folding must not lift the whole box.
    */
-  const restingHeight = (obj: THREE.Object3D, whole: THREE.Box3) => {
-    const base = three.current?.model?.base;
+  const restingHeight = (obj: THREE.Object3D, whole: THREE.Box3, base = three.current?.model?.base) => {
     const panel = base ? obj.getObjectByName(base.panelId) : undefined;
     return base && panel ? Math.max(whole.min.y, new THREE.Box3().setFromObject(panel).min.y - base.under * Math.max(obj.scale.x, obj.scale.y, obj.scale.z)) : whole.min.y;
+  };
+  /** How far one box, standing at the origin, is lifted to rest on the floor, and what auto focus then looks at. */
+  const rest = (m: CartonModel): { lift: number; focus: Focus | null } => {
+    m.object.updateMatrixWorld(true);
+    const now = new THREE.Box3().setFromObject(m.object);
+    const low = restingHeight(m.object, now, m.base);
+    const lift = Number.isFinite(low) ? FLOOR - low : m.size.y / 2 + FLOOR;
+    const c = now.getCenter(new THREE.Vector3());
+    return { lift, focus: now.isEmpty() ? null : { center: [c.x, c.y + lift - FLOOR, c.z], back: stepBack(now.getSize(new THREE.Vector3()).length(), m.size.length()) } };
   };
   const placeLayoutOnly = () => {
     const t = three.current;
@@ -691,10 +738,10 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       // base (the closed box reaches under the flat sheet) a height taken from the closed box would leave the flat sheet
       // floating in the air. The resting height moves smoothly while folding, so nothing jumps.
       m.object.position.set(0, 0, 0);
-      m.object.updateMatrixWorld(true);
-      const low = restingHeight(m.object, new THREE.Box3().setFromObject(m.object));
-      m.object.position.set(0, Number.isFinite(low) ? FLOOR - low : m.size.y / 2 + FLOOR, 0);
+      const { lift, focus: at } = rest(m);
+      m.object.position.set(0, lift, 0);
       groupBounds.current = null;
+      focus.current = at;
       return;
     }
     aim(m.object, { yawDeg: 0, pitchDeg: 0, rollDeg: 0, scale: 1 });
@@ -788,6 +835,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const size = whole.getSize(new THREE.Vector3());
     const c = whole.getCenter(new THREE.Vector3());
     groupBounds.current = { r: Math.max(size.x, size.y, size.z), center: [c.x, c.y, c.z] };
+    focus.current = null;
   };
 
   /** Put the blink overlays on the panel named in `blinkId` (after the model changed, or the choice did). */
@@ -926,7 +974,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       const k = Math.min(1, (now - t0) / ms);
       const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
       const az = from.azimuthDeg + turn * e;
-      applyView({ ...to, azimuthDeg: ((((az + 180) % 360) + 360) % 360) - 180, elevationDeg: mix(from.elevationDeg, to.elevationDeg, e), rollDeg: mix(from.rollDeg, to.rollDeg, e), zoom: mix(from.zoom, to.zoom, e), panX: mix(from.panX, to.panX, e), panY: mix(from.panY, to.panY, e), progress: from.progress });
+      applyView({ ...to, azimuthDeg: ((((az + 180) % 360) + 360) % 360) - 180, elevationDeg: mix(from.elevationDeg, to.elevationDeg, e), rollDeg: mix(from.rollDeg, to.rollDeg, e), zoom: mix(from.zoom, to.zoom, e), panX: mix(from.panX, to.panX, e), panY: mix(from.panY, to.panY, e), panZ: mix(from.panZ, to.panZ, e), progress: from.progress });
       moveAnim.current = k < 1 ? requestAnimationFrame(step) : null;
     };
     moveAnim.current = requestAnimationFrame(step);
@@ -1480,7 +1528,14 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     getModelObject: () => three.current?.model?.object ?? null,
     popLabel,
     resetView: frame,
-    getView,
+    getView: () => getView(),
+    getStartView: () => {
+      const fb = frameBase();
+      const f = focus.current;
+      if (!fb || !f || progressRef.current >= 1) return getView(fb);
+      const v = getView({ r: fb.r * f.back, base: f.center });
+      return v && storedView(v, fb, f);
+    },
     setView: (v) => applyView(v),
     setViewSmooth: (v, ms = 600) => smoothTo(v, ms),
     setGridVisible: (on) => {
@@ -1939,9 +1994,6 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const relief = t.relief.tex;
     // With the view kept, note where the camera is (measured against the box that is still shown) before the box is replaced.
     const kept = (keepView.current || holdView || heldView.current) && lastGeo.current !== geo ? getView() : null;
-    // The same view, measured against the boxes as they are now and then as they will be.
-    const followed = followLayout && t.model && layoutRef.current && appliedLayout.current === layoutRef.current && lastGeo.current === geo ? getView() : null;
-    const wasCloser = closer();
     const markKey = [geo, thickness, outsideColor, insideColor];
     if (!marks.current || marks.current.key.some((k, i) => k !== markKey[i])) {
       marks.current?.lines.dispose();
@@ -1950,6 +2002,9 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     }
     marks.current.lines.wear(texture && textureRect ? outsideTex : null, texture && textureRect && insideArt ? insideTex : null, sheet);
     const build = (p: number, hingeProgress?: Readonly<Record<string, number>>) => {
+      // Auto focus: the same view, measured against what is shown now and then against what will be.
+      const followed = focused.current && t.model && appliedLayout.current === layoutRef.current && lastGeo.current === geo ? getView() : null;
+      const zoomWas = followed ? homeZoom() : 1;
       lastBuild.current = { p, ...(hingeProgress ? { hp: hingeProgress } : {}) };
       if (t.model) {
         for (const m of blinkMeshes.current) m.parent?.remove(m); // shared geometry and materials stay alive
@@ -1974,6 +2029,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       t.scene.add(t.model.object);
       growGrid(geo);
       placeLayout();
+      if (followed) applyView({ ...followed, zoom: (followed.zoom / zoomWas) * homeZoom() });
       applyBlink();
     };
     build(progress);
@@ -1989,8 +2045,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         applyView(kept);
         notifyRotation();
       }
-    } else if (followed) applyView({ ...followed, zoom: (followed.zoom / wasCloser) * closer() });
-  // `frame` only reads frameMm, which stays constant for the life of a view. `followLayout` says what a change does, it is none itself.
+    }
+  // `frame` only reads frameMm, which stays constant for the life of a view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo, texture, textureRect, insideArt, progress, onlyHinges, onlyParts, outsideColor, insideColor, thickness, watermark, boardEdge?.color, boardEdge?.flute, boardEdge?.wrapped, paper]);
 
@@ -2012,13 +2068,25 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       const sameBoxes = before && JSON.stringify(before.items) === JSON.stringify(layout.items) && JSON.stringify(before.mirror) === JSON.stringify(layout.mirror);
       const there = now && sameTurn(now.azimuthDeg, layout.azimuthDeg) && Math.abs(now.elevationDeg - layout.elevationDeg) < 1.5 && Math.abs(now.zoom / layout.zoom - 1) < 0.02;
       if (sameBoxes && there) return;
-      smoothTo(ownLayoutView(layout), 700);
     }
-    else if (initialViewRef.current) smoothTo(initialViewRef.current, 700);
-    else smoothTo({ ...STANDARD_VIEW, progress: progressRef.current }, 700);
+    smoothTo(homeView() ?? { ...STANDARD_VIEW, progress: progressRef.current }, 700);
   // The helpers only read refs and three.current.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout]);
+
+  // Auto focus switched on: glide to the middle of what is shown, all of it in the picture; the turn of the camera stays. Off: the camera stays where it is.
+  useEffect(() => {
+    if (focused.current === autoFocus) return;
+    if (moveAnim.current !== null) cancelAnimationFrame(moveAnim.current); // its steps are measured the other way
+    moveAnim.current = null;
+    focused.current = autoFocus;
+    const now = autoFocus ? getView() : null;
+    if (!now) return;
+    const { zoom, panX, panY, panZ } = homeView() ?? STANDARD_VIEW;
+    smoothTo({ ...now, zoom: Math.min(now.zoom, zoom), panX, panY, panZ }, 500);
+  // The helpers only read refs and three.current.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFocus]);
 
   return <div ref={host} className={className} data-testid="carton-3d" />;
 });

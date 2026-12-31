@@ -6,7 +6,7 @@ import type { DielineGeometry, WatermarkSpec } from "@packaging/dieline-engine";
 import { ILLUSTRATOR_PROFILES } from "@packaging/render-print/profiles";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { boardLookOf } from "@/lib/board-look";
-import { useFollowFold } from "@/components/viewer3d/follow-fold";
+import { useAutoFocus } from "@/components/viewer3d/auto-focus";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
@@ -123,7 +123,7 @@ export function FoldPreview({
   const look = wrapped ? { inside: color, edge: color, flute: false } : boardLookOf(materialId);
   const paper = usePaperPattern(materialId, pattern);
   const anim = useRef<number | null>(null);
-  const { frame } = useFollowFold(viewRef, geo, progress, stops !== undefined);
+  const autoFocus = useAutoFocus();
   const glide = (from: number, to: number, ms: number) => {
     if (anim.current) cancelAnimationFrame(anim.current);
     let start: number | null = null;
@@ -141,10 +141,7 @@ export function FoldPreview({
   const play = () => glide(progress >= 0.99 ? 0 : progress, 1, full);
   return (
     <section aria-label="3D preview" className={`relative overflow-hidden rounded-2xl border bg-muted/40 ${large ? "flex min-h-0 flex-1 flex-col" : "shrink-0"}`}>
-      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={{ color: look.edge, flute: look.flute, wrapped }} initialView={initialView} onReady={() => {
-        if (stops) frame();
-        onReady?.();
-      }} />
+      <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={{ color: look.edge, flute: look.flute, wrapped }} initialView={initialView} autoFocus={autoFocus} {...(onReady ? { onReady } : {})} />
       <div className="flex items-center gap-2 border-t bg-background px-3 py-2 text-xs">
         {stops ? (
           <span role="group" aria-label="Show the box" className="flex rounded-md border p-0.5">
@@ -170,7 +167,7 @@ export function FoldPreview({
         <button type="button" aria-label="Play fold animation" className="flex size-7 items-center justify-center rounded-md border hover:bg-muted" onClick={play}>
           <Play className="size-3.5" />
         </button>
-        <button type="button" aria-label="Reset camera" className="flex size-7 items-center justify-center rounded-md border hover:bg-muted" onClick={frame}>
+        <button type="button" aria-label="Reset camera" className="flex size-7 items-center justify-center rounded-md border hover:bg-muted" onClick={() => viewRef.current?.resetView()}>
           <RotateCcw className="size-3.5" />
         </button>
       </div>

@@ -4,6 +4,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { ChevronUp, Rotate3d } from "lucide-react";
 import type { CartonViewHandle, Rotation } from "./carton-view";
 import { RangeSlider } from "@/components/ui/range-slider";
+import { AutoFocusToggle } from "./auto-focus-toggle";
 
 /** Small borderless field to type an angle. Commits on Enter or when leaving the field; Esc puts the old value back. */
 function AngleInput({ value, min, max, label, onCommit }: { value: number; min: number; max: number; label: string; onCommit: (v: number) => void }) {
@@ -50,7 +51,7 @@ function AngleInput({ value, min, max, label, onCommit }: { value: number; min: 
 
 /**
  * Three small sliders in the top right corner of a 3D view, folded into one icon button until the user opens them: X tilts the box up/down, Y turns it left/right, Z rolls the view sideways.
- * They follow the camera when it is dragged with the mouse, and move it when dragged.
+ * They follow the camera when it is dragged with the mouse, and move it when dragged. Under them: the auto focus.
  * The parent must be `relative` (the sliders are positioned against it).
  */
 export function RotationControls({ viewRef, className = "" }: { viewRef: RefObject<CartonViewHandle | null>; className?: string }) {
@@ -94,38 +95,39 @@ export function RotationControls({ viewRef, className = "" }: { viewRef: RefObje
     </div>
   );
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        aria-label="Show rotation controls"
-        aria-expanded={false}
-        data-tip="Rotate X / Y"
-        onClick={() => setOpen(true)}
-        className={`absolute top-2 right-2 z-10 grid size-8 place-items-center rounded-lg border bg-background/80 text-muted-foreground shadow-xs backdrop-blur transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${className}`}
-      >
-        <Rotate3d className="size-4" aria-hidden />
-      </button>
-    );
-  }
-
   return (
-    <div role="group" aria-label="Rotate the 3D view" className={`absolute top-2 right-2 z-10 flex items-start gap-1 rounded-lg border bg-background/80 py-1.5 pr-1 pl-2 text-[11px] shadow-xs backdrop-blur ${className}`}>
-      <div className="flex flex-col gap-0.5">
-        {slider("x", "tilt the box up or down", -89, 89)}
-        {slider("y", "turn the box left or right", -180, 180)}
-        {slider("z", "roll the view sideways, like tilting your head", -180, 180)}
-      </div>
-      <button
-        type="button"
-        aria-label="Hide rotation controls"
-        aria-expanded
-        data-tip="Hide"
-        onClick={() => setOpen(false)}
-        className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <ChevronUp className="size-3.5" aria-hidden />
-      </button>
+    <div className={`pointer-events-none absolute top-2 right-2 z-10 flex flex-col items-end gap-2 *:pointer-events-auto ${className}`}>
+      {open ? (
+        <div role="group" aria-label="Rotate the 3D view" className="flex items-start gap-1 rounded-lg border bg-background/80 py-1.5 pr-1 pl-2 text-[11px] shadow-xs backdrop-blur">
+          <div className="flex flex-col gap-0.5">
+            {slider("x", "tilt the box up or down", -89, 89)}
+            {slider("y", "turn the box left or right", -180, 180)}
+            {slider("z", "roll the view sideways, like tilting your head", -180, 180)}
+          </div>
+          <button
+            type="button"
+            aria-label="Hide rotation controls"
+            aria-expanded
+            data-tip="Hide"
+            onClick={() => setOpen(false)}
+            className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <ChevronUp className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label="Show rotation controls"
+          aria-expanded={false}
+          data-tip="Rotate X / Y"
+          onClick={() => setOpen(true)}
+          className="grid size-8 place-items-center rounded-lg border bg-background/80 text-muted-foreground shadow-xs backdrop-blur transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <Rotate3d className="size-4" aria-hidden />
+        </button>
+      )}
+      <AutoFocusToggle />
     </div>
   );
 }

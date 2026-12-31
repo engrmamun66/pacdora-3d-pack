@@ -9,7 +9,8 @@ import { importedStartParams } from "@/lib/imported-start";
 import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/template-view-actions";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { useFollowFold } from "@/components/viewer3d/follow-fold";
+import { useAutoFocus } from "@/components/viewer3d/auto-focus";
+import { AutoFocusCorner } from "@/components/viewer3d/auto-focus-toggle";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { paperUnder } from "@/components/viewer3d/paper";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
@@ -82,6 +83,8 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const theme = useSceneTheme();
   const [saved, setSaved] = useState<ViewSettings | null>(data.view);
   const [live, setLive] = useState<ViewSettings>(data.view ?? STANDARD_VIEW);
+  /** The same view as it would be saved (its zoom is measured in another way, see lib/fold-focus.ts). */
+  const [toSave, setToSave] = useState<ViewSettings>(live);
   const [progress, setProgress] = useState((data.view ?? STANDARD_VIEW).progress);
   const [busy, setBusy] = useState(false);
   const [clean, setClean] = useState(false); // true only while the product image is taken: the box without its watermark
@@ -97,22 +100,19 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   }, [data, windows]);
   const [startView] = useState(data.view); // the view the 3D starts with; later moves come from the camera itself
 
-  // The boards of a split template lie apart until it is closed: the camera steps back for them by itself. The saved view is without that step.
-  const { frame, own, show } = useFollowFold(ref, built.geo, progress, built.rigid !== null);
-
+  const autoFocus = useAutoFocus();
   const current: ViewSettings = { ...live, progress };
-  const dirty = !same(current, saved);
+  const dirty = !same({ ...toSave, progress }, saved);
 
   const move = (patch: Partial<ViewSettings>) => {
     const next = { ...current, ...patch };
     if ("progress" in patch) setProgress(next.progress);
-    else show(next);
+    else ref.current?.setView(next);
     setLive(next);
   };
 
   async function save() {
-    const shown = ref.current?.getView();
-    const v = shown ? own(shown) : current;
+    const v = ref.current?.getStartView() ?? toSave;
     setBusy(true);
     try {
       const r = await saveTemplateView(slug, { ...v, progress });
@@ -149,7 +149,8 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
         onDone?.();
         setProgress(STANDARD_VIEW.progress);
         setLive(STANDARD_VIEW);
-        show(STANDARD_VIEW);
+        setToSave(STANDARD_VIEW);
+        ref.current?.setView(STANDARD_VIEW);
       } else notify.error(r.message);
     } catch {
       notify.error("Could not clear the view. Please try again.");
@@ -211,12 +212,16 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               thickness={board.thickness}
               paper={paper}
               boardEdge={{ color: board.look.edge, flute: board.look.flute, wrapped: rigid !== null }}
-              {...(rigid ? { onReady: frame } : {})}
               watermark={clean ? null : watermark}
               initialView={startView}
-              onViewChange={(v) => { const mine = own(v); setLive((old) => ({ ...mine, progress: old.progress })); }}
+              autoFocus={autoFocus}
+              onViewChange={(v) => {
+                setLive((old) => ({ ...v, progress: old.progress }));
+                setToSave(ref.current?.getStartView() ?? v);
+              }}
             />
             <GridToggle viewRef={ref} />
+            <AutoFocusCorner />
           </div>
           <div className="flex items-center gap-3 border-t px-3 py-2 text-sm">
             {rigid ? (

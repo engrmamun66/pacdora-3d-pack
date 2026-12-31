@@ -16,7 +16,8 @@ import { rigidPictures } from "@/lib/rigid-art";
 import { rigidBoxOf } from "@/lib/rigid-box";
 import { importedGenerator } from "@/lib/split-sheet";
 import { useFoldRange } from "@/components/viewer3d/fold-range";
-import { useFollowFold } from "@/components/viewer3d/follow-fold";
+import { useAutoFocus } from "@/components/viewer3d/auto-focus";
+import { AutoFocusCorner } from "@/components/viewer3d/auto-focus-toggle";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
 import type { PortalScene } from "@/server/portal";
@@ -77,9 +78,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   // The Client can leave the folding out (a checkbox of the online design page): then the slider shows only how the folded pieces go together.
   const { progress, percent, setPercent, only, play } = useFoldRange(rigid?.geo ?? geo, scene.threeD.placementOnly === true, scene.initialView?.progress ?? scene.threeD.foldProgress);
   const what = only ? "Placement" : "Fold";
-  // Pieces that wait beside the box take more room than the closed box: the camera steps back for them.
-  const follows = rigid !== null || only;
-  const { frame } = useFollowFold(view, rigid?.geo ?? geo, progress, follows && !layout);
+  const autoFocus = useAutoFocus();
 
   // Ready: the box has its artwork (two frames later, so it has been drawn), or there is nothing to wait for.
   const readyRef = useRef(onReady);
@@ -104,10 +103,11 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     <div className="flex h-full flex-col">
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
       <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : sceneBackdropCss(theme) }}>
-        <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} followLayout={only} {...(follows ? { onReady: frame } : {})} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} paper={paper} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} initialView={scene.initialView} watermark={scene.watermark} />
+        <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} autoFocus={autoFocus} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} paper={paper} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />
         <DimensionTool viewRef={view} background={!backgroundUrl} />
+        {foldable ? <AutoFocusCorner /> : null}
       </div>
       <div className="flex flex-wrap items-center gap-3 border-t bg-background/80 px-3 py-2 text-xs">
         {foldable ? (
@@ -122,7 +122,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
         ) : (
           <span className="text-muted-foreground">This dieline is flat.</span>
         )}
-        <button type="button" onClick={frame} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><RotateCcw className="size-3" aria-hidden /> Reset view</button>
+        <button type="button" onClick={() => view.current?.resetView()} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><RotateCcw className="size-3" aria-hidden /> Reset view</button>
         <span className="ml-auto text-muted-foreground">Drag to turn · scroll to zoom</span>
       </div>
     </div>

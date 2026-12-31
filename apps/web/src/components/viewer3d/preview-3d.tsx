@@ -19,7 +19,7 @@ import { CaptureBar } from "./capture-bar";
 import type { RigidBox } from "@/lib/rigid-box";
 import { rigidPictures } from "@/lib/rigid-art";
 import { useFoldRange } from "./fold-range";
-import { useFollowFold } from "./follow-fold";
+import { useAutoFocus } from "./auto-focus";
 
 export type ThreeDSettings = ProjectDoc["threeD"];
 
@@ -82,8 +82,7 @@ export function Preview3D({
   const paper = usePaperPattern(board.family, pattern);
   /** Only a box with papers inside has pictures there. */
   const rigidInside = rigid ? colors.inside : "";
-  // Pieces that wait beside the box take more room than the closed box: the camera steps back for them.
-  const { frame, leave } = useFollowFold(inner, rigid?.geo ?? geo, progress, (rigid !== null || only) && !layoutId);
+  const autoFocus = useAutoFocus();
   const layout = layouts.find((l) => l.id === layoutId)?.spec ?? null;
 
   // Re-render the texture shortly after the artwork or board colour changes.
@@ -109,7 +108,6 @@ export function Preview3D({
     void _was;
     onSettings(on ? { ...rest, placementOnly: true } : rest);
     if (on) range.play(placing ?? 0);
-    else if (rigid === null) leave(400);
   };
   const what = only ? "Placement" : "Fold";
 
@@ -130,9 +128,8 @@ export function Preview3D({
         paper={paper}
         boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }}
         watermark={watermark}
-        {...(rigid ? { onReady: frame } : {})}
         layout={layout}
-        followLayout={only}
+        autoFocus={autoFocus}
         {...(onPanelHover ? { onPanelHover } : {})}
       />
       <GridToggle viewRef={inner} />
@@ -164,7 +161,7 @@ export function Preview3D({
           <button type="button" data-tip={only ? "Play how the pieces go together" : "Play the folding animation"} className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 font-medium text-primary-foreground transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => range.play()}>
             <Play className="size-3 fill-current" /> {only ? "Place" : "Fold"}
           </button>
-          <button type="button" data-tip="Reset the camera" className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={frame}>
+          <button type="button" data-tip="Reset the camera" className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => inner.current?.resetView()}>
             <RotateCcw className="size-3" /> View
           </button>
         </div>

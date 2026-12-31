@@ -81,7 +81,7 @@ Steps 1 and 2 are done once, at the size of the file (`drawnBoxOf`). Another siz
 - A tray = a board with a floor and four walls. The wall with the round holes (magnets) is turned to the flap.
 - The boards are as thick as the size fields say; 2 mm unless the file is drawn for another board.
 - Boards without a place (extra strips, frames) are in the setup as "Not in the 3D box", so the admin can bring them in.
-- The moving of a part to its place is a fold step of its own: `FoldPart.rest` in the engine (`fold-tree/types.ts`). The camera steps back while the boards lie apart (`viewer3d/follow-fold.ts`).
+- The moving of a part to its place is a fold step of its own: `FoldPart.rest` in the engine (`fold-tree/types.ts`). The camera steps back while the boards lie apart (auto focus, `CartonView`).
 
 ### How it looks
 - **Material** ("Choose material" on the dieline page) is the paper that is glued around the hard boards: `WRAP_PAPERS` in `components/dielines/units.ts`. The first one (white art paper) is what a box has until someone picks another. The thickness of the hard board is the field under the sizes; a paper does not change it. The choice is saved with the project (`template.material`), with its paper pattern (`docs/paper-patterns.md`), and the design page and the shared pages show it (`wrapOf`, `lib/board-look.ts`).
@@ -108,7 +108,7 @@ The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.t
 ### Starting 3D view and product images (admin)
 The section "Starting 3D view" of the edit page, and the camera button in the Templates list, work as for an ordinary template (`view-settings-editor.tsx`): the camera, how far the box is closed (with the buttons Flat, Open and Closed) and up to 8 product images, shown next to the dieline in the template list.
 
-- The camera steps back by itself while the boards lie apart. The saved view is without that step (`own` and `show` of `useFollowFold`), so it is right at every fold amount.
+- The camera steps back by itself while the boards lie apart (auto focus). What is saved is the view as it is on screen at that fold amount (`getStartView` of `CartonView`, `lib/fold-focus.ts`).
 - The artwork of the product images is one picture over all the outside papers as they lie on the boards (`outsideOnly`, `lib/rigid-art.ts`): it goes around the edges, the inside papers stay plain. A panel that no paper lies on gets the picture too.
 - Another front in the 3D setup turns the saved view with the box (`lib/front-view.ts`).
 

@@ -26,7 +26,7 @@ import { confirmAction } from "@/lib/confirm";
 import { QUICK_SLIDE_MS, QuickSortBar } from "./quick-sort-bar";
 import { addToStep, dropStep, foldNote, moveChip, openStepAfter, removeChip, swapSteps, type QueuedLine } from "@/lib/quick-sort";
 import type { ViewSettings } from "@/lib/view-settings";
-import { useFollowFold, type FollowFold } from "@/components/viewer3d/follow-fold";
+import { useAutoFocus } from "@/components/viewer3d/auto-focus";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
 import { pathData } from "@/lib/template-import";
@@ -339,6 +339,7 @@ export function FoldSetupEditor({
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [progress, setProgress] = useState(startView?.progress ?? 1);
   const view = useRef<CartonViewHandle>(null);
+  const autoFocus = useAutoFocus();
   // Sheet | 3D side by side (xl and up): share (%) of the width the sheet takes, set by dragging the divider between them.
   const splitBox = useRef<HTMLDivElement>(null);
   const splitDrag = useRef<number | null>(null);
@@ -358,12 +359,10 @@ export function FoldSetupEditor({
     if (startView) setProgress(startView.progress);
   }
   const cameraView = useRef(startView);
-  const followRef = useRef<FollowFold>({ show: () => {}, frame: () => {}, leave: () => {}, own: (v) => v, stepped: (v) => v });
   useEffect(() => {
     if (cameraView.current === startView) return;
     cameraView.current = startView;
-    if (startView) followRef.current.show(startView);
-    else followRef.current.frame();
+    view.current?.resetView();
   }, [startView]);
 
   // Rings of panels found by the last detection (petals around a corner, for example): one fold line of each stays open, and the admin may choose which.
@@ -444,8 +443,8 @@ export function FoldSetupEditor({
     if (boards || !h || h.isKeepView()) return; // the boards of a split template are seen from above, where they are put together
     const now = h.getView();
     if (!now || now.elevationDeg <= -60) return; // already below
-    turnedFrom.current = followRef.current.own(now);
-    const to = followRef.current.stepped({ ...turnedFrom.current, azimuthDeg: sheetDeg, elevationDeg: -89, rollDeg: 0 }); // turned with the box, so the sheet still reads as drawn
+    turnedFrom.current = now;
+    const to = { ...now, azimuthDeg: sheetDeg, elevationDeg: -89, rollDeg: 0 }; // turned with the box, so the sheet still reads as drawn
     if (smooth) h.setViewSmooth(to);
     else h.setView(to);
   };
@@ -461,7 +460,6 @@ export function FoldSetupEditor({
   });
   // A sheet that is already open when the preview first appears (its start view or a fold amount of 0) is turned at once.
   const onViewReady = () => {
-    if (boards) followRef.current.frame();
     if (flatNow) lookFromBelow(false);
   };
   // Another front, or "Turn while folding" switched, turns the box: an open sheet seen from below turns the camera with it.
@@ -542,11 +540,6 @@ export function FoldSetupEditor({
   const lines = useMemo(() => ({ cut: placeLines(flat.cut, live), crease: placeLines(flat.crease, live) }), [flat, live]);
   const movable = useMemo(() => !boards && !stale && canMovePieces(flat as FlatDieline, fold), [boards, stale, flat, fold]);
   const moving = tool === "move" && movable;
-  // Open, the boards lie apart and take more room than the closed box: the camera steps back for them, and for the pieces of any box with the Move tool.
-  const follow = useFollowFold(view, shownGeo, progress, boards !== null || moving, shownSort, boards ? undefined : 0.75);
-  useEffect(() => {
-    followRef.current = follow;
-  }, [follow]);
   if (tool === "move" && !movable) setTool(null);
   if (!moving && (drag || held !== null)) {
     setDrag(null);
@@ -738,7 +731,7 @@ export function FoldSetupEditor({
     if (on) {
       foldedAt.current = progress;
       if (progress > 0) foldTo(0);
-    } else follow.leave(flatNow && foldedAt.current > 0 ? foldTo(foldedAt.current) : 600);
+    } else if (flatNow && foldedAt.current > 0) foldTo(foldedAt.current);
   });
   useEffect(() => {
     if (wasMoving.current === moving) return;
@@ -1261,7 +1254,7 @@ export function FoldSetupEditor({
         <div className="flex min-w-0 flex-col gap-2 xl:min-w-0 xl:flex-1 xl:basis-0 xl:pl-2">
           <div className="relative overflow-hidden rounded-xl border bg-muted/40">
             {geo.geo ? (
-              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} onlyParts={strictParts} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} paper={paper} boardEdge={{ color: boardLook.edge, flute: boardLook.flute, wrapped: boards !== null }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} holdView={moving} />
+              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} onlyParts={strictParts} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} paper={paper} boardEdge={{ color: boardLook.edge, flute: boardLook.flute, wrapped: boards !== null }} initialView={startView} autoFocus={autoFocus} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} holdView={moving} />
             ) : (
               <p className="grid h-48 place-items-center px-4 text-center text-sm text-muted-foreground">{geo.error ?? "Fix the problems above to see the 3D preview."}</p>
             )}
@@ -1279,7 +1272,7 @@ export function FoldSetupEditor({
                 {boards ? null : "Closed"}
               </label>
               <button type="button" aria-label="Play the fold step by step" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={play}><Play className="size-3.5" /></button>
-              <button type="button" aria-label="Reset camera" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={() => followRef.current.frame()}><RotateCcw className="size-3.5" /></button>
+              <button type="button" aria-label="Reset camera" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={() => view.current?.resetView()}><RotateCcw className="size-3.5" /></button>
               <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap select-none">
                 <input type="checkbox" className="size-3.5 accent-primary" checked={showLabels} onChange={(e) => labelsPref.write(e.target.checked ? "on" : "off")} />
                 Show Labels
