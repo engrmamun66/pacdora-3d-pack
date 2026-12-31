@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { LoaderCircle, SquarePen, X } from "lucide-react";
 import { confirmAction } from "@/lib/confirm";
 import { ADMIN_FRAME } from "./admin-shell";
+import { markLastEdited } from "./last-edited-row";
 
 const LIST = "/doraadmin/templates";
 
@@ -17,7 +18,7 @@ export function TemplateEditModalButton({ slug, name, className }: { slug: strin
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" aria-label={`Edit ${name} in full screen`} title="Edit in full screen, over this list" aria-haspopup="dialog" className={className} onClick={() => setOpen(true)}>
+      <button type="button" aria-label={`Edit ${name} in full screen`} title="Edit in full screen, over this list" aria-haspopup="dialog" className={className} onClick={() => { markLastEdited(slug); setOpen(true); }}>
         <SquarePen className="size-4" />
       </button>
       {open ? <TemplateEditModal slug={slug} name={name} onClosed={() => setOpen(false)} /> : null}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { HeaderCheck, RowCheck } from "@/components/admin/bulk-select";
+import { LastEditedRow } from "@/components/admin/last-edited-row";
 import { PageHeader } from "@/components/admin/page-header";
 import { Pagination } from "@/components/admin/pagination";
 import { Download, Plus } from "lucide-react";
@@ -100,7 +101,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
               const thumb = t.source === "svg" ? (t.thumbnail ? svgDataUrl(t.thumbnail) : null) : tryThumbnail(t.generatorId, t.defaultParameters);
               const pictures = productImageFiles(t).length;
               return (
-                <tr key={t.id} className="border-b transition-colors last:border-0 hover:bg-muted/40 has-[[data-row-check]:checked]:bg-muted/60">
+                <LastEditedRow key={t.id} id={t.id} className="border-b transition-colors last:border-0 hover:bg-muted/40 has-[[data-row-check]:checked]:bg-muted/60">
                   <td className="py-3 pr-0 pl-4">{t.source === "svg" ? <RowCheck id={t.id} name={t.name} /> : null}</td>
                   <td className="px-4 py-3">
                     <div className="grid h-14 w-20 place-items-center overflow-hidden rounded-md border bg-white">
@@ -128,7 +129,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
                   <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs ${isPublicStatus(templateStatus(t.status)) ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>{templateStatusLabel(t.status)}</span></td>
                   <td className="px-4 py-3 whitespace-nowrap text-xs">{date(t.updatedAt)}</td>
                   <td className="px-4 py-3"><TemplateRowActions slug={t.id} name={t.name} source={t.source} status={templateStatus(t.status)} has3d={t.source === "builtin" || t.hasFold || t.splitPieces > 0} dev={str("dev") === "true"} /></td>
-                </tr>
+                </LastEditedRow>
               );
             })}
             {rows.length === 0 ? <tr><td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">No templates match.</td></tr> : null}
