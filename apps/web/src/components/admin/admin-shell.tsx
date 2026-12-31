@@ -11,11 +11,14 @@ const DrawerContext = createContext<{ close: () => void }>({ close: () => undefi
 /** Lets a nav link close the sidebar drawer on small screens. */
 export const useAdminDrawer = () => useContext(DrawerContext);
 
+/** Name of a frame that shows an admin page inside another one (template-edit-modal.tsx): only the page is shown there, without the sidebar and the top bar. */
+export const ADMIN_FRAME = "admin-page-frame";
+
 const SIDEBAR_KEY = "admin-sidebar";
 type SidebarState = "expanded" | "collapsed";
 
-// Runs before the first paint so a saved dark theme or a collapsed sidebar does not flash the other way.
-const NO_FLASH = `(function(){try{var r=document.getElementById('admin-root');if(!r)return;var t=localStorage.getItem('${THEME_KEY}');var d=t==='dark'||((!t||t==='system')&&matchMedia('(prefers-color-scheme: dark)').matches);if(d)r.classList.add('dark');r.setAttribute('data-sidebar',localStorage.getItem('${SIDEBAR_KEY}')==='collapsed'?'collapsed':'expanded')}catch(e){}})()`;
+// Runs before the first paint so a saved dark theme or a collapsed sidebar does not flash the other way, nor the sidebar in a frame.
+const NO_FLASH = `(function(){var r=document.getElementById('admin-root');if(!r)return;try{var t=localStorage.getItem('${THEME_KEY}');var d=t==='dark'||((!t||t==='system')&&matchMedia('(prefers-color-scheme: dark)').matches);if(d)r.classList.add('dark');r.setAttribute('data-sidebar',localStorage.getItem('${SIDEBAR_KEY}')==='collapsed'?'collapsed':'expanded')}catch(e){}if(window.name==='${ADMIN_FRAME}'&&window!==window.top)r.setAttribute('data-framed','')})()`;
 
 const themePref = createPref<Theme>("admin-theme", "system", (v): v is Theme => v === "light" || v === "dark" || v === "system");
 const sidebarPref = createPref<SidebarState>(SIDEBAR_KEY, "expanded", (v): v is SidebarState => v === "collapsed" || v === "expanded");
@@ -95,16 +98,16 @@ export function AdminShell({
   }, [open]);
 
   return (
-    <div id="admin-root" className="admin-shell group/shell min-h-screen" suppressHydrationWarning>
+    <div id="admin-root" className="admin-shell group/shell min-h-screen data-framed:[--admin-bar:0rem]" suppressHydrationWarning>
       <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: NO_FLASH }} />
       <a href="#admin-main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
         Skip to content
       </a>
-      <div className="md:grid md:grid-cols-[256px_minmax(0,1fr)] md:transition-[grid-template-columns] md:duration-200 md:group-data-[sidebar=collapsed]/shell:grid-cols-[72px_minmax(0,1fr)] motion-reduce:md:transition-none">
+      <div className="md:grid md:grid-cols-[256px_minmax(0,1fr)] md:transition-[grid-template-columns] md:duration-200 md:group-data-[sidebar=collapsed]/shell:grid-cols-[72px_minmax(0,1fr)] motion-reduce:md:transition-none group-data-framed/shell:block!">
         {open ? <div className="fixed inset-0 z-30 bg-black/50 md:hidden" aria-hidden onClick={() => setOpen(false)} /> : null}
         <aside
           id="admin-sidebar"
-          className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[transform,visibility] duration-200 motion-reduce:transition-none md:visible md:sticky md:top-0 md:h-screen md:w-auto md:translate-x-0 ${open ? "visible translate-x-0" : "invisible -translate-x-full"}`}
+          className={`group-data-framed/shell:hidden! fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[transform,visibility] duration-200 motion-reduce:transition-none md:visible md:sticky md:top-0 md:h-screen md:w-auto md:translate-x-0 ${open ? "visible translate-x-0" : "invisible -translate-x-full"}`}
         >
           <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-sidebar-border px-5 md:group-data-[sidebar=collapsed]/shell:justify-center md:group-data-[sidebar=collapsed]/shell:px-0">
             <div className="flex min-w-0 items-center gap-2.5 font-semibold tracking-tight text-sidebar-accent-foreground md:group-data-[sidebar=collapsed]/shell:[&>img]:max-w-9 md:group-data-[sidebar=collapsed]/shell:[&>span:last-child]:hidden">{brand}</div>
@@ -142,7 +145,7 @@ export function AdminShell({
         </aside>
 
         <div className="flex min-w-0 flex-col">
-          <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-md sm:px-6">
+          <header className="group-data-framed/shell:hidden! sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-md sm:px-6">
             <button
               type="button"
               aria-label="Open menu"
@@ -157,7 +160,7 @@ export function AdminShell({
             <ThemeToggle theme={theme} onChange={themePref.write} />
             {user}
           </header>
-          <main id="admin-main" className="mx-auto w-full max-w-[1660px] min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <main id="admin-main" className="mx-auto w-full max-w-[1660px] min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 group-data-framed/shell:max-w-none! group-data-framed/shell:pt-5!">
             {children}
           </main>
         </div>

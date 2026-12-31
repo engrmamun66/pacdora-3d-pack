@@ -44,6 +44,8 @@ const nextConfig: NextConfig = {
       { source: `/:userHash(${portal})/:linkHash/templates/:templateHash`, headers: sameOriginFrame },
       // The online design page is shown inside the admin's Template Layouts page (designs for the layout icons).
       { source: "/editor/:id", headers: sameOriginFrame },
+      // The edit page of a template opens over the admin's template list (components/admin/template-edit-modal.tsx).
+      { source: "/doraadmin/templates/:slug/edit", headers: sameOriginFrame },
     ];
   },
   cacheComponents: true,

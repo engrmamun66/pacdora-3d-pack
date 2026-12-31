@@ -216,6 +216,13 @@ describe("two pieces, with step numbers that count across them", () => {
     expect(pieceNameOf(swapped, "a")).toBe("Box");
     expect(pieceNameOf(swapped, "x")).toBe("Lid");
   });
+  it("the place each piece was moved to on the sheet stays with the piece", () => {
+    const moved: FoldSetup = { ...two, mainAt: { x: 5, y: 0 }, parts: [{ ...two.parts![0]!, at: { x: -8, y: 3 } }] };
+    const swapped = makeMain(moved, "x");
+    expect(swapped.mainAt).toEqual({ x: -8, y: 3 });
+    expect(swapped.parts![0]).toMatchObject({ rootId: "a", at: { x: 5, y: 0 } });
+    expect(makeMain({ ...moved, mainAt: undefined }, "x").parts![0]).not.toHaveProperty("at");
+  });
   it("making the other piece the main body again puts everything back", () => {
     const start: FoldSetup = { ...setMainName(two, "Box"), parts: [{ rootId: "x", name: "Lid", placement: { mode: "beside", side: "back", gap: 12, offset: { z: 5 } }, timing: "after" }] };
     const there = makeMain(start, "x");

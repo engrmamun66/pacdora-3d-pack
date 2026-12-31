@@ -5,7 +5,7 @@ import { notify } from "@/lib/notify";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { site } from "@/config/site";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   Box,
   Circle,
@@ -21,11 +21,13 @@ import {
   ChevronUp,
   Check,
   ImagePlus,
+  Loader2,
   Maximize,
   Move,
   Minus,
   Plus,
   Redo2,
+  Replace,
   Slash,
   Square,
   Trash2,
@@ -50,15 +52,17 @@ import { renameProject, saveProjectAs } from "@/app/(app)/projects/actions";
 import type { SaveAsOptions } from "@/server/projects";
 import { Preview3D, type ThreeDSettings } from "@/components/viewer3d/preview-3d";
 import type { CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { DEFAULT_OVERLAY, EditorController, type OverlayOptions, type Viewport } from "./editor-controller";
+import { DEFAULT_OVERLAY, EditorController, layerName, type OverlayOptions, type Viewport } from "./editor-controller";
 import { AutoSaver, type SaveState } from "@/lib/autosave";
-import { controlUsesKey } from "@/lib/shortcut-target";
+import { checkPictures, namePasted, uploadPicture, webPicture, webPictureUrl, type UploadedPicture } from "@/lib/picture-upload";
+import { controlUsesKey, isTyping } from "@/lib/shortcut-target";
 import { ExportDialog } from "./export-dialog";
 import { FaceColorPopup, type FaceColors } from "./face-color-popup";
 import { LayerList } from "./layer-list";
 import { UserMenuClient } from "@/components/app/user-menu-client";
 import { EditorSkeletonOverlay } from "./editor-skeleton";
-import { ArtworkPicker, canDrop, readDragged, type Dragged, type PickerLibraryItem } from "./artwork-picker";
+import { ArtworkPicker, canDrop, hasFiles, readDragged, type Dragged, type PickerLibraryItem, type PickerTab } from "./artwork-picker";
+import { UploadNote, type UploadJob } from "./upload-status";
 import { PropertiesPanel } from "./properties-panel";
 import { LayoutPicker } from "./layout-picker";
 import { COMPACT_W, compactPref, RAIL_W, SIDE_TABS, sidePanelPref, useCompact, useSidePanelOpen, type SideTab } from "./compact-pref";
@@ -66,6 +70,9 @@ import { CompactRail, sidePanelId, sideTabId, Still } from "./compact-rail";
 import { RULER_SIZE, Ruler } from "./rulers";
 
 type Asset = { id: string; fileName: string };
+
+/** Number of the last upload, for the keys of the loaders. */
+let jobNo = 0;
 
 /** CSS pixels per millimetre (96 px per inch). */
 const PX_PER_MM_AT_100 = 96 / 25.4;
@@ -331,6 +338,9 @@ export function ArtworkEditor({
   const bgFileInput = useRef<HTMLInputElement>(null);
   /** The background picture whose image the next chosen file replaces (null = the file is added as a new one). */
   const bgReplace = useRef<number | null>(null);
+  /** The input for another picture in the place of a placed one, and which one that is. */
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replaceOf = useRef<string | null>(null);
   const ctl = useRef<EditorController | null>(null);
   /** The design as it was when the canvas was last taken down; null = the canvas was not drawn yet, so it starts from the saved one. */
   const lastArtwork = useRef<Artwork | null>(null);
@@ -350,7 +360,11 @@ export function ArtworkEditor({
   const [overlay, setOverlay] = useState<OverlayOptions>(DEFAULT_OVERLAY);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [assets, setAssets] = useState<Asset[]>(initialAssets);
-  const [uploading, setUploading] = useState(false);
+  /** Pictures on their way, oldest first; the queue sends them one at a time. */
+  const [jobs, setJobs] = useState<UploadJob[]>([]);
+  const uploading = jobs.length > 0;
+  const uploadQueue = useRef<Promise<void>>(Promise.resolve());
+  const [pickerTab, setPickerTab] = useState<PickerTab>("mine");
   const [panMode, setPanMode] = useState(false);
   const [hostSize, setHostSize] = useState({ w: 800, h: 600 });
   /** Face colours: panel id -> colour. */
@@ -647,7 +661,7 @@ export function ArtworkEditor({
         setViewport(v);
       },
       // Keep the menu (about 150 x 90 px) inside the dieline area.
-      onContextMenu: (at) => setMenu({ ...c.stackState(), x: Math.max(0, Math.min(at.x, (hostEl.current?.clientWidth ?? 0) - 190)), y: Math.max(0, Math.min(at.y, (hostEl.current?.clientHeight ?? 0) - 270)) }),
+      onContextMenu: (at) => setMenu({ ...c.stackState(), x: Math.max(0, Math.min(at.x, (hostEl.current?.clientWidth ?? 0) - 190)), y: Math.max(0, Math.min(at.y, (hostEl.current?.clientHeight ?? 0) - 302)) }),
       onBackgroundContextMenu: (at) => {
         setMenu(null);
         setBgMenu({ index: at.index, x: Math.max(0, Math.min(at.x, (hostEl.current?.clientWidth ?? 0) - 230)), y: Math.max(0, Math.min(at.y, (hostEl.current?.clientHeight ?? 0) - 170)) });
@@ -785,21 +799,42 @@ export function ArtworkEditor({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ------------------------------------------------------------ uploads and placing
-  /** Upload one picture; it joins "Uploads". Returns the new asset, or null (the reason is shown). */
-  const uploadOne = async (file: File): Promise<Asset | null> => {
-    try {
-      const body = new FormData();
-      body.set("file", file);
-      body.set("projectId", projectId);
-      const res = await fetch("/api/assets", { method: "POST", body });
-      const json = (await res.json().catch(() => ({}))) as { asset?: Asset; error?: string };
-      if (!res.ok || !json.asset) throw new Error(json.error ?? `Upload failed (${res.status}).`);
-      setAssets((a) => [json.asset!, ...a]);
-      return json.asset;
-    } catch (e) {
-      notify.error(`${file.name}: ${(e as Error).message}`);
-      return null;
+  const patchJob = (id: number, patch: Partial<UploadJob>) => setJobs((all) => all.map((j) => (j.id === id ? { ...j, ...patch } : j)));
+
+  /**
+   * Upload pictures one after another, after those already on their way. Each joins "Uploads"; `put` then puts it on the box. A loader
+   * shows until that is done, and a picture that fails says why and lets the next ones go on. `list`: open the Uploads tab, where they come in.
+   */
+  const upload = (files: File[], { put, list = false }: { put?: (a: UploadedPicture, i: number) => Promise<unknown> | undefined; list?: boolean } = {}) => {
+    const { ok, problems } = checkPictures(files);
+    problems.forEach((p) => notify.error(p));
+    if (ok.length === 0) return;
+    if (list) {
+      setPickerTab("mine");
+      if (compact) pickSide("uploads");
     }
+    const batch = ok.map((file, i) => ({ file, job: { id: ++jobNo, name: file.name, preview: URL.createObjectURL(file), share: 0, step: "upload", place: Boolean(put), nr: i + 1, of: ok.length } satisfies UploadJob }));
+    setJobs((all) => [...all, ...batch.map((b) => b.job)]);
+    uploadQueue.current = uploadQueue.current.then(async () => {
+      for (const [i, { file, job }] of batch.entries()) {
+        try {
+          let shown = 0;
+          const asset = await uploadPicture(file, projectId, (share) => {
+            // In steps of 5 %: each one draws the editor again.
+            const next = Math.floor(share * 20) / 20;
+            if (next !== shown) patchJob(job.id, { share: (shown = next) });
+          });
+          setAssets((all) => [asset, ...all]);
+          patchJob(job.id, { step: "place", share: 1 });
+          await put?.(asset, i);
+        } catch (e) {
+          notify.error(`${file.name}: ${(e as Error).message}`);
+        } finally {
+          setJobs((all) => all.filter((j) => j.id !== job.id));
+          URL.revokeObjectURL(job.preview);
+        }
+      }
+    });
   };
 
   /** Delete one of the user's own uploads for good. Not while it is on this box; the server also refuses while any other project uses it. */
@@ -819,28 +854,60 @@ export function ArtworkEditor({
     }
   };
 
-  /** Upload pictures one after another. `place`: also put each on the dieline (at `at`, shifted a little for each one). */
-  const uploadMany = async (files: File[], opts: { place?: boolean; at?: { x: number; y: number } } = {}) => {
-    const ok = files.filter((f) => /^image\/(png|jpeg)$/.test(f.type));
-    if (ok.length < files.length) notify.error(`${files.length - ok.length} file${files.length - ok.length > 1 ? "s were" : " was"} skipped: only PNG or JPEG can be added.`);
-    if (ok.length === 0) return;
-    setUploading(true);
-    for (const [i, f] of ok.entries()) {
-      const a = await uploadOne(f);
-      if (!a) continue;
-      if (opts.place) await ctl.current?.addImage(a.id, a.fileName, opts.at ? { x: opts.at.x + i * 24, y: opts.at.y + i * 24 } : undefined);
-    }
-    setUploading(false);
+  /** New pictures: they join "Uploads". `place`: also put each on the dieline (at `at`, mm on the sheet, each one 24 px of the screen further). */
+  const uploadMany = (files: File[], { place = false, at }: { place?: boolean; at?: { x: number; y: number } } = {}) => {
+    const step = 24 / (viewport?.zoom ?? 1);
+    upload(files, { list: true, put: place ? (a, i) => ctl.current?.addImage(a.id, a.fileName, at && { x: at.x + i * step, y: at.y + i * step }) : undefined });
   };
 
-  const uploadBackground = async (file: File) => {
-    setUploading(true);
+  const uploadBackground = (file: File) => {
     const replace = bgReplace.current ?? undefined;
     bgReplace.current = null;
-    const a = await uploadOne(file);
-    setUploading(false);
-    if (a) await addBackground(a.id, replace);
+    upload([file], { put: (a) => addBackground(a.id, replace) });
   };
+
+  /** Choose another picture for the selected image. */
+  const pickReplacement = () => {
+    replaceOf.current = selected[0] ?? null;
+    replaceInput.current?.click();
+  };
+  const replacePicture = (id: string, file: File) =>
+    upload([file], {
+      put: (a) => {
+        const now = ctl.current?.getData(id);
+        const old = now?.type === "image" ? assets.find((x) => x.id === now.assetId) : undefined;
+        // The layer is called after its picture, unless the person gave it a name.
+        const renamed = old && now?.name !== layerName(old.fileName);
+        return ctl.current?.replaceImage(id, a.id, renamed ? undefined : layerName(a.fileName));
+      },
+    });
+
+  const withNames = (files: File[]) => namePasted(files, [...assets.map((a) => a.fileName), ...jobs.map((j) => j.name)]);
+
+  /** A picture pasted anywhere on the page: uploaded and put on the dieline. Text pasted into a field stays with the field, and an open dialog keeps its keys. */
+  const onPaste = useEffectEvent((e: ClipboardEvent) => {
+    const files = Array.from(e.clipboardData?.files ?? []);
+    if (!loaded || files.length === 0 || document.querySelector("dialog[open]")) return;
+    if (isTyping(e.target) && e.clipboardData?.getData("text/plain")) return;
+    e.preventDefault();
+    uploadMany(withNames(files), { place: true });
+  });
+  useEffect(() => {
+    // Keys held down paste again and again: only the first one counts.
+    let repeating = false;
+    const key = (e: KeyboardEvent) => (repeating = e.type === "keydown" && e.repeat);
+    const paste = (e: ClipboardEvent) => {
+      if (!repeating) onPaste(e);
+    };
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
+    window.addEventListener("paste", paste);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
+      window.removeEventListener("paste", paste);
+    };
+  }, []);
 
   /** Put a picture on the dieline: an upload directly, a library picture after its private copy is made. */
   const place = async (d: Dragged, at?: { x: number; y: number }) => {
@@ -886,12 +953,44 @@ export function ArtworkEditor({
     e.preventDefault();
     setDropping(false);
     const rect = e.currentTarget.getBoundingClientRect();
-    const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    // The place on the sheet, taken now: the dieline can move under the pointer before the picture is there (the Uploads panel opens, a zoom).
+    const at = ctl.current?.sceneAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (!at) return;
     const d = readDragged(e.dataTransfer);
     if (d) return void place(d, at);
     const files = Array.from(e.dataTransfer.files);
-    if (files.length) void uploadMany(files, { place: true, at });
+    if (files.length) return uploadMany(withNames(files), { place: true, at });
+    const url = webPictureUrl(e.dataTransfer.getData("text/html"));
+    if (url) void dropWebPicture(url, at);
   };
+
+  /** A picture dragged from another website, when the browser gives only its address. */
+  const dropWebPicture = async (url: string, at: { x: number; y: number }) => {
+    const id = ++jobNo;
+    setJobs((all) => [...all, { id, name: "picture", preview: url, share: 0, step: "upload", place: true, nr: 1, of: 1 }]);
+    try {
+      uploadMany(withNames([await webPicture(url)]), { place: true, at });
+    } catch (e) {
+      notify.error((e as Error).message);
+    } finally {
+      setJobs((all) => all.filter((j) => j.id !== id));
+    }
+  };
+
+  // Files let go beside the dieline: the browser would leave this page and open them. Nothing happens instead.
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer || !hasFiles(e.dataTransfer)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
 
   const togglePan = () => {
     const next = !panMode;
@@ -944,6 +1043,8 @@ export function ArtworkEditor({
         onRotate: (d) => c?.rotateSelection(d),
       }}
       onLock={(locked) => selected[0] && c?.setLocked(selected[0], locked)}
+      onReplacePicture={pickReplacement}
+      uploading={uploading}
       background={{
         layers: backgrounds,
         selected: bgSelected,
@@ -1009,9 +1110,8 @@ export function ArtworkEditor({
         <ToolButton label="Add rectangle" onClick={() => void c?.add("rect")}><Square className="size-4" /></ToolButton>
         <ToolButton label="Add ellipse" onClick={() => void c?.add("ellipse")}><Circle className="size-4" /></ToolButton>
         <ToolButton label="Add line" onClick={() => void c?.add("line")}><Slash className="size-4" /></ToolButton>
-        <ToolButton label="Upload pictures (PNG or JPEG, max 10 MB each)" disabled={uploading} onClick={() => fileInput.current?.click()}>
-          <ImagePlus className="size-4" />
-          {uploading ? <span>Uploading…</span> : null}
+        <ToolButton label="Upload pictures (PNG or JPEG, max 10 MB each), or paste one with Ctrl/Cmd+V" disabled={uploading} onClick={() => fileInput.current?.click()}>
+          {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
         </ToolButton>
         <input
           ref={fileInput}
@@ -1023,7 +1123,7 @@ export function ArtworkEditor({
             const f = Array.from(e.target.files ?? []);
             e.target.value = "";
             // One picture goes straight onto the dieline; several are added to Uploads to be dragged from there.
-            if (f.length) void uploadMany(f, { place: f.length === 1 });
+            if (f.length) uploadMany(f, { place: f.length === 1 });
           }}
         />
         <input
@@ -1034,7 +1134,18 @@ export function ArtworkEditor({
           onChange={(e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
-            if (f) void uploadBackground(f);
+            if (f) uploadBackground(f);
+          }}
+        />
+        <input
+          ref={replaceInput}
+          type="file"
+          accept="image/png,image/jpeg"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f && replaceOf.current) replacePicture(replaceOf.current, f);
           }}
         />
         <div className="mx-1 h-5 w-px bg-border group-data-compact/bar:max-[56rem]:hidden" />
@@ -1179,7 +1290,7 @@ export function ArtworkEditor({
             </div>
             <div className={sideClass("uploads")} {...sideRole("uploads")}>
               <Still still={sliding}>
-                <ArtworkPicker fill={compact} assets={assets} library={artworkLibrary} favoriteIds={favoriteIds} uploading={uploading} onUploadFiles={(f) => void uploadMany(f)} onPlace={(d) => void place(d)} onDelete={(id, name) => void deleteAsset(id, name)} />
+                <ArtworkPicker fill={compact} assets={assets} library={artworkLibrary} favoriteIds={favoriteIds} tab={pickerTab} onTab={setPickerTab} jobs={jobs} onUploadFiles={(f) => uploadMany(f)} onPlace={(d) => void place(d)} onDelete={(id, name) => void deleteAsset(id, name)} />
               </Still>
             </div>
             {compact ? (
@@ -1235,6 +1346,11 @@ export function ArtworkEditor({
                   </button>
                 ))}
                 <div role="separator" className="my-1 h-px bg-border" />
+                {selectedData?.type === "image" ? (
+                  <button type="button" role="menuitem" disabled={selectedData.locked || uploading} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none disabled:opacity-40 disabled:hover:bg-transparent" onClick={() => { setMenu(null); pickReplacement(); }}>
+                    <Replace className="size-4" aria-hidden /> Replace picture
+                  </button>
+                ) : null}
                 {canGroup ? (
                   <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" onClick={() => { setMenu(null); c?.group(); }}>
                     <Group className="size-4" aria-hidden /> Group
@@ -1279,6 +1395,7 @@ export function ArtworkEditor({
                 </button>
               </div>
             ) : null}
+            <UploadNote jobs={jobs} />
             <CanvasBar viewport={viewport} overlay={overlay} onOverlay={setOverlay} onBy={(f) => c?.zoomBy(f)} onFit={() => c?.zoomFit()} panMode={panMode} onPan={togglePan} faces={faceColors} maxWidth={hostSize.w - 16} />
           </div>
         </div>

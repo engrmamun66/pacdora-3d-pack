@@ -4,7 +4,7 @@ import { foldTree, transformPoint, type DielineGeometry } from "@packaging/dieli
 import { cameraToView, viewToCamera, type ViewSettings } from "@/lib/view-settings";
 import type { CartonViewHandle } from "./carton-view";
 
-/** The boards fill about as much of the picture while they lie apart as the closed box does. */
+/** The boards fill about as much of the picture while they lie apart as the closed box does. Less = they fill more of it. */
 const ROOM = 0.95;
 
 /** Size (mm) of the closed box: corner to corner, its longest side, and its height as it stands on its base panel. */
@@ -38,20 +38,25 @@ export interface FollowFold {
   frame: () => void;
   /** The view on screen without that step back: what a template keeps as its starting view, so it is right at every fold amount. */
   own: (onScreen: ViewSettings) => ViewSettings;
+  /** Such a view with that step back, as it is on screen for the fold amount now. */
+  stepped: (own: ViewSettings) => ViewSettings;
   /** Show such a view. */
   show: (own: ViewSettings) => void;
+  /** Before it is turned off while the box folds again: glide to the view without that step back, over `ms`. */
+  leave: (ms: number) => void;
 }
 
 /**
  * For boxes of several boards. Open, the boards lie next to each other and take much more room than the closed box, so the camera steps
  * back and looks at their middle, and comes closer again while the box closes. A zoom or a shift the person chose is kept on top of it.
- * Off, the camera is left alone and `own` and `show` take the view as it is.
+ * Off, the camera is left alone and `own` and `show` take the view as it is. A box that is only opened for a while turns it on for that while (`leave`).
  * `held` = what else decides how far the boards lie apart (the folds and parts of `onlyHinges` and `onlyParts`): the camera looks again when it changes.
  */
-export function useFollowFold(viewRef: React.RefObject<CartonViewHandle | null>, geo: DielineGeometry | null, progress: number, on: boolean, held: unknown = null): FollowFold {
+export function useFollowFold(viewRef: React.RefObject<CartonViewHandle | null>, geo: DielineGeometry | null, progress: number, on: boolean, held: unknown = null, room = ROOM): FollowFold {
   const closed = useMemo(() => (on && geo ? closedSize(geo) : null), [on, geo]);
-  /** What was added to the view last time. */
+  /** What was added to the view last time, and the size of the box it was for. */
   const added = useRef(NO_STEP);
+  const side = useRef(1);
   const follow = useCallback(() => {
     const view = viewRef.current;
     const model = view?.getModelObject();
@@ -59,12 +64,13 @@ export function useFollowFold(viewRef: React.RefObject<CartonViewHandle | null>,
     if (!closed || !view || !model || !v) return;
     const box = new THREE.Box3().setFromObject(model);
     const c = box.getCenter(new THREE.Vector3());
-    const next = { back: Math.max(1, (box.getSize(new THREE.Vector3()).length() / closed.across) * ROOM), x: c.x, y: c.y - closed.height / 2, z: c.z };
+    const next = { back: Math.max(1, (box.getSize(new THREE.Vector3()).length() / closed.across) * room), x: c.x, y: c.y - closed.height / 2, z: c.z };
     const was = added.current;
     if (Math.abs(next.back - was.back) + Math.abs(next.x - was.x) + Math.abs(next.y - was.y) + Math.abs(next.z - was.z) < 1e-3) return;
+    side.current = closed.side;
     added.current = next; // before the camera moves, so whoever is told about the new view can take the step off
     view.setView(restep(v, was, next, closed.side));
-  }, [viewRef, closed]);
+  }, [viewRef, closed, room]);
   useEffect(() => {
     if (on) follow();
   }, [on, follow, progress, held]);
@@ -74,6 +80,13 @@ export function useFollowFold(viewRef: React.RefObject<CartonViewHandle | null>,
     if (on) follow();
   }, [viewRef, on, follow]);
   const own = useCallback((v: ViewSettings) => (closed ? restep(v, added.current, NO_STEP, closed.side) : v), [closed]);
-  const show = useCallback((v: ViewSettings) => viewRef.current?.setView(closed ? restep(v, NO_STEP, added.current, closed.side) : v), [viewRef, closed]);
-  return useMemo(() => ({ frame, own, show }), [frame, own, show]);
+  const stepped = useCallback((v: ViewSettings) => (closed ? restep(v, NO_STEP, added.current, closed.side) : v), [closed]);
+  const show = useCallback((v: ViewSettings) => viewRef.current?.setView(stepped(v)), [viewRef, stepped]);
+  const leave = useCallback((ms: number) => {
+    const v = viewRef.current?.getView();
+    const was = added.current;
+    added.current = NO_STEP;
+    if (v && was !== NO_STEP) viewRef.current?.setViewSmooth(restep(v, was, NO_STEP, side.current), ms);
+  }, [viewRef]);
+  return useMemo(() => ({ frame, own, stepped, show, leave }), [frame, own, stepped, show, leave]);
 }

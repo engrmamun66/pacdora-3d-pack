@@ -298,9 +298,9 @@ export const sideOf = (seat: PartSeat): PartSide => (seat.x === "before" ? "left
 export const setSide = (setup: FoldSetup, rootId: string, side: PartSide): FoldSetup => setSeat(setup, rootId, SIDES[side]);
 
 /** Change the place of a part. Words that say nothing new (the middle, no shift, from above...) are not kept. */
-export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string; pose?: PartSeat["pose"]; turn?: PartSeat["turn"]; face?: PartSeat["face"]; x?: SeatAlign; y?: SeatAlign; from?: PartSeat["from"]; shift?: { x?: number; y?: number; z?: number }; open?: number | undefined; edge?: PartSeat["edge"] }): FoldSetup {
+export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string; pose?: PartSeat["pose"]; turn?: PartSeat["turn"]; face?: PartSeat["face"]; x?: SeatAlign; y?: SeatAlign; from?: PartSeat["from"]; hop?: number | undefined; hopTo?: PartSeat["hopTo"]; shift?: { x?: number; y?: number; z?: number }; open?: number | undefined; edge?: PartSeat["edge"] }): FoldSetup {
   return changeSeat(setup, rootId, (seat) => {
-    const { onId, level, step, shift: old, pose, turn, face, x, y, from, open, edge } = { ...seat, ...patch, shift: { ...seat.shift, ...patch.shift } };
+    const { onId, level, step, shift: old, pose, turn, face, x, y, from, hop, hopTo, open, edge } = { ...seat, ...patch, shift: { ...seat.shift, ...patch.shift } };
     const shift = Object.fromEntries(Object.entries(old).filter(([, v]) => v !== undefined && v !== 0));
     // Only a lid that lies on the rim can stand open.
     const lid = open !== undefined && level === "rim" && pose === "down";
@@ -312,6 +312,8 @@ export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string
       ...(x && x !== "middle" ? { x } : {}),
       ...(y && y !== "middle" ? { y } : {}),
       ...(from && from !== "above" ? { from } : {}),
+      ...(hop !== undefined ? { hop } : {}),
+      ...(hop && hopTo && hopTo !== "above" ? { hopTo } : {}),
       ...(lid ? { open } : {}),
       ...(lid && edge && edge !== "down" ? { edge } : {}),
       ...(Object.keys(shift).length > 0 ? { shift } : {}),
@@ -345,7 +347,7 @@ export function takePlace(given: FoldSetup, rootId: string, fits: PartFit["auto"
   const part = given.parts?.find((p) => p.rootId === rootId);
   if (!part || goes(part)) return given;
   const setup = oneList(given);
-  const { mode: kind, relativeTo, openDeg, side = "right", gap, offset } = part.placement;
+  const { mode: kind, relativeTo, openDeg, side = "right", gap, offset, hop } = part.placement;
   const mode = kind === "auto" ? fits : kind;
   const beside = mode === "beside";
   // Next to it, the distance is to the side; otherwise it is up.
@@ -355,6 +357,7 @@ export function takePlace(given: FoldSetup, rootId: string, fits: PartFit["auto"
   return setSeat(next, rootId, {
     ...(beside ? SIDES[side] : {}),
     ...(mode === "open" ? { open: openDeg ?? LID_OPEN } : {}),
+    ...(hop !== undefined ? { hop } : {}),
     shift: { x: (offset?.x ?? 0) + across * far, y: (offset?.y ?? 0) + along * far, z: (offset?.z ?? 0) + (beside ? 0 : (gap ?? 0)) },
   });
 }

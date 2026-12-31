@@ -123,9 +123,12 @@ export function ParamField({
 
   const isLength = p.unit === "mm";
   const u: Unit = isLength ? unit : "mm";
-  const shown = draft ?? toDisplay(value, u);
-  const div = u === "in" ? MM_PER_INCH : 1;
-  const ph = placeholderMm === undefined ? (p.optional ? "auto" : undefined) : `${p.optional ? "auto" : "default"} (${toDisplay(String(placeholderMm.toFixed(2)), u)})`;
+  const times = p.shownTimes ?? 1;
+  const seen = (mm: string) => (times === 1 || mm.trim() === "" || !Number.isFinite(Number(mm)) ? mm : String(Number((Number(mm) * times).toFixed(2))));
+  const kept = (mm: string) => (times === 1 || mm.trim() === "" || !Number.isFinite(Number(mm)) ? mm : String(Number((Number(mm) / times).toFixed(6))));
+  const shown = draft ?? toDisplay(seen(value), u);
+  const div = (u === "in" ? MM_PER_INCH : 1) / times;
+  const ph = placeholderMm === undefined ? (p.optional ? "auto" : undefined) : `${p.optional ? "auto" : "default"} (${toDisplay(String((placeholderMm * times).toFixed(2)), u)})`;
   return (
     <div className={wrap} {...active}>
       <div className="flex items-center">
@@ -149,7 +152,7 @@ export function ParamField({
         aria-describedby={hint ? hintId : undefined}
         onChange={(e) => {
           setDraft(e.target.value);
-          onChange(fromDisplay(e.target.value, u));
+          onChange(kept(fromDisplay(e.target.value, u)));
         }}
         onBlur={() => setDraft(null)}
         onDoubleClick={() => {

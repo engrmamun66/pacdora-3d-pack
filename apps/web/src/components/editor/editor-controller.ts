@@ -68,6 +68,12 @@ export const MAX_ZOOM = 60;
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/-/g, "").slice(0, 20);
 
+/** How far (mm, right and down) a copy, or a second picture on the same place, is put from the first. */
+const COPY_STEP = 5;
+
+/** What the layer of a picture is called: its file name without the ending. */
+export const layerName = (fileName: string) => fileName.replace(/\.[a-z]+$/i, "").slice(0, 60) || "Image";
+
 const polyPath = (poly: readonly { x: number; y: number }[]) => {
   const p = new Path2D();
   poly.forEach((v, i) => (i === 0 ? p.moveTo(v.x, v.y) : p.lineTo(v.x, v.y)));
@@ -1247,15 +1253,37 @@ export class EditorController {
 
   /**
    * Place an uploaded image, fitted to 60% of the default panel. Without `at` it goes in the middle of
-   * that panel; with `at` (a point of the canvas element, px: where it was dropped) its centre is there
+   * that panel; with `at` (a point of the flat sheet, mm: where it was dropped, see `sceneAt`) its centre is there
    * and it belongs to the panel under that point.
    */
   async addImage(assetId: string, fileName: string, at?: { x: number; y: number }) {
     const probe = await FabricImage.fromURL(assetUrl(assetId));
-    const { t, base } = this.baseFor(fileName.replace(/\.[a-z]+$/i, "").slice(0, 60) || "Image");
+    const { t, base } = this.baseFor(layerName(fileName));
     const k = Math.min((t.w * 0.6) / probe.width, (t.h * 0.6) / probe.height);
-    const place = at ? anchorFor(this.idx, this.sceneAt(at.x, at.y)) : {};
+    const place = at ? anchorFor(this.idx, at) : this.besideImages(base);
     await this.insert({ ...base, ...place, type: "image", assetId, width: probe.width * k, height: probe.height * k, flipX: false, flipY: false });
+  }
+
+  /** This place, or as many steps down and to the right as it takes to not cover an image that is exactly there: two pictures pasted one after the other both show. */
+  private besideImages({ panelId, dx, dy }: { panelId: string | null; dx: number; dy: number }) {
+    const images = this.canvas.getObjects().flatMap((o) => (o instanceof FabricImage ? (fromFabric(o, this.idx) ?? []) : []));
+    while (images.some((o) => o.panelId === panelId && Math.abs(o.dx - dx) < 0.5 && Math.abs(o.dy - dy) < 0.5)) {
+      dx += COPY_STEP;
+      dy += COPY_STEP;
+    }
+    return { dx, dy };
+  }
+
+  /**
+   * Another picture in the place of a placed one: the centre, angle, opacity, layer and group stay, and it is fitted inside the size
+   * the old one had. One undo step. `name`: the new layer name, when it has to change. Nothing happens when the image is gone.
+   */
+  async replaceImage(id: string, assetId: string, name?: string) {
+    const probe = await FabricImage.fromURL(assetUrl(assetId));
+    const now = this.getData(id);
+    if (now?.type !== "image") return;
+    const k = Math.min(now.width / probe.width, now.height / probe.height);
+    await this.update(id, { assetId, width: probe.width * k, height: probe.height * k, ...(name ? { name } : {}) });
   }
 
   /** Change properties of one object (validated by the artwork schema). */
@@ -1348,7 +1376,7 @@ export class EditorController {
     const groups = new Map<string, string>(); // a copied group becomes a new group of its own
     for (const d of data) {
       const gid = d.groupId ? (groups.get(d.groupId) ?? groups.set(d.groupId, newId()).get(d.groupId)) : undefined;
-      const copy = { ...d, id: newId(), name: `${d.name} copy`.slice(0, 80), dx: d.dx + 5, dy: d.dy + 5, locked: false, ...(gid ? { groupId: gid } : {}) };
+      const copy = { ...d, id: newId(), name: `${d.name} copy`.slice(0, 80), dx: d.dx + COPY_STEP, dy: d.dy + COPY_STEP, locked: false, ...(gid ? { groupId: gid } : {}) };
       const o = await this.create(copy);
       this.canvas.add(o);
       created.push(o);

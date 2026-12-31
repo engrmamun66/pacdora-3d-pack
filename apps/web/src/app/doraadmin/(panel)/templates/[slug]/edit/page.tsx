@@ -28,10 +28,13 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
   const [{ settings: svgColors }, watermark] = await Promise.all([readSvgColors(), getWatermark(admin)]);
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title={`Edit ${t.name}`}
-        description={t.source === "builtin" ? "Built-in parametric template: you can change its name, description, categories, order, default material, background image and visibility. Its shape comes from the dieline generator in code." : undefined}
-      />
+      {/* Opened over the template list (template-edit-modal.tsx), the window has the name in its own bar. */}
+      <div className="group-data-framed/shell:hidden">
+        <PageHeader
+          title={`Edit ${t.name}`}
+          description={t.source === "builtin" ? "Built-in parametric template: you can change its name, description, categories, order, default material, background image and visibility. Its shape comes from the dieline generator in code." : undefined}
+        />
+      </div>
       <TemplateEditor
         svgColors={svgColors}
         watermark={watermark}

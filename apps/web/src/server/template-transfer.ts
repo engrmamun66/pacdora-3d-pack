@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { imageSize, imageSizeProblem } from "@packaging/vector-scene/images";
 import { Prisma } from "@/generated/prisma/client";
 import { MAX_UPLOAD_BYTES, sniffImage } from "@/lib/image-sniff";
+import { placedSheet } from "@/lib/piece-drag";
 import { productImageFiles, shownProductImages } from "@/lib/product-images";
 import { isPublicStatus } from "@/lib/template-status";
 import { transferItem, type CheckedItem, type TransferPicture } from "@/lib/template-transfer-item";
@@ -69,6 +70,7 @@ export async function importTemplateItem(item: CheckedItem, update: boolean): Pr
   const productImageKeys = [...(mainKey ? [mainKey] : []), ...others];
   const artwork = item.productArtworkId ? await db.artworkItem.findUnique({ where: { id: item.productArtworkId }, select: { id: true } }) : null;
 
+  const sheet = placedSheet(item.geometry.dieline, item.geometry.fold);
   const data = {
     name: item.name,
     description: item.description,
@@ -77,8 +79,8 @@ export async function importTemplateItem(item: CheckedItem, update: boolean): Pr
     published: isPublicStatus(item.status),
     sortOrder: item.sortOrder,
     geometry: item.geometry as unknown as Prisma.InputJsonValue,
-    widthMm: item.geometry.dieline.widthMm,
-    heightMm: item.geometry.dieline.heightMm,
+    widthMm: sheet.widthMm,
+    heightMm: sheet.heightMm,
     thumbnail: item.thumbnail,
     hasFold: item.geometry.fold !== null,
     splitPieces: item.geometry.pieces?.length ?? 0,

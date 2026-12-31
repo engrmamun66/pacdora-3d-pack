@@ -188,23 +188,25 @@ export function makeMain(setup: FoldSetup, partRootId: string): FoldSetup {
   if (!chosen) return setup;
   const oldRoot = setup.rootId;
   const swap = (id: string | undefined) => (id === partRootId ? oldRoot : id === oldRoot ? partRootId : id);
-  const { mainName: _old, ...rest } = setup;
+  const { mainName: _old, mainAt, ...rest } = setup;
   void _old;
   return {
     ...rest,
     rootId: partRootId,
     ...(chosen.name ? { mainName: chosen.name } : {}),
+    ...(chosen.at ? { mainAt: chosen.at } : {}),
     parts: parts.map((p) => {
       const placement = p.placement.relativeTo !== undefined ? { ...p.placement, relativeTo: swap(p.placement.relativeTo) } : p.placement;
       if (p.rootId !== partRootId) return { ...p, placement };
       // the old main body becomes this part: it keeps the main body's name and is placed against the new main body
       const { relativeTo: _r, ...free } = placement;
       void _r;
-      const { name: _n, link: _l, seat: _s, ...noName } = p;
+      const { name: _n, link: _l, seat: _s, at: _a, ...noName } = p;
       void _n;
       void _l;
       void _s;
-      return { ...noName, rootId: oldRoot, placement: free, ...(setup.mainName ? { name: setup.mainName } : {}) };
+      void _a;
+      return { ...noName, rootId: oldRoot, placement: free, ...(setup.mainName ? { name: setup.mainName } : {}), ...(mainAt ? { at: mainAt } : {}) };
     }),
   };
 }

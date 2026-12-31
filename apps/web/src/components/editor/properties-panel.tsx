@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Circle, Group, ImagePlus, MousePointerClick, RotateCcw, RotateCw, Shapes, Slash, Square, Type, Ungroup, Wallpaper } from "lucide-react";
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Circle, Group, ImagePlus, Loader2, MousePointerClick, Replace, RotateCcw, RotateCw, Shapes, Slash, Square, Type, Ungroup, Wallpaper } from "lucide-react";
 import { ARTWORK_FONTS, type ArtworkObject, type BoxBackground } from "@packaging/schema";
 import { BackgroundPanel } from "./background-panel";
+import { assetUrl } from "./fabric-map";
 import type { AlignMode, NewObjectKind } from "./editor-controller";
 import { ColorField, NumberField, PercentField, SelectField, TextField, ToggleField } from "./fields";
 
@@ -119,6 +120,9 @@ type SelectionProps = {
   onPreviewOpacity: (opacity: number) => void;
   onAlign: (m: AlignMode) => void;
   onLock: (locked: boolean) => void;
+  /** Choose another picture from the computer for the selected image. */
+  onReplacePicture: () => void;
+  uploading: boolean;
   multi: MultiActions;
 };
 
@@ -153,7 +157,7 @@ function NoSelection({ add, movingBackground, onOpenBackground }: { add: AddProp
       )}
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => add.onAdd("text")} className={`${addBtn} h-10`}><Type className="size-4 shrink-0" aria-hidden /> Add text</button>
-        <button type="button" onClick={add.onAddPicture} disabled={add.uploading} title="PNG or JPEG from your computer, max 10 MB" className={`${addBtn} h-10`}><ImagePlus className="size-4 shrink-0" aria-hidden /> {add.uploading ? "Uploading…" : "Add picture"}</button>
+        <button type="button" onClick={add.onAddPicture} disabled={add.uploading} title="PNG or JPEG from your computer, max 10 MB. You can also paste one (Ctrl/Cmd+V)" className={`${addBtn} h-10`}>{add.uploading ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> : <ImagePlus className="size-4 shrink-0" aria-hidden />} {add.uploading ? "Uploading…" : "Add picture"}</button>
       </div>
       <div role="group" aria-label="Add shape" className="flex flex-col gap-1.5">
         <p className="text-xs text-muted-foreground">Add shape</p>
@@ -245,7 +249,7 @@ export function PropertiesPanel({
 }
 
 /** The settings of what is selected on the dieline. */
-function SelectionSettings({ object, selectionCount, onPatch, onPreviewOpacity, onAlign, onLock, multi }: SelectionProps) {
+function SelectionSettings({ object, selectionCount, onPatch, onPreviewOpacity, onAlign, onLock, onReplacePicture, uploading, multi }: SelectionProps) {
   if (selectionCount > 1 || !object) {
     return <MultiPanel m={multi} />;
   }
@@ -254,6 +258,15 @@ function SelectionSettings({ object, selectionCount, onPatch, onPreviewOpacity, 
   return (
     <div className={disabled ? "[&_input:not([data-keep])]:pointer-events-none [&_input:not([data-keep])]:opacity-60" : undefined}>
       <Section title={o.type === "text" ? "Text" : o.type === "image" ? "Image" : o.type[0]!.toUpperCase() + o.type.slice(1)}>
+        {o.type === "image" ? (
+          <div className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- private route, cached by URL */}
+            <img src={assetUrl(o.assetId)} alt="" className="size-10 shrink-0 rounded-md border bg-muted object-contain" />
+            <button type="button" onClick={onReplacePicture} disabled={disabled || uploading} title="Choose another picture from your computer. Its place, angle and layer stay" className={`${addBtn} h-8 flex-1`}>
+              {uploading ? <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden /> : <Replace className="size-3.5 shrink-0" aria-hidden />} {uploading ? "Uploading…" : "Replace picture"}
+            </button>
+          </div>
+        ) : null}
         <TextField label="Name" value={o.name} maxLength={80} onCommit={(name) => onPatch({ name })} />
         <div className="grid grid-cols-[88px_1fr] items-center gap-2">
           <span className="text-xs text-muted-foreground">Locked</span>

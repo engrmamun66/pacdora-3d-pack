@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ImportedDielineError, MAX_FOLDS_PER_LINE, MAX_FOLD_PARTS, MAX_LID_OPEN, SEAT_ALIGNS, SEAT_EDGES, SEAT_LEVELS, SEAT_POSES, SEAT_SIDES, SEAT_TURNS, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
 import { MAX_PIECES, PIECE_KINDS, SvgImportError, applyLineEdits, excludePaths, pieceDrawings, sheetPieces, toFlatDieline, type DielinePiece, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
 import { drawnBoxOf, rigidBox } from "@/lib/rigid-box";
+import { placedSheet } from "@/lib/piece-drag";
 import { splitSource } from "@/lib/split-sheet";
 import { thumbnailSvg } from "@/lib/template-import";
 
@@ -46,6 +47,9 @@ const constructionSchema = z.object({
 /** A distance or shift of an extra part, in mm. */
 const partShift = z.number().finite().min(-5000).max(5000);
 
+/** How far a piece was moved on the sheet from where the file has it (see engine PieceMove). */
+const pieceMove = z.object({ x: partShift, y: partShift });
+
 /** The exact place of a piece in the 3D box (see engine PartSeat). */
 const seatSchema = z.object({
   onId: z.string().min(1).max(40),
@@ -57,6 +61,8 @@ const seatSchema = z.object({
   y: z.enum(SEAT_ALIGNS).optional(),
   shift: z.object({ x: partShift.optional(), y: partShift.optional(), z: partShift.optional() }).optional(),
   from: z.enum(SEAT_SIDES).optional(),
+  hop: z.number().finite().min(0).max(5000).optional(),
+  hopTo: z.enum(SEAT_SIDES).optional(),
   open: z.number().finite().min(0).max(MAX_LID_OPEN).optional(),
   edge: z.enum(SEAT_EDGES).optional(),
   step: z.number().int().min(1).max(100),
@@ -89,11 +95,13 @@ const foldSchema = z.object({
         timing: z.enum(["together", "after"]).optional(),
         link: z.object({ mode: z.enum(["follow", "own", "fixed"]).optional(), swap: z.boolean().optional() }).optional(),
         seat: seatSchema.optional(),
+        at: pieceMove.optional(),
       }),
     )
     .max(MAX_FOLD_PARTS)
     .optional(),
   mainName: z.string().trim().min(1).max(40).optional(),
+  mainAt: pieceMove.optional(),
   panels: z
     .array(
       z.object({
@@ -230,5 +238,5 @@ export function buildStoredGeometry(imported: ImportedDieline, input: GeometryIn
 
   const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options: input.options, fold, referenceStyles, ...(pieces ? { pieces } : {}), ...(assembly ? { assembly } : {}) };
   if (JSON.stringify(geometry).length > MAX_GEOMETRY_JSON) return { ok: false, message: "This dieline is too detailed to store. Simplify the SVG and try again." };
-  return { ok: true, geometry, thumbnail: thumbnailSvg(dieline, roles) };
+  return { ok: true, geometry, thumbnail: thumbnailSvg(placedSheet(dieline, fold), roles) };
 }

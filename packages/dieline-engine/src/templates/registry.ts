@@ -21,6 +21,8 @@ export type ParamDescriptor =
       readonly help?: string;
       /** Show only when another parameter has this value. */
       readonly showWhen?: { readonly key: string; readonly equals: string };
+      /** People see and type the value times this (the values, `min` and `max` are without it). */
+      readonly shownTimes?: number;
     }
   | {
       readonly key: string;

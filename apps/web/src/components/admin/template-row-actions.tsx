@@ -9,6 +9,7 @@ import { cloneTemplate, deleteTemplate, setTemplateStatus } from "@/app/doraadmi
 import { notify } from "@/lib/notify";
 import { TEMPLATE_STATUSES, type TemplateStatus } from "@/lib/template-status";
 import { ViewSettingsButton } from "@/components/templates-admin/view-settings-dialog";
+import { TemplateEditModalButton } from "./template-edit-modal";
 
 export function TemplateRowActions({ slug, name, source, status, has3d, dev = false }: { slug: string; name: string; source: string; status: TemplateStatus; has3d: boolean; /** The page was opened with ?dev=true: a template in use can be deleted from everywhere. */ dev?: boolean }) {
   const router = useRouter();
@@ -30,7 +31,8 @@ export function TemplateRowActions({ slug, name, source, status, has3d, dev = fa
     <div className="flex justify-end gap-1">
       <a href={`/template/dieline/${slug}`} target="_blank" rel="noopener" aria-label={`View ${name} (new tab)`} className={btn}><ExternalLink className="size-4" /></a>
       {has3d ? <ViewSettingsButton slug={slug} name={name} className={btn} /> : null}
-      <Link href={`/doraadmin/templates/${slug}/edit`} aria-label={`Edit ${name}`} className={btn}><Pencil className="size-4" /></Link>
+      <Link href={`/doraadmin/templates/${slug}/edit`} aria-label={`Edit ${name}`} title="Edit" className={btn}><Pencil className="size-4" /></Link>
+      <TemplateEditModalButton slug={slug} name={name} className={btn} />
       {source === "svg" ? (
         <button
           type="button"

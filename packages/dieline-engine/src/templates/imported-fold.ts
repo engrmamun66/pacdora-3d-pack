@@ -4,6 +4,7 @@ import { type Construction, validateConstruction } from "./imported-construction
 import { detectFoldSetup as detect } from "./imported-fold-detect";
 import { extendFoldLines } from "./imported-heal";
 import { HINGE_TOLERANCE, flatSignedArea, segmentOnPolygonEdge } from "./imported-fold-util";
+import { boxesOverlap, pieceBoxes, pieceMoveOf } from "./imported-moves";
 
 /**
  * How an imported (flat) dieline folds into 3D. Set up by a super admin (auto-detected
@@ -109,12 +110,22 @@ export interface PartSeat {
   readonly shift?: { readonly x?: number; readonly y?: number; readonly z?: number };
   /** The side it comes from. Absent = above (from the inside of the panel). */
   readonly from?: (typeof SEAT_SIDES)[number];
+  /** How far it jumps on its way there, in mm. 0 = it slides there without a jump. Absent = automatic. */
+  readonly hop?: number;
+  /** Which way it jumps: up from the floor (above, the default), or to a side of the sheet. */
+  readonly hopTo?: (typeof SEAT_SIDES)[number];
   /** A lid that stands open: on the rim (level "rim"), upside down, and turned up by this about one edge of the panel, in degrees. Absent = closed. */
   readonly open?: number;
   /** The edge of the panel an open lid hangs on. Absent = the lower one on the sheet, which is the back of the box. */
   readonly edge?: (typeof SEAT_EDGES)[number];
   /** The fold step it moves in, counted together with the steps of the fold lines. */
   readonly step: number;
+}
+
+/** How far (mm) a whole piece was moved on the sheet, from where the file has it. */
+export interface PieceMove {
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface FoldPartSpec {
@@ -129,6 +140,8 @@ export interface FoldPartSpec {
   readonly link?: PartSizeLink;
   /** Its exact place, in a step of its own. When given, `placement` is not used. */
   readonly seat?: PartSeat;
+  /** Where it lies on the sheet, when that is not where the file has it. Its panels and fold lines are at the new place (see imported-moves.ts). */
+  readonly at?: PieceMove;
 }
 
 export interface FoldSetup {
@@ -140,6 +153,8 @@ export interface FoldSetup {
   readonly parts?: readonly FoldPartSpec[];
   /** Shown to the admin for the main body ("Box"). Absent = "Main body". */
   readonly mainName?: string;
+  /** Like `at` of a part, for the main body. */
+  readonly mainAt?: PieceMove;
   /**
    * The panel that lies flat on the ground in 3D, printed side down (the bottom of the box).
    * Absent = automatic.
@@ -213,10 +228,11 @@ export function detectFoldSetup(flat: FlatDieline, options: DetectOptions = {}):
 function seatProblems(seat: PartSeat, who: string): string[] {
   const known = (list: readonly unknown[], v: unknown) => v === undefined || list.includes(v);
   const out: string[] = [];
-  if (!(SEAT_LEVELS as readonly string[]).includes(seat.level) || !known(SEAT_POSES, seat.pose) || !known(SEAT_TURNS, seat.turn) || !known(SEAT_TURNS, seat.face) || !known(SEAT_ALIGNS, seat.x) || !known(SEAT_ALIGNS, seat.y) || !known(SEAT_SIDES, seat.from) || !known(SEAT_EDGES, seat.edge)) {
+  if (!(SEAT_LEVELS as readonly string[]).includes(seat.level) || !known(SEAT_POSES, seat.pose) || !known(SEAT_TURNS, seat.turn) || !known(SEAT_TURNS, seat.face) || !known(SEAT_ALIGNS, seat.x) || !known(SEAT_ALIGNS, seat.y) || !known(SEAT_SIDES, seat.from) || !known(SEAT_SIDES, seat.hopTo) || !known(SEAT_EDGES, seat.edge)) {
     out.push(`${who} has a place in the 3D box that is not known.`);
   }
   if (seat.open !== undefined && !(Number.isFinite(seat.open) && seat.open >= 0 && seat.open <= MAX_LID_OPEN)) out.push(`The opening angle of ${who.toLowerCase()} must be between 0 and ${MAX_LID_OPEN} degrees.`);
+  if (seat.hop !== undefined && !(Number.isFinite(seat.hop) && seat.hop >= 0 && seat.hop <= MAX_PART_SHIFT_MM)) out.push(`The jump of ${who.toLowerCase()} must be between 0 and ${MAX_PART_SHIFT_MM} mm.`);
   if (!Number.isInteger(seat.step) || seat.step < 1) out.push(`${who} needs a step that is a whole number of 1 or more.`);
   if ([seat.shift?.x, seat.shift?.y, seat.shift?.z].some((v) => v !== undefined && !(Number.isFinite(v) && Math.abs(v) <= MAX_PART_SHIFT_MM))) out.push(`The shift of ${who.toLowerCase()} must be within ${MAX_PART_SHIFT_MM} mm on each axis.`);
   return out;
@@ -409,6 +425,16 @@ export function validateFoldSetup(setup: FoldSetup): string[] {
         if (reached.has(c)) continue;
         reached.add(c);
         queue.push(c);
+      }
+    }
+    // Where the pieces lie on the sheet: two that were moved apart or together may not end up on each other.
+    const boxes = roots.every((r) => byId.has(r)) && !panels.some((p) => p.polygon.length < 6) ? pieceBoxes(setup) : [];
+    for (let i = 0; i < boxes.length; i++) {
+      const at = pieceMoveOf(setup, i);
+      if (![at.x, at.y].every((v) => Number.isFinite(v) && Math.abs(v) <= MAX_PART_SHIFT_MM)) problems.push(`The piece with base ${label(roots[i]!)} was moved too far on the sheet.`);
+      for (let j = i + 1; j < boxes.length; j++) {
+        const to = pieceMoveOf(setup, j);
+        if ((at.x !== to.x || at.y !== to.y) && boxesOverlap(boxes[i]!, boxes[j]!)) problems.push(`The pieces with base ${label(roots[i]!)} and ${label(roots[j]!)} lie on each other on the sheet. Move one of them away.`);
       }
     }
     const lost = panels.filter((p) => !reached.has(p.id));

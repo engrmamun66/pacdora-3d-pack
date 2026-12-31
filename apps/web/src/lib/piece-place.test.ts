@@ -91,6 +91,23 @@ describe("the exact place of a piece of an ordinary template", () => {
     expect(validateFoldSetup(setSeat(lid, "t", { open: 200 }))[0]).toContain("opening angle");
   });
 
+  it("keeps the jump that was chosen for its way", () => {
+    const next = choosePlace(sleeve(), "t", "floor");
+    const jump = (patch: Parameters<typeof setSeat>[2]) => { const { hop, hopTo } = seat(setSeat(next, "t", patch)); return { hop, hopTo }; };
+    expect(jump({ hop: 0, hopTo: "left" })).toEqual({ hop: 0, hopTo: undefined });
+    expect(jump({ hop: 25, hopTo: "above" })).toEqual({ hop: 25, hopTo: undefined });
+    expect(jump({ hop: 25, hopTo: "down" })).toEqual({ hop: 25, hopTo: "down" });
+    const down = setSeat(next, "t", { hop: 25, hopTo: "down" });
+    expect(tree(down).parts![0]!.rest!.hop).toEqual({ y: 25 });
+    expect(seat(setSeat(down, "t", { from: "left" }))).toMatchObject({ hop: 25, hopTo: "down", from: "left" });
+    expect(seat(setSeat(down, "t", { hop: undefined }))).toEqual(seat(next)); // automatic again
+    expect(tree(next).parts![0]!.rest).not.toHaveProperty("hop");
+    expect(closed(down, "t")).toEqual(closed(next, "t"));
+    expect(validateFoldSetup(setSeat(next, "t", { hop: 9000 }))[0]).toContain("The jump of");
+    // What the simple placement had goes along.
+    expect(seat(takePlace(sleeve({ mode: "inside", hop: 0 }), "t")).hop).toBe(0);
+  });
+
   it("starts from the place the piece has when only a detail is changed", () => {
     const cases: PartPlacement[] = [
       { mode: "open", openDeg: 30 },

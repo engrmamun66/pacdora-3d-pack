@@ -226,10 +226,10 @@ export function planResize(setup: FoldSetup | null | undefined, enabled: readonl
 }
 
 /** Pieces closer than this (imported mm) count as touching. */
-const PIECE_GAP = 0.01;
+export const PIECE_GAP = 0.01;
 
 /** The panels and hinges of the piece that hangs from `rootId`. */
-function pieceOf(setup: FoldSetup, rootId: string): PieceSetup {
+export function pieceOf(setup: FoldSetup, rootId: string): PieceSetup {
   const ids = new Set([rootId]);
   const todo = [rootId];
   while (todo.length > 0) {
@@ -246,7 +246,8 @@ function pieceOf(setup: FoldSetup, rootId: string): PieceSetup {
 
 type PieceSetup = Pick<FoldSetup, "rootId" | "panels" | "hinges">;
 
-function boxOf(panels: PieceSetup["panels"]): Box2 {
+/** The box around some panels. */
+export function boxOf(panels: readonly { readonly polygon: readonly number[] }[]): Box2 {
   let x0 = Infinity;
   let x1 = -Infinity;
   let y0 = Infinity;

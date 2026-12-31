@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { autoPlace, changePlace, choosePlace, goes, howOf, makeMainPiece, partsOn, seatOf, setSeatStep, setSide, sideOf, takePlace, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf, setMainName, updatePart, updatePartMeta } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
-import { Choice, ComesFrom, Field as Labelled, GoesTo, HowPictures, PickButton, placeButton, PlaceDetails, TurnButtons } from "./part-place-panel";
+import { Choice, ComesFrom, Field as Labelled, GoesTo, HowPictures, Jump, PickButton, placeButton, PlaceDetails, TurnButtons } from "./part-place-panel";
 
 const field = "h-8 rounded-lg border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 const MAX_SHIFT = 5000;
@@ -81,7 +81,7 @@ export function PiecesEditor({ fold, fits, label, picking, onPicking, onChange }
     <section id="pieces-section" aria-label="Pieces" className="flex flex-col gap-2 rounded-xl border p-3">
       <p className="text-sm">
         <strong>{parts.length + 1} pieces.</strong>{" "}
-        <InfoTip label="Pieces">Each folds on its own, with its own steps (see its tab). Click a picture to say how every piece except the main body goes to its place in 3D. A tray slides into a sleeve from the side by itself. With a step of its own, a piece can also go to its place before other panels fold.</InfoTip>
+        <InfoTip label="Pieces">Each folds on its own, with its own steps (see its tab). Click a picture to say how every piece except the main body goes to its place in 3D. A tray slides into a sleeve from the side by itself. On its way a piece jumps over what lies there; under Jump you choose whether it does, which way and how far. With a step of its own, a piece can also go to its place before other panels fold.</InfoTip>
       </p>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/40 px-2.5 py-1.5 text-sm">
@@ -151,7 +151,9 @@ function PieceCard({ fold, rootId, fit, label, picking, onPicking, onChange }: {
         </div>
         {how === "open" ? <div className="w-20"><LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} value={exact ? (seat.open ?? 0) : (pl.openDeg ?? 30)} onValue={(n) => (exact ? change({ open: n }) : setSimple({ openDeg: n }))} /></div> : null}
         {how === "beside" ? <div className="w-44"><Labelled label="Side"><Choice<PartSide> label={`Which side ${who} stands on`} value={exact ? sideOf(seat) : (pl.side ?? "right")} options={SIDES} onChange={(side) => (exact ? onChange(setSide(fold, rootId, side)) : setSimple({ side }))} /></Labelled></div> : null}
-        <div className="w-52"><Labelled label="Comes"><ComesFrom seat={seat} onChange={change} /></Labelled></div>
+        <div className="w-44"><Labelled label="Comes"><ComesFrom seat={seat} onChange={change} /></Labelled></div>
+        {/* A simple place can jump up or not at all; to a side only a piece with an exact place can. */}
+        <div className="w-56"><Labelled label="Jump on the way"><Jump setup={ready} rootId={rootId} onChange={(j) => (exact || (j.hop && j.hopTo && j.hopTo !== "above") ? change(j) : setSimple({ hop: j.hop }))} /></Labelled></div>
         <div className="w-20"><LiveNumber label="Step" min={1} max={MAX_STEP} value={seat.step} onValue={(n) => (n === seat.step ? undefined : onChange(setSeatStep(ready, rootId, n)))} /></div>
       </div>
 
@@ -188,7 +190,7 @@ function SimpleDetails({ fold, rootId, set, onChange }: { fold: FoldSetup; rootI
   const setStart = (axis: "x" | "y" | "z", raw: string) => set({ start: { ...start, [axis]: num(raw) } });
   const setOff = (axis: "x" | "y" | "z", raw: string) => set({ offset: { ...off, [axis]: num(raw) } });
   const distanceLabel = mode === "beside" ? "Gap" : mode === "inside" ? "Above floor" : mode === "auto" ? "Distance" : "Above rim";
-  const changed = !!pl.offset || !!pl.start || pl.gap !== undefined || pl.hop !== undefined;
+  const changed = !!pl.offset || !!pl.start || pl.gap !== undefined;
   return (
     <div className="flex flex-wrap items-end gap-x-2 gap-y-2 border-t p-2">
       <Field label="Placed against">
@@ -218,9 +220,6 @@ function SimpleDetails({ fold, rootId, set, onChange }: { fold: FoldSetup; rootI
           <input aria-label={`${text} of ${who}, in millimetres`} title="Where the part starts, as a shift from its flat place, before it folds and travels into position." className={`${field} w-20`} type="number" min={-MAX_SHIFT} max={MAX_SHIFT} step={1} placeholder="0" value={start[axis] ?? ""} onChange={(e) => setStart(axis, e.target.value)} />
         </Field>
       ))}
-      <Field label="Lift while moving mm">
-        <input aria-label={`How high ${who} is lifted while it moves into place, in millimetres`} title="How high the part rises on its way, so it passes over the other piece instead of through it. Empty = automatic, 0 = straight line." className={`${field} w-24`} type="number" min={0} max={MAX_SHIFT} step={1} placeholder="auto" value={pl.hop ?? ""} onChange={(e) => { const n = num(e.target.value); set({ hop: n === undefined ? undefined : Math.max(0, n) }); }} />
-      </Field>
       {/* With an exact place among the pieces, all of them share one list of steps. */}
       {fold.parts!.some(goes) ? null : (
         <Field label="Folds">
@@ -230,7 +229,7 @@ function SimpleDetails({ fold, rootId, set, onChange }: { fold: FoldSetup; rootI
           </select>
         </Field>
       )}
-      <button type="button" aria-label={`Reset distance and shift of ${who}`} title="Reset distance, shift, start and lift" disabled={!changed} onClick={() => set({ offset: null, start: null, gap: undefined, hop: undefined })} className="grid size-8 place-items-center rounded-lg border text-muted-foreground hover:bg-muted disabled:opacity-40">
+      <button type="button" aria-label={`Reset distance and shift of ${who}`} title="Reset distance, shift and start" disabled={!changed} onClick={() => set({ offset: null, start: null, gap: undefined })} className="grid size-8 place-items-center rounded-lg border text-muted-foreground hover:bg-muted disabled:opacity-40">
         <RotateCcw className="size-3.5" aria-hidden />
       </button>
     </div>

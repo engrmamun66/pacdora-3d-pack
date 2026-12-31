@@ -1,8 +1,8 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, ArrowDownToLine, Check, ListOrdered, Menu, Merge, Minus, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
-import { applyWindows, createImportedGenerator, detectFoldSetup, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AppWindow, ArrowDownToLine, Check, ListOrdered, Menu, Merge, Minus, Move, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
+import { applyWindows, canMovePieces, createImportedGenerator, detectFoldSetup, hasPieceMoves, movePiece, pieceBoxes, placeLines, unmovePieces, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type PieceMove, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
 import { Toggle } from "@/components/admin/pages/fields";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
 import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setTarget, takePlace } from "@/lib/assembly-edit";
+import { carryWindows, dragStep, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { rigidStops, type RigidBox } from "@/lib/rigid-box";
 import { notify } from "@/lib/notify";
@@ -25,7 +26,7 @@ import { confirmAction } from "@/lib/confirm";
 import { QUICK_SLIDE_MS, QuickSortBar } from "./quick-sort-bar";
 import { addToStep, dropStep, foldNote, moveChip, openStepAfter, removeChip, swapSteps, type QueuedLine } from "@/lib/quick-sort";
 import type { ViewSettings } from "@/lib/view-settings";
-import { useFollowFold } from "@/components/viewer3d/follow-fold";
+import { useFollowFold, type FollowFold } from "@/components/viewer3d/follow-fold";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
 import { pathData } from "@/lib/template-import";
@@ -35,6 +36,7 @@ import { boardLookOf } from "@/lib/board-look";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { WindowEditorModal } from "./window-editor-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { createPref } from "@/lib/local-pref";
 import { createSize } from "@/lib/saved-size";
 import { isTyping } from "@/lib/shortcut-target";
 import { RangeSlider } from "@/components/ui/range-slider";
@@ -44,11 +46,15 @@ const SHOW_GROUND_PICKER = false;
 /** The sheet and the 3D view share one height: this at first, never below the minimum (px). */
 const SECTION_H = 460;
 const SECTION_MIN_H = 240;
+/** Move tool: how close (px) a part must come to the edge or middle of another one to snap in line with it. */
+const SNAP_PX = 7;
 /** How long a panel blinks on the sheet after a double click in the 3D view (ms). */
 const FLASH_MS = 4000;
 /** Sizes the user dragged are remembered for the next visit. */
 const splitSize = createSize("fold-editor-split", 50, 25, 75);
 const sectionSize = createSize("fold-editor-height", SECTION_H, SECTION_MIN_H, 4000);
+/** "Show Labels" under the 3D view, kept in this browser for every template. */
+const labelsPref = createPref<"on" | "off">("fold-editor-labels", "on", (v): v is "on" | "off" => v === "on" || v === "off");
 
 const ROLE_OPTIONS: { value: PanelRole; label: string; hint: string }[] = [
   { value: "body", label: "Wall / main panel", hint: "A side of the box or the front of a card." },
@@ -90,6 +96,23 @@ const panelSize = (poly: readonly number[]) => {
   return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 };
 
+/** What the drawing shows with the Move tool: the sheet with room around it to move a piece to. */
+const roomAround = (b: { x: number; y: number; w: number; h: number }) => {
+  const [across, down] = [b.w * 0.17 + Math.max(b.w, b.h) * 0.04, b.h * 0.17 + Math.max(b.w, b.h) * 0.04];
+  return { x: b.x - across, y: b.y - down, w: b.w + 2 * across, h: b.h + 2 * down };
+};
+/** The box around the cut lines of a sheet. */
+const boundsOf = (cut: readonly { pts: readonly number[] }[]) => {
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { pts } of cut) {
+    for (let i = 0; i + 1 < pts.length; i += 2) {
+      [x0, x1] = [Math.min(x0, pts[i]!), Math.max(x1, pts[i]!)];
+      [y0, y1] = [Math.min(y0, pts[i + 1]!), Math.max(y1, pts[i + 1]!)];
+    }
+  }
+  return x1 >= x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 100, h: 100 };
+};
+
 const centroid = (poly: readonly number[]): [number, number] => {
   let x = 0;
   let y = 0;
@@ -110,7 +133,7 @@ const centroid = (poly: readonly number[]): [number, number] => {
 export function FoldSetupEditor({
   flat,
   fold,
-  onChange: emit,
+  onChange: emitFold,
   stale,
   onQuickChange,
   onEditLines,
@@ -157,7 +180,8 @@ export function FoldSetupEditor({
   // The chip in the Quick sort bar that is under the pointer (its key): the panel of its fold line is lit on the sheet and on the 3D box.
   const [sortHover, setSortHover] = useState<string | null>(null);
   // Hand tools for the panels: "merge" (click a fold line to join the two panels it separates) and "split" (two clicks draw a cut across a panel).
-  const [tool, setTool] = useState<"merge" | "split" | null>(null);
+  // And "move", next to the zoom buttons: a whole piece (a lid, a tray) is dragged to another place on the sheet.
+  const [tool, setTool] = useState<"merge" | "split" | "move" | null>(null);
   const [cutFrom, setCutFrom] = useState<[number, number] | null>(null);
   const [cutTo, setCutTo] = useState<[number, number] | null>(null);
   const [mergeHover, setMergeHover] = useState<string | null>(null);
@@ -165,6 +189,19 @@ export function FoldSetupEditor({
   // Changes that come one right after the other (typing a name, dragging a slider) count as one step.
   const [history, setHistory] = useState<{ past: FoldSetup[]; future: FoldSetup[]; at: FoldSetup | null; hot: boolean }>({ past: [], future: [], at: fold, hot: false });
   if (history.at !== fold && (history.past.length > 0 || history.future.length > 0)) setHistory({ past: [], future: [], at: fold, hot: false }); // the setup was replaced from outside
+  /** Hand a setup on. Where its pieces lie on the sheet may be new (Move, undo of it): the window holes in them go along. */
+  const emit = (f: FoldSetup | null) => {
+    if (fold && f && onWindows && windows.length > 0 && (hasPieceMoves(fold) || hasPieceMoves(f))) {
+      try {
+        const [before, after] = [fold, f].map((s) => createImportedGenerator("move", flat as FlatDieline, s).generate(importedStartParams(flat, s)));
+        const next = carryWindows(windows, before!, after!);
+        if (next.some((x, i) => x !== windows[i])) onWindows(next);
+      } catch {
+        // a setup with a problem makes no sheet: the holes stay, and the page says what is wrong
+      }
+    }
+    emitFold(f);
+  };
   const onChange = (f: FoldSetup | null) => {
     if (fold && f !== fold) {
       // "hot" lasts half a second after a change: changes in that time (typing, dragging) join the step before.
@@ -283,6 +320,19 @@ export function FoldSetupEditor({
   const strictHinges = useMemo(() => (shownSort?.strict ? [...new Set(shownSort.queue.map((q) => q.id))] : null), [shownSort]);
   // The parts that go to their exact place in that preview (by their base panel).
   const strictParts = useMemo(() => (oneList && fold && shownSort?.strict ? (fold.parts ?? []).filter((p) => shownSort.queue.some((q) => q.id === moveKey(p.rootId))).map((p) => p.rootId) : null), [oneList, fold, shownSort]);
+  // Move tool: the piece being dragged (0 = the main body) and how far, until it is let go; and the one the arrow keys move.
+  const [drag, setDrag] = useState<({ piece: number } & DragStep) | null>(null);
+  const [held, setHeld] = useState<number | null>(null);
+  const live = useMemo(() => (fold && drag ? movePiece(fold, drag.piece, drag.by) : fold), [fold, drag]);
+  // The 3D box follows the drag a moment behind; the drawing does not wait for it.
+  const dragLate = useDeferredValue(drag);
+  const dragShown = drag ? dragLate : null;
+  // With the Move tool the open box lies as the sheet does.
+  const asSheet = tool === "move";
+  const boxFold = useMemo(() => {
+    const now = fold && dragShown ? movePiece(fold, dragShown.piece, dragShown.by) : fold;
+    return now && asSheet ? startOnSheet(now) : now;
+  }, [fold, dragShown, asSheet]);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [progress, setProgress] = useState(startView?.progress ?? 1);
   const view = useRef<CartonViewHandle>(null);
@@ -305,7 +355,7 @@ export function FoldSetupEditor({
     if (startView) setProgress(startView.progress);
   }
   const cameraView = useRef(startView);
-  const followRef = useRef<Pick<ReturnType<typeof useFollowFold>, "show" | "frame">>({ show: () => {}, frame: () => {} });
+  const followRef = useRef<FollowFold>({ show: () => {}, frame: () => {}, leave: () => {}, own: (v) => v, stepped: (v) => v });
   useEffect(() => {
     if (cameraView.current === startView) return;
     cameraView.current = startView;
@@ -337,7 +387,7 @@ export function FoldSetupEditor({
   const detectAgain = async () => {
     const ok = await confirmAction({
       title: "Detect panels and folds again?",
-      description: "This resets the fold setup: panel names and kinds, the base, the bottom, the front, Turn while folding, fold steps, directions and angles go back to what is detected. Window holes are kept. This cannot be undone.",
+      description: "This resets the fold setup: panel names and kinds, the base, the bottom, the front, Turn while folding, fold steps, directions, angles and the places of the parts on the sheet go back to what is detected. Window holes are kept. This cannot be undone.",
       confirmLabel: "Detect again",
     });
     if (ok) detect();
@@ -360,21 +410,21 @@ export function FoldSetupEditor({
 
   const problems = useMemo(() => (fold ? validateFoldSetup(fold) : []), [fold]);
   const geo = useMemo<{ geo: DielineGeometry | null; error: string | null; thickness?: number; stops?: { label: string; at: number }[] }>(() => {
-    if (!fold || problems.length || stale) return { geo: null, error: null };
+    if (!boxFold || problems.length || stale) return { geo: null, error: null };
     try {
       if (boards) {
-        const box = boards.build(shownSort ? applyAssemblySteps(fold, shownSort.queue) : fold);
+        const box = boards.build(shownSort ? applyAssemblySteps(boxFold, shownSort.queue) : boxFold);
         // While only the lines being sorted fold, there is no moment at which the box stands open.
         return box ? { geo: box.geo, error: null, thickness: box.thickness, stops: rigidStops(shownSort?.strict ? { ...box, openAt: 0 } : box) } : { geo: null, error: "The 3D box could not be built from these boards." };
       }
       const f = flat as FlatDieline;
-      const params = importedStartParams(flat, fold);
-      const shown = shownSort && shownSort.queue.length > 0 ? (oneList ? applyAssemblySteps : applyFoldSteps)(fold, shownSort.queue) : fold;
+      const params = importedStartParams(flat, boxFold);
+      const shown = shownSort && shownSort.queue.length > 0 ? (oneList ? applyAssemblySteps : applyFoldSteps)(boxFold, shownSort.queue) : boxFold;
       return { geo: createImportedGenerator("preview", f, shown).generate(params), error: null, thickness: params.thickness };
     } catch (e) {
       return { geo: null, error: e instanceof Error ? e.message : "The 3D preview could not be built." };
     }
-  }, [fold, problems, stale, flat, shownSort, boards, oneList]);
+  }, [boxFold, problems, stale, flat, shownSort, boards, oneList]);
   /** How far the chosen front and "Turn while folding" turn the open sheet about the vertical (degrees). */
   const sheetDeg = useMemo(() => Math.round((geo.geo ? modelTurnDeg(geo.geo, 0) : 0) * 100) / 100, [geo.geo]);
   /** Whether "Turn while folding" does anything for this box: its bottom is not the base and swings round while it folds. */
@@ -391,8 +441,8 @@ export function FoldSetupEditor({
     if (boards || !h || h.isKeepView()) return; // the boards of a split template are seen from above, where they are put together
     const now = h.getView();
     if (!now || now.elevationDeg <= -60) return; // already below
-    turnedFrom.current = now;
-    const to = { ...now, azimuthDeg: sheetDeg, elevationDeg: -89, rollDeg: 0 }; // turned with the box, so the sheet still reads as drawn
+    turnedFrom.current = followRef.current.own(now);
+    const to = followRef.current.stepped({ ...turnedFrom.current, azimuthDeg: sheetDeg, elevationDeg: -89, rollDeg: 0 }); // turned with the box, so the sheet still reads as drawn
     if (smooth) h.setViewSmooth(to);
     else h.setView(to);
   };
@@ -446,7 +496,17 @@ export function FoldSetupEditor({
   // Window holes: cut into the preview (the ones that do not fit the dieline any more are left out here and flagged on the page).
   const [windowsOpen, setWindowsOpen] = useState(false);
   const [windowUnit, setWindowUnit] = useState<Unit>("mm");
-  const windowResult = useMemo(() => (geo.geo && windows.length > 0 ? applyWindows(geo.geo, windows) : null), [geo.geo, windows]);
+  // During a drag the holes go along with their piece, as they do when it is let go.
+  const dragging = dragShown !== null;
+  const beforeDrag = useMemo(() => {
+    if (!dragging || !fold || windows.length === 0) return null;
+    try {
+      return createImportedGenerator("move", flat as FlatDieline, fold).generate(importedStartParams(flat, fold));
+    } catch {
+      return null; // a setup with a problem makes no sheet
+    }
+  }, [dragging, fold, flat, windows.length]);
+  const windowResult = useMemo(() => (geo.geo && windows.length > 0 ? applyWindows(geo.geo, beforeDrag ? carryWindows(windows, beforeDrag, geo.geo) : windows) : null), [geo.geo, windows, beforeDrag]);
   const shownGeo = windowResult ? windowResult.geo : geo.geo;
   // The board in the 3D preview: the picked family (or the one that fits the thickness), with its look and the real thickness.
   const boardThickness = geo.thickness ?? 0;
@@ -455,11 +515,6 @@ export function FoldSetupEditor({
   const boardColor = [...MATERIAL_TYPES, ...WRAP_PAPERS].find((t) => t.id === boardTypeId)?.color ?? "#c9a574";
   // Hard boards are wrapped in paper: no bare board is seen, not on the cut edges and not inside.
   const boardLook = boards ? { inside: boardColor, edge: boardColor, flute: false } : boardLookOf(boardTypeId);
-  // Open, the boards lie apart and take more room than the closed box: the camera steps back for them.
-  const follow = useFollowFold(view, shownGeo, progress, boards !== null, shownSort);
-  useEffect(() => {
-    followRef.current = boards ? follow : { show: (v) => view.current?.setView(v), frame: () => view.current?.resetView() };
-  }, [boards, follow]);
   // Blink Mode: the panel under the mouse on the flat sheet blinks on the 3D box (the box keeps it across rebuilds).
   const sortLine = quick && sortHover ? queue.find((q) => q.key === sortHover)?.id : undefined;
   const sortHinge = sortLine ? fold?.hinges.find((h) => h.id === sortLine) ?? null : null;
@@ -473,27 +528,31 @@ export function FoldSetupEditor({
     view.current?.focusPanel(blinkTarget);
   }, [blinkTarget, shownGeo]);
   // "Show Labels": the name of each panel is written on it in the 3D box (the names are the ones on the flat sheet).
-  const [showLabels, setShowLabels] = useState(true);
+  const showLabels = useSyncExternalStore(labelsPref.subscribe, labelsPref.read, () => labelsPref.fallback) === "on";
   const labelNames = useMemo(() => (showLabels && fold ? Object.fromEntries(fold.panels.map((p) => [p.id, p.label || p.id])) : null), [showLabels, fold]);
   useEffect(() => {
     view.current?.setPanelLabels(labelNames);
   }, [labelNames, shownGeo]);
   const fits = useMemo(() => (geo.geo ? partFits(geo.geo.foldTree) : []), [geo.geo]);
 
-  const bounds = useMemo(() => {
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (const p of flat.cut) {
-      for (let i = 0; i + 1 < p.pts.length; i += 2) {
-        xs.push(p.pts[i]!);
-        ys.push(p.pts[i + 1]!);
-      }
-    }
-    if (!xs.length) return { x: 0, y: 0, w: 100, h: 100 };
-    const x = Math.min(...xs);
-    const y = Math.min(...ys);
-    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
-  }, [flat]);
+  /** The lines of the sheet, each with its piece: where they are now, also during a drag. */
+  const lines = useMemo(() => ({ cut: placeLines(flat.cut, live), crease: placeLines(flat.crease, live) }), [flat, live]);
+  const movable = useMemo(() => !boards && !stale && canMovePieces(flat as FlatDieline, fold), [boards, stale, flat, fold]);
+  const moving = tool === "move" && movable;
+  // Open, the boards lie apart and take more room than the closed box: the camera steps back for them, and for the pieces of any box with the Move tool.
+  const follow = useFollowFold(view, shownGeo, progress, boards !== null || moving, shownSort, boards ? undefined : 0.75);
+  useEffect(() => {
+    followRef.current = follow;
+  }, [follow]);
+  if (tool === "move" && !movable) setTool(null);
+  if (!moving && (drag || held !== null)) {
+    setDrag(null);
+    setHeld(null);
+  }
+  const boxes = useMemo(() => (live && moving ? pieceBoxes(live) : []), [live, moving]);
+
+  // Not during a drag: the view must not move under the pointer.
+  const bounds = useMemo(() => boundsOf(placeLines(flat.cut, fold)), [flat, fold]);
   const size = Math.max(bounds.w, bounds.h);
   const pad = size * 0.04;
   // Zoom and pan of the flat sheet: the buttons zoom, a drag moves the sheet. The mouse wheel is left to the page, which scrolls. `view` is null while the whole sheet is shown.
@@ -503,7 +562,8 @@ export function FoldSetupEditor({
   useEffect(() => {
     baseRef.current = base;
   });
-  const boundsKey = `${bounds.x}|${bounds.y}|${bounds.w}|${bounds.h}`;
+  // Of the file: moving a piece is not a different sheet.
+  const boundsKey = useMemo(() => Object.values(boundsOf(flat.cut)).join("|"), [flat]);
   const [seenBounds, setSeenBounds] = useState(boundsKey);
   if (seenBounds !== boundsKey) {
     setSeenBounds(boundsKey);
@@ -530,6 +590,12 @@ export function FoldSetupEditor({
     const from = { x: e.clientX, y: e.clientY };
     const origin = zoomed ?? base;
     const unit = 1 / ctm.a; // sheet millimetres per screen pixel
+    if (moving && e.button === 0) {
+      const at = toSheet(e);
+      const piece = at ? pieceUnder(at) : null;
+      setHeld(piece);
+      if (piece !== null) return startMove(piece, from, unit);
+    }
     const move = (m: PointerEvent) => {
       const dx = m.clientX - from.x;
       const dy = m.clientY - from.y;
@@ -546,6 +612,88 @@ export function FoldSetupEditor({
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   };
+  /** A point of the screen on the sheet, mm. */
+  const toSheet = (e: { clientX: number; clientY: number }): [number, number] | null => {
+    const svg = sheetSvg.current;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const r = pt.matrixTransform(ctm.inverse());
+    return [r.x, r.y];
+  };
+  /** Move tool: the piece at a point of the sheet. Between its panels it counts too, unless two pieces lie into each other there. */
+  const pieceUnder = (at: [number, number]): number | null => {
+    if (!fold) return null;
+    const panel = panelAt(fold, at);
+    if (panel) return pieceMap(fold).get(panel) ?? null;
+    const around = pieceBoxes(fold).flatMap((b, i) => (at[0] >= b.x0 && at[0] <= b.x1 && at[1] >= b.y0 && at[1] <= b.y1 ? [i] : []));
+    return around.length === 1 ? around[0]! : null;
+  };
+  /** A piece was moved: in 3D too the parts now start where they lie on the sheet. */
+  const keepMove = (next: FoldSetup) => {
+    const at = startOnSheet(next);
+    if (at !== next) notify.info("In 3D the parts now start where they lie on the sheet, not at the start set in Piece placement.", { id: "start-on-sheet" });
+    onChange(at);
+  };
+  /** Move tool: the piece follows the pointer until it is let go. */
+  const startMove = (piece: number, from: PieceMove, unit: number) => {
+    if (!fold) return;
+    const still = pieceBoxes(fold);
+    let now: DragStep = { by: { x: 0, y: 0 }, inLine: [] };
+    const move = (m: PointerEvent) => {
+      const by = { x: (m.clientX - from.x) * unit, y: (m.clientY - from.y) * unit };
+      if (!dragged.current && Math.hypot(by.x, by.y) < 3 * unit) return;
+      dragged.current = true;
+      now = dragStep(still, piece, by, SNAP_PX * unit);
+      setDrag({ piece, ...now });
+    };
+    const end = (keep: boolean) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", onKey, true);
+      setDrag(null);
+      const next = keep ? movePiece(fold, piece, now.by) : fold;
+      if (next === fold) return;
+      // Put down outside of what the drawing shows: show the whole sheet again, unless the person zoomed in.
+      const [v, b] = [zoomed ?? base, boundsOf(placeLines(flat.cut, next))];
+      // The drawing is as wide or as tall as its frame, and shows more than `v` the other way.
+      const [w, h] = [Math.max(v.w, (sheetSvg.current?.clientWidth ?? 0) * unit), Math.max(v.h, (sheetSvg.current?.clientHeight ?? 0) * unit)];
+      const seen = Math.abs(b.x + b.w / 2 - v.x - v.w / 2) + b.w / 2 <= w / 2 && Math.abs(b.y + b.h / 2 - v.y - v.h / 2) + b.h / 2 <= h / 2;
+      if (v.w >= base.w * 0.99 && !seen) setZoomed(roomAround(b));
+      keepMove(next);
+    };
+    const up = () => end(true);
+    const cancel = () => end(false);
+    // Esc puts the piece back, the tool stays on.
+    const onKey = (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
+      k.preventDefault();
+      k.stopPropagation();
+      end(false);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", onKey, true);
+  };
+  // Move tool: the arrow keys move the piece that was dragged or clicked last. (After the keys of a field or a slider.)
+  const nudge = useEffectEvent((e: KeyboardEvent) => {
+    const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] ?? [0, 0];
+    if (!fold || held === null || drag || (!x && !y) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTyping(e.target) || (e.target instanceof HTMLElement && e.target.closest("input, [role='slider'], [role='tablist'], [role='separator'], [role='menu'], dialog"))) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    const next = movePiece(fold, held, dragStep(pieceBoxes(fold), held, { x: x! * step, y: y! * step }, 0).by);
+    if (next !== fold) keepMove(next);
+  });
+  useEffect(() => {
+    if (!moving) return;
+    const onKey = (e: KeyboardEvent) => nudge(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [moving]);
   const depth = useMemo(() => (fold ? depthOf(fold) : new Map<string, number>()), [fold]);
   const label = (id: string) => fold?.panels.find((p) => p.id === id)?.label ?? id;
 
@@ -564,8 +712,8 @@ export function FoldSetupEditor({
     anim.current = requestAnimationFrame(step);
   };
 
-  /** Fold to a named moment of a split box (flat, open, closed), from where it is now. */
-  const foldTo = (at: number) => {
+  /** Fold to a named moment of a split box (flat, open, closed), from where it is now. Returns how long that takes, ms. */
+  const foldTo = (at: number): number => {
     if (anim.current) cancelAnimationFrame(anim.current);
     let start: number | null = null;
     const from = progress;
@@ -577,7 +725,23 @@ export function FoldSetupEditor({
       anim.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     anim.current = requestAnimationFrame(step);
+    return total;
   };
+
+  // Where a piece lies shows only while the sheet is open: the Move tool opens the 3D box, and folds it again when it is put away.
+  const wasMoving = useRef(false);
+  const foldedAt = useRef(1);
+  const openForMove = useEffectEvent((on: boolean) => {
+    if (on) {
+      foldedAt.current = progress;
+      if (progress > 0) foldTo(0);
+    } else follow.leave(flatNow && foldedAt.current > 0 ? foldTo(foldedAt.current) : 600);
+  });
+  useEffect(() => {
+    if (wasMoving.current === moving) return;
+    wasMoving.current = moving;
+    openForMove(moving);
+  }, [moving]);
 
   if (!fold) {
     return (
@@ -591,6 +755,10 @@ export function FoldSetupEditor({
     );
   }
 
+  /** The setup as the drawing shows it: with the piece that is being dragged at the pointer. */
+  const sheet = live ?? fold;
+  /** Move tool: the piece with the frame and the distance around it. */
+  const shownPiece = !moving ? null : drag ? drag.piece : ((hoverId ? pieceMap(fold).get(hoverId) : undefined) ?? held);
   const pieceCount = (fold.parts?.length ?? 0) + 1;
   // The tabs under the pictures: one per piece, "Piece placement" and "Piece links" when there is more than one piece, then "Material & Paper".
   type TabKind = { k: "piece"; i: number } | { k: "placement" } | { k: "links" } | { k: "material" };
@@ -699,22 +867,21 @@ export function FoldSetupEditor({
     notify.success(done);
     return true;
   };
-  const pickTool = (t: "merge" | "split") => {
+  const pickTool = (t: "merge" | "split" | "move") => {
     setTool((cur) => (cur === t ? null : t));
+    setPick(null);
     setCutFrom(null);
     setCutTo(null);
     setMergeHover(null);
     if (quick) closeQuick();
   };
-  const toSheet = (e: { clientX: number; clientY: number }): [number, number] | null => {
-    const svg = sheetSvg.current;
-    const ctm = svg?.getScreenCTM();
-    if (!svg || !ctm) return null;
-    const pt = svg.createSVGPoint();
-    pt.x = e.clientX;
-    pt.y = e.clientY;
-    const r = pt.matrixTransform(ctm.inverse());
-    return [r.x, r.y];
+  /** Move tool on or off. While it is on there is some room around the sheet, and the view stays where it is. */
+  const toggleMove = () => {
+    if (!moving) {
+      setSel(null);
+      setZoomed((cur) => cur ?? roomAround(bounds));
+    } else setZoomed(null);
+    pickTool("move");
   };
   const onSheetClick = (e: React.MouseEvent) => {
     if (tool !== "split") return setSel(null);
@@ -839,7 +1006,9 @@ export function FoldSetupEditor({
 
       {tool ? (
         <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-          {tool === "merge"
+          {tool === "move"
+            ? "Move parts: drag a part of the dieline to its place on the sheet. After saving it lies there everywhere, also for clients; the box itself stays the same. The arrow keys move the part you clicked by 1 mm, with Shift by 10 mm. Undo takes a move back, Esc stops."
+            : tool === "merge"
             ? "Merge: click the fold line (the numbered dot) between two panels to join them into one. Esc to stop."
             : cutFrom
               ? "Split: now click a second point. The cut runs through both points, from one edge of the panel to the other (nearly straight cuts snap to horizontal or vertical). Esc to start again."
@@ -858,10 +1027,10 @@ export function FoldSetupEditor({
       {problems.length ? <ul role="alert" className="list-disc rounded-lg border border-destructive/30 bg-destructive/10 py-2 pl-7 pr-3 text-sm text-destructive">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {seamsOpen && fold ? (
         <FoldSeamsDialog
-          lines={fold.hinges.map((h) => ({ line: h.line, a: h.childId, b: h.parentId }))}
+          lines={unmovePieces(fold).hinges.map((h) => ({ line: h.line, a: h.childId, b: h.parentId }))}
           rings={rings}
           slits={slits}
-          panels={fold.panels.map((p) => ({ id: p.id, label: p.label || p.id, polygon: p.polygon }))}
+          panels={unmovePieces(fold).panels.map((p) => ({ id: p.id, label: p.label || p.id, polygon: p.polygon }))}
           cut={flat.cut.map((p) => ({ pts: [...p.pts], closed: p.closed }))}
           label={label}
           onClose={() => setSeamsOpen(false)}
@@ -885,17 +1054,24 @@ export function FoldSetupEditor({
                 <button key={v} type="button" aria-pressed={labelSize === v} title={tip} onClick={() => setLabelSize(v)} className={`px-2 py-1 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${labelSize === v ? "bg-black text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>{text}</button>
               ))}
             </div>
-            <div role="group" aria-label="Zoom the sheet" className="absolute bottom-2 left-2 z-10 flex items-center overflow-hidden rounded-md border bg-background/90 text-xs leading-none shadow-xs">
+            <div className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-1.5">
+            <div role="group" aria-label="Zoom the sheet" className="flex items-center overflow-hidden rounded-md border bg-background/90 text-xs leading-none shadow-xs">
               <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / 1.4)} className="px-2 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">−</button>
               <span className="min-w-10 border-x px-1.5 py-1.5 text-center tabular-nums text-muted-foreground" aria-live="polite">{Math.round((base.w / (zoomed ?? base).w) * 100)}%</span>
               <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.4)} className="px-2 py-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">+</button>
               <button type="button" aria-label="Fit the whole sheet" title="Fit the whole sheet" disabled={zoomed === null} onClick={() => setZoomed(null)} className="border-l px-2 py-1.5 font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40">Fit</button>
             </div>
+            {movable ? (
+              <div role="group" aria-label="Place the parts on the sheet" className="flex items-center overflow-hidden rounded-md border bg-background/90 text-xs leading-none shadow-xs">
+                <button type="button" aria-pressed={moving} title="Drag a part of the dieline to another place on the sheet" onClick={toggleMove} className={`flex items-center gap-1 px-2 py-1.5 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${moving ? "bg-black text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Move className="size-3" aria-hidden /> Move</button>
+              </div>
+            ) : null}
+            </div>
             <HelpTip label="About the colours and numbers">
               {boards ? "Each part of the box has its own colour. " : "Colours show how deep a panel is from the base. "}{oneList ? <>The <span className="text-blue-600">blue</span> number on the base of a part is the step it goes to its place in. </> : null}Numbers on the fold lines are the fold steps; a line with several numbers folds in each of those steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
             </HelpTip>
-            <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
-              {fold.panels.map((p) => {
+            <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : drag ? "cursor-move" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
+              {sheet.panels.map((p) => {
                 const d = depth.get(p.id) ?? 0;
                 const on = sel?.kind === "panel" && sel.id === p.id;
                 const hot = (blinkMode && hoverId === p.id && !on) || (hover3d === p.id && !on);
@@ -925,13 +1101,13 @@ export function FoldSetupEditor({
                       fillOpacity={on || lit3d ? 0.95 : notInBox(partOf?.get(p.id) ?? 0) ? 0.2 : 0.6}
                       stroke={on || hot || flash ? "#2563eb" : "#ffffff"}
                       strokeWidth={size / (on || lit3d ? 120 : hot ? 220 : 400)}
-                      className={flash ? "cursor-pointer panel-flash" : hover3d === p.id || litSort ? "cursor-pointer animate-pulse" : "cursor-pointer"}
+                      className={flash ? "cursor-pointer panel-flash" : hover3d === p.id || litSort ? "cursor-pointer animate-pulse" : moving ? "cursor-move" : "cursor-pointer"}
                       onPointerEnter={() => setHoverId(p.id)}
                       onPointerLeave={() => setHoverId((cur) => (cur === p.id ? null : cur))}
                       onClick={(e) => {
                         if (tool === "split") return; // the click goes on to the sheet: it is a point of the cut
                         e.stopPropagation();
-                        if (tool === "merge") return;
+                        if (tool) return;
                         if (picking) putOn(p.id);
                         else if (quick) queuePanel(p.id);
                         else setSel({ kind: "panel", id: p.id });
@@ -944,10 +1120,10 @@ export function FoldSetupEditor({
                 );
               })}
               <g fill="none" pointerEvents="none">
-                <path d={flat.cut.map((p) => pathData(p.pts, p.closed)).join("")} stroke="#e6007e" strokeWidth={size / 450} />
-                <path d={flat.crease.map((p) => pathData(p.pts, p.closed)).join("")} stroke="#00a0e9" strokeWidth={size / 450} strokeDasharray={`${size / 120} ${size / 240}`} />
+                <path d={lines.cut.map((p) => pathData(p.pts, p.closed)).join("")} stroke="#e6007e" strokeWidth={size / 450} />
+                <path d={lines.crease.map((p) => pathData(p.pts, p.closed)).join("")} stroke="#00a0e9" strokeWidth={size / 450} strokeDasharray={`${size / 120} ${size / 240}`} />
               </g>
-              {fold.hinges.map((h) => {
+              {sheet.hinges.map((h) => {
                 // The step number badge: small, and a little smaller still when the sheet is zoomed in.
                 const dot = size / (boards ? 78 : 120) / Math.sqrt(Math.max(1, base.w / (zoomed ?? base).w));
                 // The steps this line folds in; more than one makes the badge longer ("1 3").
@@ -959,7 +1135,7 @@ export function FoldSetupEditor({
                 const mx = (x1 + x2) / 2;
                 const my = (y1 + y2) / 2;
                 return (
-                  <g key={h.id} className="cursor-pointer" onPointerEnter={() => tool === "merge" && setMergeHover(h.id)} onPointerLeave={() => tool === "merge" && setMergeHover((cur) => (cur === h.id ? null : cur))} onClick={(e) => { if (tool === "split") return; e.stopPropagation(); if (tool === "merge") applyEdit(mergePanels(fold, h.id), "Panels joined."); else if (quick) toggleQueued(h.id); else setSel({ kind: "hinge", id: h.id }); }}>
+                  <g key={h.id} className={moving ? "cursor-move" : "cursor-pointer"} onPointerEnter={() => tool === "merge" && setMergeHover(h.id)} onPointerLeave={() => tool === "merge" && setMergeHover((cur) => (cur === h.id ? null : cur))} onClick={(e) => { if (tool === "split") return; e.stopPropagation(); if (moving) return; if (tool === "merge") applyEdit(mergePanels(fold, h.id), "Panels joined."); else if (quick) toggleQueued(h.id); else setSel({ kind: "hinge", id: h.id }); }}>
                     <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={size / 40} />
                     <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={h.angleDeg < 0 ? "#ea580c" : "#0f766e"} strokeWidth={size / (on ? 90 : 170)} strokeLinecap="round" />
                     {(() => {
@@ -974,7 +1150,7 @@ export function FoldSetupEditor({
               {oneList ? parts.map((part) => {
                 // The step a part goes to its place in, on its base.
                 const chip = quick ? queue.find((x) => x.id === moveKey(part.rootId)) : undefined;
-                const base0 = fold.panels.find((p) => p.id === part.rootId);
+                const base0 = sheet.panels.find((p) => p.id === part.rootId);
                 const step = quick ? chip?.step : goes(part) ? seatOf(fold, part).step : undefined;
                 if (!base0 || step === undefined) return null;
                 const dot = size / 72 / Math.sqrt(Math.max(1, base.w / (zoomed ?? base).w));
@@ -991,6 +1167,23 @@ export function FoldSetupEditor({
                   </g>
                 );
               }) : null}
+              {shownPiece !== null && boxes[shownPiece] ? (
+                <g pointerEvents="none">
+                  <rect x={boxes[shownPiece]!.x0} y={boxes[shownPiece]!.y0} width={boxes[shownPiece]!.x1 - boxes[shownPiece]!.x0} height={boxes[shownPiece]!.y1 - boxes[shownPiece]!.y0} fill="none" stroke="#2563eb" strokeWidth={size / 300} strokeDasharray={`${size / 80} ${size / 120}`} />
+                  {drag?.inLine.map(([x1, y1, x2, y2], i) => <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#f59e0b" strokeWidth={size / 400} />)}
+                  {pieceGaps(boxes, shownPiece).map(({ line: [x1, y1, x2, y2], mm }) => {
+                    const [text, fs] = [`${Math.round(mm * 10) / 10} mm`, size / 45];
+                    const [w, cx, cy] = [text.length * fs * 0.6 + fs, (x1 + x2) / 2, (y1 + y2) / 2];
+                    return (
+                      <g key={y1 === y2 ? "across" : "down"}>
+                        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="#2563eb" strokeWidth={size / 260} />
+                        <rect x={cx - w / 2} y={cy - fs * 0.85} width={w} height={fs * 1.7} rx={fs * 0.4} fill="#2563eb" />
+                        <text x={cx} y={cy + fs * 0.36} textAnchor="middle" fontSize={fs} fontWeight="600" fill="#ffffff">{text}</text>
+                      </g>
+                    );
+                  })}
+                </g>
+              ) : null}
               {cutFrom ? (
                 <g pointerEvents="none">
                   {chord ? <line x1={chord.p[0]} y1={chord.p[1]} x2={chord.q[0]} y2={chord.q[1]} stroke="#2563eb" strokeWidth={size / 200} strokeDasharray={`${size / 90} ${size / 180}`} /> : null}
@@ -1065,7 +1258,7 @@ export function FoldSetupEditor({
         <div className="flex min-w-0 flex-col gap-2 xl:min-w-0 xl:flex-1 xl:basis-0 xl:pl-2">
           <div className="relative overflow-hidden rounded-xl border bg-muted/40">
             {geo.geo ? (
-              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} onlyParts={strictParts} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} paper={paper} boardEdge={{ color: boardLook.edge, flute: boardLook.flute, wrapped: boards !== null }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} />
+              <CartonView ref={view} className="h-(--section-h) w-full" geo={shownGeo ?? geo.geo} texture={null} textureRect={null} progress={progress} onlyHinges={strictHinges} onlyParts={strictParts} outsideColor={boardColor} insideColor={boardLook.inside} thickness={boardThickness} watermark={watermark} paper={paper} boardEdge={{ color: boardLook.edge, flute: boardLook.flute, wrapped: boards !== null }} initialView={startView} onPanelHover={setHover3d} onPanelClick={onPanel3dClick} onPanelDoubleClick={onPanel3dDouble} onUserView={() => { turnedFrom.current = null; }} onReady={onViewReady} holdView={moving} />
             ) : (
               <p className="grid h-48 place-items-center px-4 text-center text-sm text-muted-foreground">{geo.error ?? "Fix the problems above to see the 3D preview."}</p>
             )}
@@ -1085,7 +1278,7 @@ export function FoldSetupEditor({
               <button type="button" aria-label="Play the fold step by step" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={play}><Play className="size-3.5" /></button>
               <button type="button" aria-label="Reset camera" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={() => followRef.current.frame()}><RotateCcw className="size-3.5" /></button>
               <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap select-none">
-                <input type="checkbox" className="size-3.5 accent-primary" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />
+                <input type="checkbox" className="size-3.5 accent-primary" checked={showLabels} onChange={(e) => labelsPref.write(e.target.checked ? "on" : "off")} />
                 Show Labels
               </label>
             </div>

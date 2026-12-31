@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, ImagePlus, Star, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, ImagePlus, Loader2, Star, Trash2 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { assetUrl } from "./fabric-map";
+import { UploadTile, type UploadJob } from "./upload-status";
 
 export type PickerAsset = { id: string; fileName: string };
+export type PickerTab = "mine" | "library" | "favorites";
 export type PickerLibraryItem = { id: string; name: string; tags: string[]; category: string };
 
 /** What a dragged thumbnail carries. The canvas reads it on drop (see `readDragged`). */
@@ -27,8 +29,11 @@ export function readDragged(dt: DataTransfer): Dragged | null {
   }
 }
 
-/** True while something the canvas can take is dragged over it: a picture from this panel, or files. */
-export const canDrop = (dt: DataTransfer) => Array.from(dt.types).includes(DRAG_TYPE) || Array.from(dt.types).includes("Files");
+/** True while files are dragged: from the computer, or a picture of a website that comes as a file. */
+export const hasFiles = (dt: DataTransfer) => dt.types.includes("Files");
+
+/** True while something the canvas can take is dragged over it: a picture from this panel, files, or a picture of a website (what it is can only be read on drop). */
+export const canDrop = (dt: DataTransfer) => dt.types.includes(DRAG_TYPE) || hasFiles(dt) || (dt.types.includes("text/html") && dt.types.includes("text/uri-list"));
 
 /**
  * The "Artwork" panel: the customer's own uploads (private, only they see them) and the shared
@@ -39,7 +44,9 @@ export function ArtworkPicker({
   assets,
   library,
   favoriteIds,
-  uploading,
+  tab,
+  onTab,
+  jobs,
   onUploadFiles,
   onPlace,
   onDelete,
@@ -49,7 +56,10 @@ export function ArtworkPicker({
   library: PickerLibraryItem[];
   /** Library pictures this customer starred, newest first. */
   favoriteIds: string[];
-  uploading: boolean;
+  tab: PickerTab;
+  onTab: (t: PickerTab) => void;
+  /** Pictures on their way, oldest first. */
+  jobs: readonly UploadJob[];
   onUploadFiles: (files: File[]) => void;
   onPlace: (d: Dragged) => void;
   /** Delete one of the user's own uploads. */
@@ -57,10 +67,17 @@ export function ArtworkPicker({
   /** Take the whole height of the parent (a flex column) instead of the share set with the divider above it. */
   fill?: boolean;
 }) {
-  const [tab, setTab] = useState<"mine" | "library" | "favorites">("mine");
   const [category, setCategory] = useState("");
   const [over, setOver] = useState(false);
   const [favs, setFavs] = useState<string[]>(favoriteIds);
+  // One that is placed already is in the list below. The newest comes first, like there.
+  const uploading = jobs.filter((j) => j.step === "upload").reverse();
+  const busy = uploading.length > 0;
+  /** New pictures come at the top: show them. */
+  const mine = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (busy) mine.current?.scrollTo({ top: 0 });
+  }, [busy]);
 
   const categories = useMemo(() => [...new Set(library.map((l) => l.category).filter(Boolean))], [library]);
   /** "All" first, then each category: what the previous / next buttons step through. */
@@ -136,15 +153,16 @@ export function ArtworkPicker({
   return (
     <section aria-label="Artwork" style={fill ? undefined : { height: "var(--artwork-h, 70%)" }} className={`flex min-h-0 flex-col ${fill ? "flex-1" : "shrink-0 border-t"}`}>
       <div role="tablist" aria-label="Artwork source" className={`flex border-b ${fill ? "pt-2.5" : "pt-[17px]"}`}>
-        <button type="button" role="tab" aria-selected={tab === "mine"} className={tabClass(tab === "mine")} onClick={() => setTab("mine")}>Uploads{badge(assets.length)}</button>
-        <button type="button" role="tab" aria-selected={tab === "library"} className={tabClass(tab === "library")} onClick={() => setTab("library")}>Library{badge(shown.length)}</button>
-        <button type="button" role="tab" aria-selected={tab === "favorites"} className={tabClass(tab === "favorites")} onClick={() => setTab("favorites")}>Favorites{badge(favorites.length)}</button>
+        <button type="button" role="tab" aria-selected={tab === "mine"} className={tabClass(tab === "mine")} onClick={() => onTab("mine")}>Uploads{badge(assets.length)}</button>
+        <button type="button" role="tab" aria-selected={tab === "library"} className={tabClass(tab === "library")} onClick={() => onTab("library")}>Library{badge(shown.length)}</button>
+        <button type="button" role="tab" aria-selected={tab === "favorites"} className={tabClass(tab === "favorites")} onClick={() => onTab("favorites")}>Favorites{badge(favorites.length)}</button>
       </div>
 
       {tab === "mine" ? (
         <div
+          ref={mine}
           className={`flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2 ${over ? "bg-primary/5" : ""}`}
-          onDragOver={(e) => { if (Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setOver(true); } }}
+          onDragOver={(e) => { if (hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setOver(true); } }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
           onDrop={(e) => {
             setOver(false);
@@ -155,12 +173,16 @@ export function ArtworkPicker({
           <label className={`group flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed px-3 py-4 text-center transition-colors focus-within:ring-2 focus-within:ring-ring ${over ? "border-primary bg-primary/10" : "border-primary/50 bg-primary/5 hover:border-primary hover:bg-primary/10"}`}>
             <input type="file" multiple accept="image/png,image/jpeg" className="sr-only" aria-label="Upload pictures" onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ""; if (f.length) onUploadFiles(f); }} />
             <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm transition-transform group-hover:scale-105">
-              <ImagePlus className="size-3.5" aria-hidden />
+              {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <ImagePlus className="size-3.5" aria-hidden />}
             </span>
-            <span className="text-sm font-semibold text-foreground">{uploading ? "Uploading…" : over ? "Drop to upload" : "Upload pictures"}</span>
+            <span className="flex flex-col gap-0.5">
+              <span className="text-sm font-semibold text-foreground">{busy ? "Uploading…" : over ? "Drop to upload" : "Upload pictures"}</span>
+              <span className="text-[11px] text-muted-foreground">or drop or paste them here</span>
+            </span>
           </label>
-          {assets.length === 0 ? <p className="px-1 text-xs text-muted-foreground">Your uploads appear here. Only you can see them.</p> : null}
+          {assets.length === 0 && !busy ? <p className="px-1 text-xs text-muted-foreground">Your uploads appear here. Only you can see them.</p> : null}
           <ul className="grid grid-cols-3 gap-1.5">
+            {uploading.map((j) => <UploadTile key={j.id} job={j} />)}
             {assets.map((a) => (
               <li key={a.id} className="group relative">
                 <button

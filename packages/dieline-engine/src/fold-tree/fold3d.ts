@@ -384,12 +384,16 @@ export function restTurn(turn: PartRest["turn"]): Mat4 {
 
 /** Share of the step in which a part with an exact place travels to the point it comes from; the rest is the straight way in. */
 const APPROACH_SHARE = 0.6;
+/** How high such a part jumps on its way when nobody says how high: this share of the longest side of its base. */
+export const AUTO_HOP = 0.35;
+/** Room (mm) between a part that waits at the point it comes from and the box it goes to. */
+export const ENTRY_ROOM = 20;
 
 /**
  * Where a part with an exact place is now, as a move of its own folded position: from where the sheet has it, over to the
- * point it comes from, then straight in. `on` = where the panel it goes to is now.
+ * point it comes from, then straight in. `on` = where the panel it goes to is now, `up` = away from the floor.
  */
-function restMove(rest: PartRest, middle: Vec2, on: Mat4, size: number, t: number): Mat4 {
+function restMove(rest: PartRest, middle: Vec2, on: Mat4, size: number, t: number, up: Vec3 = Z_AXIS): Mat4 {
   if (t <= 0) return IDENTITY;
   const turn = restTurn(rest.turn);
   const c = flatPoint(middle);
@@ -399,13 +403,45 @@ function restMove(rest: PartRest, middle: Vec2, on: Mat4, size: number, t: numbe
   const f = rest.from ?? { z: size };
   // From nowhere: no way in, it only turns to its place.
   if (!f.x && !f.y && !f.z) return poseBetween(IDENTITY, end, c, t, Z_AXIS, 0);
+  if (rest.hop) return hopMove(rest.hop, up, (s) => place((f.x ?? 0) * s, (f.y ?? 0) * s, (f.z ?? 0) * s), c, t);
   const near = place(f.x ?? 0, f.y ?? 0, f.z ?? 0);
   if (t < APPROACH_SHARE) {
     const k = t / APPROACH_SHARE;
     const e = k * k * (3 - 2 * k);
-    return poseBetween(IDENTITY, near, c, e, Z_AXIS, Math.sin(Math.PI * k) * size * 0.35);
+    return poseBetween(IDENTITY, near, c, e, Z_AXIS, Math.sin(Math.PI * k) * size * AUTO_HOP);
   }
   return poseBetween(near, end, c, (t - APPROACH_SHARE) / (1 - APPROACH_SHARE), Z_AXIS, 0);
+}
+
+/**
+ * The same way with a jump that was chosen (or none). `way(s)` = its pose on the straight way in: 0 = in place, 1 = at the point it comes
+ * from. A part that already waits closer to the box does not go back to that point first, and one that lies in line with its place and
+ * does not jump slides there in one go. The time is shared out by the length of the way, so its speed stays about the same.
+ */
+function hopMove(hop: NonNullable<PartRest["hop"]>, up: Vec3, way: (s: number) => Mat4, p: Vec3, t: number): Mat4 {
+  const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const long = (a: Vec3) => Math.sqrt(dot(a, a));
+  const end = way(0);
+  const target = transformPoint(end, p);
+  const line = minus(transformPoint(way(1), p), target);
+  const far = long(line) || 1;
+  const start = minus(p, target);
+  const s = Math.min(1, Math.max(0, 1 - ENTRY_ROOM / far, dot(start, line) / (far * far)));
+  const near = way(s);
+  const entry = minus(transformPoint(near, p), target);
+
+  const height = hop.up ?? 0;
+  const jump: Vec3 = { x: (hop.x ?? 0) + up.x * height, y: (hop.y ?? 0) + up.y * height, z: up.z * height };
+  const turned = Math.abs(turnOf(end)[3]) < 0.9999;
+  const aside = long(minus(start, { x: (entry.x * dot(start, entry)) / (dot(entry, entry) || 1), y: (entry.y * dot(start, entry)) / (dot(entry, entry) || 1), z: (entry.z * dot(start, entry)) / (dot(entry, entry) || 1) }));
+  if (long(jump) === 0 && !turned && aside < 2 && dot(start, entry) > 0) return poseBetween(IDENTITY, end, p, t, up, 0);
+
+  const [there, inside] = [Math.hypot(long(minus(start, entry)), 2 * long(jump)), long(entry)];
+  const share = Math.min(0.85, Math.max(turned ? 0.35 : 0.1, there / (there + inside || 1)));
+  if (t >= share) return poseBetween(near, end, p, (t - share) / (1 - share), up, 0);
+  const k = t / share;
+  return poseBetween(IDENTITY, near, p, k * k * (3 - 2 * k), jump, Math.sin(Math.PI * k));
 }
 
 /** The way back of a turn and a move (no scaling). */
@@ -673,7 +709,9 @@ export function foldTree(tree: FoldTree, opts: FoldOptions = {}): Map<string, Ma
       foldPiece(tree, next.rootId, angles, own);
       const { middle, size } = baseMiddle(tree, next.rootId);
       const t = only && !only.parts.has(next.rootId) ? 0 : (moved?.[next.rootId] ?? (opts.progress === undefined ? 1 : foldProgress));
-      const move = restMove(rest, middle, world.get(rest.onId) ?? IDENTITY, size, t);
+      // The ground panel always lies on the floor: up is away from its printed side.
+      const ground = tree.groundId ? (world.get(tree.groundId) ?? own.get(tree.groundId)) : undefined;
+      const move = restMove(rest, middle, world.get(rest.onId) ?? IDENTITY, size, t, ground ? transformDirection(ground, Z_AXIS) : Z_AXIS);
       for (const [id, m] of own) {
         if (world.has(id)) throw new Error(`Panel "${id}" reached twice: fold tree has a cycle.`);
         world.set(id, multiply(move, m));

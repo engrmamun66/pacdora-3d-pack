@@ -133,6 +133,8 @@ export interface CartonViewProps {
   onReady?: () => void;
   /** Called while the person moves the camera with the mouse or touch (drag, zoom), not for glides the view makes itself. */
   onUserView?: (v: ViewSettings) => void;
+  /** Keep the camera where it is when the geometry changes, also when the person did not ask for that (`setKeepView`): while something is dragged. */
+  holdView?: boolean;
   /** Called with the id of the panel under the mouse (null when none, while dragging, or when the mouse leaves). */
   onPanelHover?: (id: string | null) => void;
   /** Called with the id of the panel the person clicks (a click, not a camera drag). Not called when the click misses the box. */
@@ -245,7 +247,7 @@ const FLOOR = 0.5;
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, holdView = false, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -327,6 +329,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const gridObj = useRef<THREE.GridHelper | null>(null);
   const gridOn = useRef(false);
   const keepView = useRef(false);
+  /** `holdView` of the picture before: the change that ends a drag still keeps the camera. */
+  const heldView = useRef(false);
   /** Cell size (mm) of the floor grid; set when the camera is framed. */
   const gridStep = useRef(10);
   /** How far (mm, from the centre of the floor) the model has reached on the floor since this geometry was set; the grid grows to cover it. */
@@ -1864,7 +1868,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     }
     const relief = t.relief.tex;
     // With the view kept, note where the camera is (measured against the box that is still shown) before the box is replaced.
-    const kept = keepView.current && lastGeo.current !== geo ? getView() : null;
+    const kept = (keepView.current || holdView || heldView.current) && lastGeo.current !== geo ? getView() : null;
     const markKey = [geo, thickness, outsideColor, insideColor];
     if (!marks.current || marks.current.key.some((k, i) => k !== markKey[i])) {
       marks.current?.lines.dispose();
@@ -1916,6 +1920,10 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   // `frame` only reads frameMm, which stays constant for the life of a view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo, texture, textureRect, insideArt, progress, onlyHinges, onlyParts, outsideColor, insideColor, thickness, watermark, boardEdge?.color, boardEdge?.flute, boardEdge?.wrapped, paper]);
+
+  useEffect(() => {
+    heldView.current = holdView; // after the box was built
+  }, [holdView]);
 
   // A different layout (or none): arrange the copies and glide the camera to the layout's view (or back to the standard one).
   useEffect(() => {

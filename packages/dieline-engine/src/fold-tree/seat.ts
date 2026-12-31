@@ -1,5 +1,5 @@
 import type { PartSeat, SeatAlign } from "../templates/imported-fold";
-import { foldTree, restTurn, transformPoint, type Mat4, type Vec3 } from "./fold3d";
+import { ENTRY_ROOM, foldTree, restTurn, transformPoint, type Mat4, type Vec3 } from "./fold3d";
 import type { FoldTree, Hinge, PartRest } from "./types";
 
 /**
@@ -16,9 +16,6 @@ export interface SeatGaps {
   /** How much higher a part goes that stands on the rim with its open side up: the board it stands on is below its base panel. Absent = 0. */
   readonly rise?: number;
 }
-
-/** Room (mm) between a part that waits and the box it goes to. */
-const CLEAR = 20;
 
 /** For each word: which place of the part (0 = its first edge, 1 = its last) goes to which place of the panel. */
 const ALIGNS: Record<SeatAlign, readonly [number, number]> = {
@@ -118,8 +115,10 @@ export function restOf(tree: Pick<FoldTree, "panels" | "hinges">, roots: Readonl
   }
 
   const waiting = heldBy(final)(folded(tree, roots, rootId, seat.step).points);
-  const far = (k: "x" | "y") => (length(on[k]) + length(waiting[k])) / 2 + Math.abs(at[k] - (on[k][0] + on[k][1]) / 2) + CLEAR;
+  const far = (k: "x" | "y") => (length(on[k]) + length(waiting[k])) / 2 + Math.abs(at[k] - (on[k][0] + on[k][1]) / 2) + ENTRY_ROOM;
   const from: PartRest["from"] =
-    seat.from === "left" ? { x: -far("x") } : seat.from === "right" ? { x: far("x") } : seat.from === "up" ? { y: -far("y") } : seat.from === "down" ? { y: far("y") } : { z: length(waiting.z) + there(seat.step) + CLEAR };
-  return { onId: seat.onId, at, turn: final, step: seat.step, from };
+    seat.from === "left" ? { x: -far("x") } : seat.from === "right" ? { x: far("x") } : seat.from === "up" ? { y: -far("y") } : seat.from === "down" ? { y: far("y") } : { z: length(waiting.z) + there(seat.step) + ENTRY_ROOM };
+  const to = seat.hopTo ?? "above";
+  const hop: PartRest["hop"] = seat.hop === undefined ? undefined : to === "above" ? { up: seat.hop } : to === "left" ? { x: -seat.hop } : to === "right" ? { x: seat.hop } : { y: to === "up" ? -seat.hop : seat.hop };
+  return { onId: seat.onId, at, turn: final, step: seat.step, from, ...(hop ? { hop } : {}) };
 }

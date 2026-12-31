@@ -176,7 +176,7 @@ export function BackgroundPanel({
             </InfoTip>
           </h3>
           <button type="button" onClick={() => onUpload(target ?? undefined)} disabled={uploading || (full && target === null)} className="flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50" title="Use a picture from your computer as the background">
-            <Upload className="size-3.5" aria-hidden /> {uploading ? "Uploading…" : "Upload"}
+            {uploading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Upload className="size-3.5" aria-hidden />} {uploading ? "Uploading…" : "Upload"}
           </button>
         </div>
         <p className="text-xs text-muted-foreground">

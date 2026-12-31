@@ -153,6 +153,58 @@ describe("a part with an exact place", () => {
     }
   });
 
+  describe("a jump that was chosen", () => {
+    /** The plate lies to the right of the floor, in line with its place, and comes from the right. */
+    const beside = (rest: Partial<NonNullable<NonNullable<FoldTree["parts"]>[number]["rest"]>>, y = 0): FoldTree => ({ ...tree, panels: [...tree.panels.slice(0, 2), square("plate", 200, y, 40, 60)], parts: [{ rootId: "plate", placement: { mode: "inside" }, rest: { onId: "floor", at: { x: 50, y: 30, z: 1 }, from: { x: 100 }, step: 1, ...rest } }] });
+    /** The middle of the plate at 21 moments of its own step (the first half of the fold). */
+    const way = (t: FoldTree) => Array.from({ length: 21 }, (_, i) => { const base = t.panels[2]!.polygon; return transformPoint(foldTree(t, { progress: i / 40 }).get("plate")!, { x: (base[0]!.x + base[1]!.x) / 2, y: (base[0]!.y + base[2]!.y) / 2, z: 0 }); });
+    const top = (pts: { x: number; y: number; z: number }[], k: "x" | "y" | "z") => Math.max(...pts.map((p) => p[k]));
+
+    it("is up by a part of its size when nothing is said", () => {
+      expect(top(way(beside({})), "z")).toBeGreaterThan(18);
+    });
+
+    it("none: slides there in one straight go", () => {
+      const pts = way(beside({ hop: {} }));
+      expect(top(pts, "z")).toBeLessThanOrEqual(1);
+      pts.forEach((p, i) => {
+        expect(p.y).toBeCloseTo(30, 6);
+        expect(p.x).toBeCloseTo(220 - 170 * (i / 20), 6);
+      });
+    });
+
+    it("none, not in line: first across to the point it comes from, then straight in", () => {
+      const pts = way(beside({ hop: { up: 0 } }, 200));
+      expect(top(pts, "z")).toBeLessThanOrEqual(1);
+      // In line before it is over the floor panel.
+      for (const p of pts) if (p.x < 119) expect(p.y).toBeCloseTo(30, 6);
+      close(pts.at(-1)!, { x: 50, y: 30, z: 1 });
+    });
+
+    it("goes as far as it says, up or to a side, and ends in its place", () => {
+      const up = way(beside({ hop: { up: 40 } }));
+      expect(top(up, "z")).toBeGreaterThan(38);
+      expect(top(up, "z")).toBeLessThan(42);
+      const side = way(beside({ hop: { y: 40 } }));
+      expect(top(side, "z")).toBeLessThanOrEqual(1);
+      expect(top(side, "y")).toBeGreaterThan(66);
+      expect(top(side, "y")).toBeLessThan(71);
+      for (const pts of [up, side]) {
+        close(pts[0]!, { x: 220, y: 30, z: 0 });
+        close(pts.at(-1)!, { x: 50, y: 30, z: 1 });
+      }
+    });
+
+    it("up is away from the ground panel", () => {
+      // The cover folded all the way over lies on the ground: the box stands upside down.
+      const t = beside({ hop: { up: 40 }, step: 3 });
+      const over: FoldTree = { ...t, hinges: [{ ...t.hinges[0]!, foldAngleDeg: 180, foldOrder: 1 }], groundId: "top" };
+      const pts = Array.from({ length: 21 }, (_, i) => transformPoint(foldTree(over, { progress: 0.5 + i / 40 }).get("plate")!, { x: 220, y: 30, z: 0 }));
+      expect(Math.min(...pts.map((p) => p.z))).toBeLessThan(-38);
+      expect(top(pts, "z")).toBeLessThanOrEqual(1);
+    });
+  });
+
   it("moves with the panel it lies on, also upside down", () => {
     const lid: FoldTree = { ...tree, parts: [{ rootId: "plate", placement: { mode: "inside" }, rest: { onId: "top", at: { x: 50, y: 90, z: 5 }, turn: { x: 180 }, step: 1 } }] };
     const world = foldTree(lid, { progress: 1 }).get("plate")!;

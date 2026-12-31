@@ -9,6 +9,7 @@ import { ENGINE_VERSION, ParamValidationError } from "./carton-common";
 import { CONSTRUCTION_DEFAULTS, DIM_KEYS, DIM_LABELS, partKey, DIM_NAMES, FACTOR_RANGE, FLAP_SIZE_KEYS, THICKNESS_RANGE, type DimKey, type SizeMode, importedPlan, predictNames, resolveConstruction, sizeTargets } from "./imported-construction";
 import { type FoldSetup, validateFoldSetup } from "./imported-fold";
 import { extendFoldLines } from "./imported-heal";
+import { placeLines, placePieces } from "./imported-moves";
 import { type PartSizes, type ResizePlan, sheetMap, slotEdits, stretchPlanOf } from "./imported-resize";
 import type { GeneratorDefinition, ParamDescriptor } from "./registry";
 
@@ -154,7 +155,7 @@ export function scaleImportedPaths(flat: FlatDieline, width: number, paths: read
   const ob = unionBounds(sheetPieces(loops));
   const k = width / (ob.max.x - ob.min.x);
   const map = sheetMap(ob.min, k, importedPlan(fold), sizes);
-  return paths.map((p) => {
+  return placeLines(paths, fold).map((p) => {
     const pts: number[] = [];
     for (let i = 0; i + 1 < p.pts.length; i += 2) {
       const q = map(vec(p.pts[i]!, p.pts[i + 1]!));
@@ -169,14 +170,19 @@ const MAX_SEGMENTS = 60_000;
 /** Generator for one imported dieline. `id` is only used as the geometry's template id. */
 export function createImportedGenerator(templateId: string, drawn: FlatDieline, fold?: FoldSetup | null): GeneratorDefinition {
   // Fold lines that stop short of the outline (or run past it) are made longer or shorter, the same way the fold detection does it.
-  const flat = extendFoldLines(drawn).flat;
-  assertImportable(flat);
+  const healed = extendFoldLines(drawn).flat;
+  assertImportable(healed);
   if (fold) {
     const problems = validateFoldSetup(fold);
     if (problems.length > 0) throw new ImportedDielineError(problems[0]!);
   }
-  const { width: baseW } = importedCutSize(flat);
-  const defaults = importedDefaults(flat);
+  // `width` is measured on the drawing of the file, also when the admin moved its pieces apart: a saved box keeps its size then.
+  const { width: baseW } = importedCutSize(healed);
+  const defaults = importedDefaults(healed);
+  const origin = unionBounds(sheetPieces(closedCutLoops(healed))).min;
+  const flat = placePieces(healed, fold);
+  // Clients see and type the width the sheet really has, with the pieces at their place.
+  const wider = flat === healed ? 1 : importedCutSize(flat).width / baseW;
   const plan = importedPlan(fold);
   const cons = plan ? resolveConstruction(fold?.construction, plan) : null;
   const minW = Math.max(10, round1(baseW * 0.05));
@@ -185,17 +191,17 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
   const generate = (input: unknown): DielineGeometry => {
     const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
     const issues: { path: string; message: string }[] = [];
-    const read = (key: string, fallback: number, min: number, max: number, unit = " mm") => {
+    const read = (key: string, fallback: number, min: number, max: number, unit = " mm", times = 1) => {
       const v = raw[key];
       if (v === undefined || v === "") return fallback;
       if (typeof v !== "number" || !Number.isFinite(v)) {
         issues.push({ path: key, message: "must be a number" });
         return fallback;
       }
-      if (v < min || v > max) issues.push({ path: key, message: `must be between ${min} and ${max}${unit}` });
+      if (v < min || v > max) issues.push({ path: key, message: `must be between ${times === 1 ? min : round1(min * times)} and ${times === 1 ? max : round1(max * times)}${unit}` });
       return v;
     };
-    const width = read("width", defaults.width, minW, maxW);
+    const width = read("width", defaults.width, minW, maxW, " mm", wider);
     const bleed = read("bleed", defaults.bleed, 0, 20);
     // The box settings: size mode, board thickness and the allowance used by the inner mode.
     let mode: SizeMode = cons?.sizeMode ?? "manufacture";
@@ -238,9 +244,9 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
     const loops = closedCutLoops(flat);
     const pieces = sheetPieces(loops);
     const ob = unionBounds(pieces);
-    const k = width / (ob.max.x - ob.min.x);
+    const k = width / baseW;
     // Scale about the outline's corner so everything keeps its place relative to it, then stretch the chosen parts.
-    const map = sheetMap(ob.min, k, plan, sizes);
+    const map = sheetMap(origin, k, plan, sizes);
     const mapAll = (pts: readonly Vec2[]) => pts.map(map);
     // A board thicker than the drawing pulls each dust flap's corner back from the closure beside it (a cut slot).
     const edits = slotEdits(plan, sizes, map);
@@ -410,7 +416,8 @@ export function createImportedGenerator(templateId: string, drawn: FlatDieline, 
         max: maxW,
         step: 1,
         optional: true,
-        help: `Overall width of the flat shape. Height follows the original proportions (original ${round1(baseW)} mm wide). The whole sheet is scaled.`,
+        ...(wider === 1 ? {} : { shownTimes: wider }),
+        help: `Overall width of the flat shape. Height follows the original proportions (original ${round1(baseW * wider)} mm wide). The whole sheet is scaled.`,
       },
       ...(plan && cons ? boxParams(plan, cons, fold) : [{ key: "thickness", kind: "number", label: "Board thickness", unit: "mm", group: "Material", min: THICKNESS_RANGE.min, max: THICKNESS_RANGE.max, step: 0.05, optional: true, help: "The board this template is made of. The drawing keeps its size." } as ParamDescriptor]),
       { key: "bleed", kind: "number", label: "Bleed", unit: "mm", group: "Print", min: 0, max: 20, step: 0.5, optional: true, help: "Print area outside the cut line." },

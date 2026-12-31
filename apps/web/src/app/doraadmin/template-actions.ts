@@ -10,6 +10,7 @@ import { buildStoredGeometry, piecesSchema, type StoredGeometry } from "@/lib/te
 import { MAX_SVG_CHARS } from "@/lib/template-import";
 import { viewAfterTurnChange } from "@/lib/front-view";
 import { isHttpUrl } from "@/lib/http-url";
+import { placedSheet } from "@/lib/piece-drag";
 import { productImageFiles } from "@/lib/product-images";
 import { isValidSlug } from "@/lib/slug";
 import { templateWindowsSchema } from "@/lib/template-windows";
@@ -298,6 +299,7 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
   if (!built.ok) return built;
   const { geometry, thumbnail } = built;
   const { dieline, roles, fold } = geometry;
+  const sheet = placedSheet(dieline, fold);
 
   // Window holes: they need the 3D fold (the panels) and must fit the dieline at its starting size.
   let windows = v.windows as WindowSpec[] | undefined;
@@ -323,8 +325,8 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
     splitPieces: geometry.pieces?.length ?? 0,
     ...windowsData(windows),
     geometry: geometry as unknown as Prisma.InputJsonValue,
-    widthMm: dieline.widthMm,
-    heightMm: dieline.heightMm,
+    widthMm: sheet.widthMm,
+    heightMm: sheet.heightMm,
     thumbnail,
   };
 

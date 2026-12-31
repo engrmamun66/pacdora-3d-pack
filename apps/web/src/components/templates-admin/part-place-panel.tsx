@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { FlipVertical2, MousePointerClick, RotateCw, X } from "lucide-react";
-import { MAX_LID_OPEN, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign } from "@packaging/dieline-engine";
+import { AUTO_HOP, MAX_LID_OPEN, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign } from "@packaging/dieline-engine";
 import { changePlace, goes, howOf, isHidden, partsOn, seatOf, setHow, setLevel, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
@@ -63,13 +63,13 @@ const DOWN = places("top", "bottom");
 const MAX_STEP = 100;
 
 /** A number of mm that is only used when it is finished (Enter, or leaving the field), so nothing jumps while it is typed. */
-export function Shift({ value, label, onCommit }: { value: number; label: string; onCommit: (n: number) => void }) {
+export function Shift({ value, label, min = -1000, max = 1000, onCommit }: { value: number; label: string; min?: number; max?: number; onCommit: (n: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
     const n = Number(draft);
     setDraft(null);
-    if (draft.trim() !== "" && Number.isFinite(n) && n !== value) onCommit(Math.min(1000, Math.max(-1000, n)));
+    if (draft.trim() !== "" && Number.isFinite(n) && n !== value) onCommit(Math.min(max, Math.max(min, n)));
   };
   return (
     <span className="flex shrink-0 items-center gap-1">
@@ -77,8 +77,8 @@ export function Shift({ value, label, onCommit }: { value: number; label: string
         aria-label={label}
         title={label}
         type="number"
-        min={-1000}
-        max={1000}
+        min={min}
+        max={max}
         className={`${placeField} !w-16 tabular-nums`}
         value={draft ?? String(value)}
         onChange={(e) => setDraft(e.target.value)}
@@ -147,6 +147,33 @@ export function TurnButtons({ seat, onChange }: { seat: PartSeat; onChange: (pat
 export const ComesFrom = ({ seat, onChange }: { seat: PartSeat; onChange: (patch: Parameters<typeof setSeat>[2]) => void }) => (
   <Choice<NonNullable<PartSeat["from"]>> label="The side it comes from" value={seat.from ?? "above"} options={FROM} onChange={(from) => onChange({ from })} />
 );
+
+const JUMPS = [
+  { value: "auto", label: "Automatic" },
+  { value: "none", label: "No jump, it slides there" },
+  { value: "above", label: "Upwards" },
+  { value: "left", label: "To the left" },
+  { value: "right", label: "To the right" },
+  { value: "up", label: "To the top of the drawing" },
+  { value: "down", label: "To the bottom of the drawing" },
+] as const;
+const MAX_JUMP = 1000;
+
+/** Whether a part jumps on the way to its place, which way and how far. `setup` = the setup in which it has that place. */
+export function Jump({ setup, rootId, onChange }: { setup: FoldSetup; rootId: string; onChange: (patch: Pick<Parameters<typeof setSeat>[2], "hop" | "hopTo">) => void }) {
+  const seat = seatOf(setup, setup.parts!.find((p) => p.rootId === rootId)!);
+  const way = seat.hop === undefined ? "auto" : seat.hop === 0 ? "none" : (seat.hopTo ?? "above");
+  // A way that is chosen first jumps as far as the automatic one.
+  const base = setup.panels.find((p) => p.id === rootId)!.polygon;
+  const side = (k: 0 | 1) => { const v = base.filter((_, i) => i % 2 === k); return Math.max(...v) - Math.min(...v); };
+  const usual = Math.min(MAX_JUMP, Math.max(1, Math.round(Math.max(side(0), side(1)) * AUTO_HOP)));
+  return (
+    <span className="flex items-end gap-1">
+      <Choice<(typeof JUMPS)[number]["value"]> label="Jump on the way to its place" value={way} options={JUMPS} onChange={(v) => onChange(v === "auto" ? { hop: undefined } : v === "none" ? { hop: 0 } : { hop: seat.hop || usual, hopTo: v })} />
+      {seat.hop ? <Shift label="How far it jumps, in millimetres" min={1} max={MAX_JUMP} value={seat.hop} onCommit={(hop) => onChange({ hop, hopTo: seat.hopTo })} /> : null}
+    </span>
+  );
+}
 
 /** Every detail of the place of a part, for the cases the pictures do not cover. `setup` = the setup in which it has that place. */
 export function PlaceDetails({ setup, rootId, onChange }: { setup: FoldSetup; rootId: string; onChange: (patch: Parameters<typeof setSeat>[2]) => void }) {
@@ -238,6 +265,7 @@ export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking
               <>
                 <PlaceDetails setup={setup} rootId={rootId} onChange={change} />
                 <Field label="Comes"><ComesFrom seat={seat} onChange={change} /></Field>
+                <Field label="Jump on the way"><Jump setup={setup} rootId={rootId} onChange={change} /></Field>
               </>
             ) : null}
             {isHidden(part) ? null : <button type="button" title="The other parts go to the part that lies still" className={`${placeButton} h-8`} onClick={() => { onClose(); onMain(); }}>Let this part lie still</button>}

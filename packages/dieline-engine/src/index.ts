@@ -18,8 +18,9 @@ export * from "./templates/slotted-box";
 export * from "./templates/registry";
 export * from "./templates/imported";
 export * from "./templates/imported-fold";
+export { boxesOverlap, canMovePieces, hasPieceMoves, movePiece, pieceBoxes, pieceMoveOf, placeLines, placePieces, unmovePieces } from "./templates/imported-moves";
 export { extendFoldLines, type ExtendResult } from "./templates/imported-heal";
-export { planResize, resizeRatios, sheetMap, slotEdits, stretchPlanOf, type PartPlan, type SlotEdits, type PartSizes, type ResizePlan, type SizeClass } from "./templates/imported-resize";
+export { planResize, resizeRatios, sheetMap, slotEdits, stretchPlanOf, type Box2, type PartPlan, type SlotEdits, type PartSizes, type ResizePlan, type SizeClass } from "./templates/imported-resize";
 export {
   CONSTRUCTION_DEFAULTS,
   DIM_KEYS,

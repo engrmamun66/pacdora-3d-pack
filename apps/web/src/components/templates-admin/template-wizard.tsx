@@ -32,6 +32,7 @@ import { importedStartParams } from "@/lib/imported-start";
 import { PageHeader } from "@/components/admin/page-header";
 import { CleanupEditor } from "./cleanup-editor";
 import { linesKey } from "@/lib/fold-edit";
+import { placedSheet } from "@/lib/piece-drag";
 import { drawnBoxOf, setupFits } from "@/lib/rigid-box";
 import { splitSource } from "@/lib/split-sheet";
 import { colorRoles, type SvgColorSettings } from "@/lib/svg-colors";
@@ -257,6 +258,8 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   }, [split, assembly, splitParts]);
   const steps = builtin ? ["Categories", "Details"] : ["Categories", "SVG file", "Clean up", "Customize", ...(found.length > 0 ? ["Pieces"] : []), split ? "3D setup" : "3D fold", "Details & publish"];
   const foldOk = split || (!foldStale && foldProblems.length === 0);
+  // The drawing as clients get it: with its pieces where the Move tool of the 3D fold editor put them.
+  const sheet = useMemo(() => (dieline ? placedSheet(dieline, foldOk && !split ? fold : null) : null), [dieline, fold, foldOk, split]);
 
   // The dieline at the size new projects start with: window holes are placed on it (they need panels, so a built-in template or a 3D fold).
   const windowGeo = useMemo<{ geo: DielineGeometry | null; thickness: number }>(() => {
@@ -611,10 +614,10 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       <RoleSampleButton svgColors={svgColors} />
     </>
   ) : null;
-  const customizeSection = dieline ? (
+  const customizeSection = dieline && sheet ? (
         <section aria-labelledby="s-cust" className="flex flex-col gap-4">
           {mode === "edit" ? (
-            <SectionFold id="s-cust" title="Line roles and preview" controls="lines-body" open={linesOpened} onToggle={() => toggleSection("sec-lines")} summary={`${dieline.styles.length} ${dieline.styles.length === 1 ? "line style" : "line styles"}, ${dieline.widthMm.toFixed(1)} × ${dieline.heightMm.toFixed(1)} mm`} problem={!hasCut ? "Mark at least one line style as Cut." : !hasClosedCut ? "The Cut lines must include a closed outline." : null} tip={linesTip} actions={linesActions} />
+            <SectionFold id="s-cust" title="Line roles and preview" controls="lines-body" open={linesOpened} onToggle={() => toggleSection("sec-lines")} summary={`${dieline.styles.length} ${dieline.styles.length === 1 ? "line style" : "line styles"}, ${sheet.widthMm.toFixed(1)} × ${sheet.heightMm.toFixed(1)} mm`} problem={!hasCut ? "Mark at least one line style as Cut." : !hasClosedCut ? "The Cut lines must include a closed outline." : null} tip={linesTip} actions={linesActions} />
           ) : (
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-1.5">
@@ -672,11 +675,11 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
                   <Button type="button" variant="outline" onClick={() => setReplay((n) => n + 1)}><RotateCcw className="size-4" aria-hidden /> Replay animation</Button>
                   <label className="flex items-center gap-1.5"><input type="checkbox" checked={showBleed} onChange={(e) => setShowBleed(e.target.checked)} /> Bleed</label>
                   <label className="flex items-center gap-1.5"><input type="checkbox" checked={showGuides} onChange={(e) => setShowGuides(e.target.checked)} /> Guides</label>
-                  <span className="ml-auto text-xs text-muted-foreground">{dieline.widthMm.toFixed(1)} × {dieline.heightMm.toFixed(1)} mm</span>
+                  <span className="ml-auto text-xs text-muted-foreground">{sheet.widthMm.toFixed(1)} × {sheet.heightMm.toFixed(1)} mm</span>
                 </div>
                 <div className="relative rounded-xl border bg-white p-3">
                   <HelpTip label="About this sheet">Clients can resize this sheet, add artwork, and export it. The 3D fold is set up in its own step (create) or section (edit).</HelpTip>
-                  <ImportedPreview dieline={dieline} roles={previewRoles} animate replayKey={replay} className="mx-auto max-h-[60vh] w-full" />
+                  <ImportedPreview dieline={sheet} roles={previewRoles} animate replayKey={replay} className="mx-auto max-h-[60vh] w-full" />
                 </div>
               </div>
             </div>
@@ -862,10 +865,10 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
             <div className="flex flex-wrap gap-1">
               {categories.filter((c) => categoryIds.includes(c.id)).map((c) => <span key={c.id} className="rounded-full bg-muted px-2 py-0.5 text-xs">{c.name}</span>)}
             </div>
-            {dieline ? (
+            {sheet ? (
               <>
-                <div className="rounded-md border bg-white p-2"><ImportedPreview dieline={dieline} roles={roles} className="mx-auto max-h-48 w-full" /></div>
-                <p className="text-xs text-muted-foreground">{dieline.widthMm.toFixed(1)} × {dieline.heightMm.toFixed(1)} mm</p>
+                <div className="rounded-md border bg-white p-2"><ImportedPreview dieline={sheet} roles={roles} className="mx-auto max-h-48 w-full" /></div>
+                <p className="text-xs text-muted-foreground">{sheet.widthMm.toFixed(1)} × {sheet.heightMm.toFixed(1)} mm</p>
               </>
             ) : <p className="text-xs text-muted-foreground">Built-in template: its geometry comes from the dieline generator.</p>}
           </aside>
@@ -897,11 +900,11 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
       ...(builtin ? [{ id: "sec-windows", label: "Window holes" }] : []), // other templates set them from the 3D fold editor
       ...(hasView ? [{ id: "sec-view", label: "Starting 3D view" }] : []),
     ];
-    const card = "scroll-mt-24 rounded-2xl border bg-card p-5 shadow-xs";
+    const card = "scroll-mt-[calc(var(--admin-bar,4rem)+2rem)] rounded-2xl border bg-card p-5 shadow-xs";
     return (
       <div className="flex flex-col gap-4">
         <div className={`grid gap-6 lg:gap-x-4 ${navShut ? "lg:grid-cols-[2.25rem_minmax(0,1fr)]" : "lg:grid-cols-[8.25rem_minmax(0,1fr)]"}`}>
-          <nav aria-label="Sections" className="lg:sticky lg:top-20 lg:self-start">
+          <nav aria-label="Sections" className="lg:sticky lg:top-[calc(var(--admin-bar,4rem)+1rem)] lg:self-start">
             <button
               type="button"
               onClick={toggleNav}
