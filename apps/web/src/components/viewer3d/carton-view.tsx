@@ -14,6 +14,8 @@ import { FoldMarks } from "./fold-marks";
 import { fluteEdge, flutePitch, paintPaper, paperRelief, reliefKey } from "./paper";
 import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type FloorWeights, studioBackdrop, studioEnvironment } from "./studio";
 import { onSceneTheme, sceneTheme } from "./scene-theme";
+import { isTyping } from "@/lib/shortcut-target";
+import { viewKeys, zoomAmounts, zoomEase, zoomKey, type KeyView } from "./view-keys";
 
 /**
  * The outside and inside of the carton as pictures: artwork (outside) or the board colour, with the paper pattern
@@ -241,6 +243,18 @@ export interface CartonViewHandle {
    */
   exportGlb(watermark?: WatermarkSpec | null): Promise<Blob>;
 }
+
+/** The zoom keys (plus and minus, view-keys.ts). A list that was chosen from keeps the focus but has no use for them, so there they work too. */
+const addZoomView = viewKeys<KeyView & { zoom: (by: 1 | -1, repeat: boolean) => void }>((e, view) => {
+  const by = zoomKey(e);
+  if (!by || (isTyping(e.target) && !(e.target instanceof HTMLSelectElement))) return;
+  const target = view();
+  if (!target) return;
+  e.preventDefault();
+  target.zoom(by, e.repeat);
+}, { overFirst: true });
+/** How far those keys go: the zoom a saved view can have (lib/view-settings.ts). */
+const KEY_ZOOM = [0.2, 10] as const;
 
 /** Height (mm) of a box's bottom edge, just above the shadows on the floor. */
 const FLOOR = 0.5;
@@ -1675,6 +1689,35 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     };
     controls.addEventListener("start", onStart);
     controls.addEventListener("end", onEnd);
+    // Plus and minus: what is still to be zoomed (natural logarithm), done bit by bit in the frames that follow.
+    let zoomLeft = 0;
+    let lastFrame = 0;
+    const amount = zoomAmounts();
+    const stopKeys = rotateOnlyAtStart.current ? null : addZoomView({
+      el: () => el,
+      zoom: (by, repeat) => {
+        if (Math.sign(zoomLeft) === -by) zoomLeft = 0; // the other way now
+        zoomLeft += amount(by, repeat, performance.now());
+        onStart();
+      },
+    });
+    const zoomOn = (dt: number) => {
+      const now = getView()?.zoom;
+      if (now === undefined) return void (zoomLeft = 0);
+      let by = zoomLeft * zoomEase(dt);
+      zoomLeft -= by;
+      if (Math.abs(zoomLeft) < 0.002) {
+        by += zoomLeft;
+        zoomLeft = 0;
+      }
+      const room = Math.log(KEY_ZOOM[by > 0 ? 1 : 0] / now);
+      if (Math.abs(by) >= Math.abs(room)) {
+        by = room;
+        zoomLeft = 0;
+      }
+      camera.position.sub(controls.target).multiplyScalar(Math.exp(-by)).add(controls.target);
+      if (zoomLeft === 0) onEnd();
+    };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
@@ -1745,6 +1788,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointerup", onUp);
     renderer.setAnimationLoop((now: number) => {
+      if (zoomLeft !== 0) zoomOn(Math.min(100, now - lastFrame));
+      lastFrame = now;
       controls.update();
       arrowTick.current();
       labelTick.current();
@@ -1760,6 +1805,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     });
     return () => {
       stopTheme();
+      stopKeys?.();
       ro.disconnect();
       cancelAnimationFrame(hoverFrame);
       renderer.domElement.removeEventListener("pointermove", onMove);

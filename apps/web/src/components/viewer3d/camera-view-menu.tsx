@@ -7,73 +7,35 @@ import { isTyping } from "@/lib/shortcut-target";
 import { STANDARD_VIEW } from "@/lib/view-settings";
 import type { CartonViewHandle } from "./carton-view";
 import { stripFrame, stripItem, useCanvasBottom, useStrip } from "./strip";
+import { viewKeys, type KeyView } from "./view-keys";
 
 /**
  * Keyboard shortcuts for the camera views (`CameraViewPreset.keys`: F, T, L, R, B and the two-letter FL, FR, TL, TR, Bo).
  * They work anywhere on the page, also while a slider (the fold amount) or a checkbox has the focus, unless the person is typing
  * (a text field, a select, an editable text: `isTyping`) or holds Ctrl / Cmd / Alt.
  * F, T and B are also the first letter of a two-letter shortcut, so the single view is shown at once and, if the second letter comes within
- * the next 0.6 s, the camera moves on to the two-letter view. With several 3D views on the page, the one under the mouse takes the key,
- * else the biggest one on the screen.
+ * the next 0.6 s, the camera moves on to the two-letter view. Which 3D view takes the key: see view-keys.ts.
  */
 const SEQUENCE_MS = 600;
-interface KeyTarget {
-  el: () => HTMLElement | null;
+interface KeyTarget extends KeyView {
   go: (v: CameraViewPreset) => void;
 }
-const keyTargets = new Set<KeyTarget>();
-const pointer = { x: -1, y: -1 };
 let sequence: { key: string; at: number } | null = null;
 
-/** Which 3D view takes the key: under the mouse, else the largest one that is on screen (and not behind an open dialog). */
-function pickTarget(): KeyTarget | null {
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"], dialog[open]');
-  let best: { t: KeyTarget; score: number } | null = null;
-  for (const t of keyTargets) {
-    const el = t.el();
-    if (!el || el.closest("[inert], [aria-hidden='true']")) continue;
-    if (dialog && !dialog.contains(el)) continue;
-    const r = el.getBoundingClientRect();
-    const w = Math.min(r.right, window.innerWidth) - Math.max(r.left, 0);
-    const h = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
-    if (w <= 0 || h <= 0) continue;
-    const under = pointer.x >= r.left && pointer.x <= r.right && pointer.y >= r.top && pointer.y <= r.bottom;
-    const score = (under ? 1e12 : 0) + w * h;
-    if (!best || score > best.score) best = { t, score };
-  }
-  return best?.t ?? null;
-}
-
-function onKey(e: KeyboardEvent) {
-  if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+const addKeyTarget = viewKeys<KeyTarget>((e, view) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
   const k = e.key.toLowerCase();
   if (k.length !== 1 || !"ftlrbo".includes(k)) return;
   const prev = sequence && e.timeStamp - sequence.at < SEQUENCE_MS ? sequence.key : null;
   const combo = prev ? CAMERA_VIEWS.find((v) => v.keys.toLowerCase() === prev + k) : undefined;
-  const view = combo ?? CAMERA_VIEWS.find((v) => v.keys.toLowerCase() === k);
-  if (!view) { sequence = null; return; }
-  const target = pickTarget();
+  const preset = combo ?? CAMERA_VIEWS.find((v) => v.keys.toLowerCase() === k);
+  if (!preset) { sequence = null; return; }
+  const target = view();
   if (!target) return;
   e.preventDefault();
-  target.go(view);
+  target.go(preset);
   sequence = combo ? null : { key: k, at: e.timeStamp };
-}
-const onPointer = (e: PointerEvent) => { pointer.x = e.clientX; pointer.y = e.clientY; };
-
-function addKeyTarget(t: KeyTarget): () => void {
-  if (keyTargets.size === 0) {
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointermove", onPointer, { passive: true });
-  }
-  keyTargets.add(t);
-  return () => {
-    keyTargets.delete(t);
-    if (keyTargets.size === 0) {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointermove", onPointer);
-    }
-  };
-}
+});
 
 /** Turn the keyboard shortcuts on for a 3D view: `el` is the view's frame (used to find the one under the mouse), `go` moves its camera. */
 export function useCameraViewKeys(el: () => HTMLElement | null, go: (v: CameraViewPreset) => void) {
