@@ -204,7 +204,7 @@ export function PlaceDetails({ setup, rootId, onChange }: { setup: FoldSetup; ro
 /**
  * Where a part of a box of several boards goes, in a panel that slides in from the left of the window, like the settings of a fold
  * (FoldRowPanel). The panel it goes to is clicked on the drawing or on the box, the rest is a picture to click. Every change is applied at once.
- * What is seldom needed (standing on an edge, an exact shift, the side it comes from) is under "More".
+ * What is seldom needed (standing on an edge, an exact shift, the side it comes from) is under "More", which starts open.
  */
 export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking, onStep, onChange, onMain, onClose }: {
   setup: FoldSetup;
@@ -257,7 +257,7 @@ export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking
         <div className="flex gap-1"><TurnButtons seat={seat} onChange={change} /></div>
         {goes(part) && howOf(seat) === "open" ? <LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} value={seat.open ?? 0} onValue={(open) => change({ open })} /> : null}
         {goes(part) ? <LiveNumber label="Step" min={1} max={MAX_STEP} value={step} hint="Everything in one step happens together." onValue={onStep} /> : null}
-        <details className="rounded-md border">
+        <details open className="rounded-md border">
           <summary className="cursor-pointer px-2 py-1.5 font-medium select-none">More</summary>
           <div className="flex flex-col gap-2.5 border-t p-2">
             {boards ? <Field label="In the box"><Choice label="Whether it is in the 3D box" value={goes(part) ? "goes" : isHidden(part) ? "hidden" : "stay"} options={IN_BOX} onChange={(v) => onChange(setLevel(setup, rootId, v === "goes" ? "floor" : v))} /></Field> : null}
