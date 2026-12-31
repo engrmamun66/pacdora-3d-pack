@@ -59,6 +59,8 @@ function boardPictures(geo: DielineGeometry, spec: WatermarkSpec | null, art: HT
  * sides. A lot of light from all sides and little from above: white walls are white, and a white top still shows against a white backdrop.
  */
 const STUDIO_LIGHT = { sun: 1.3, room: 0.7, overhead: 1, fill: 0.35 };
+/** In a layout that is followed while the box folds: the most the camera comes closer for pieces that lie apart. */
+const MAX_CLOSER = 1.35;
 /** The harder light the layout icons were drawn in. Fixed: saved icons must keep matching new ones. */
 const ICON_LIGHT = { sun: 1.75, room: 0.44, overhead: 3.2, fill: 0.5 };
 
@@ -137,6 +139,11 @@ export interface CartonViewProps {
   onUserView?: (v: ViewSettings) => void;
   /** Keep the camera where it is when the geometry changes, also when the person did not ask for that (`setKeepView`): while something is dragged. */
   holdView?: boolean;
+  /**
+   * In a layout: while the box folds, the camera steps back and turns to the middle of what is shown now, so pieces that lie apart stay in
+   * the picture. Without a layout the page does that itself (`useFollowFold`).
+   */
+  followLayout?: boolean;
   /** Called with the id of the panel under the mouse (null when none, while dragging, or when the mouse leaves). */
   onPanelHover?: (id: string | null) => void;
   /** Called with the id of the panel the person clicks (a click, not a camera drag). Not called when the click misses the box. */
@@ -261,7 +268,7 @@ const FLOOR = 0.5;
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, holdView = false, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, holdView = false, followLayout = false, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -286,6 +293,9 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const progressRef = useRef(progress);
   /** The layout (an arrangement of copies), the copies added to the scene besides the main box, and the size and centre of the whole group (null = one box). */
   const layoutRef = useRef<LayoutSpec | null>(layout);
+  const followLayoutRef = useRef(followLayout);
+  /** In a layout: how much more room the box takes as it is now than the closed one (1 = it is closed). */
+  const apart = useRef(1);
   const appliedLayout = useRef<LayoutSpec | null>(layout);
   const extras = useRef<THREE.Object3D[]>([]);
   /** The faded materials of the floor reflection (made for it, so they are disposed with it). */
@@ -293,6 +303,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const groupBounds = useRef<{ r: number; center: [number, number, number] } | null>(null);
   useEffect(() => {
     layoutRef.current = layout;
+    followLayoutRef.current = followLayout;
     initialViewRef.current = initialView;
     onViewChangeRef.current = onViewChange;
     onUserViewRef.current = onUserView;
@@ -566,6 +577,14 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     applyShadow();
   };
 
+  /** With `followLayout`: how much closer than for a closed box the camera is, so pieces that lie apart do not look small. */
+  const closer = () => (followLayoutRef.current ? Math.min(MAX_CLOSER, Math.max(1, apart.current)) : 1);
+  /** The camera of a layout, for the box as it is now. */
+  const ownLayoutView = (spec: LayoutSpec): ViewSettings => {
+    const v = layoutView(spec, progressRef.current);
+    return { ...v, zoom: v.zoom * closer() };
+  };
+
   const frame = () => {
     const t = three.current;
     if (!t?.model) return;
@@ -576,7 +595,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     t.controls.target.set(...(fb?.base ?? [0, t.model.size.y / 2, 0]));
     fitBounds();
     t.controls.update();
-    if (layoutRef.current) applyView(layoutView(layoutRef.current, progressRef.current));
+    if (layoutRef.current) applyView(ownLayoutView(layoutRef.current));
     else if (initialViewRef.current) applyView(initialViewRef.current);
     notifyRotation();
   };
@@ -678,6 +697,11 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       groupBounds.current = null;
       return;
     }
+    aim(m.object, { yawDeg: 0, pitchDeg: 0, rollDeg: 0, scale: 1 });
+    m.object.position.set(0, 0, 0);
+    m.object.updateMatrixWorld(true);
+    const takes = new THREE.Box3().setFromObject(m.object).getSize(new THREE.Vector3());
+    apart.current = Math.max(takes.x, takes.y, takes.z) / Math.max(1, m.size.x, m.size.y, m.size.z);
     // One unit of distance = the size of that item's box as it stands (measured once per item).
     const units = spec.items.map((it) => {
       aim(m.object, it, [it.stretchX, it.stretchY, it.stretchZ]);
@@ -1915,6 +1939,9 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const relief = t.relief.tex;
     // With the view kept, note where the camera is (measured against the box that is still shown) before the box is replaced.
     const kept = (keepView.current || holdView || heldView.current) && lastGeo.current !== geo ? getView() : null;
+    // The same view, measured against the boxes as they are now and then as they will be.
+    const followed = followLayout && t.model && layoutRef.current && appliedLayout.current === layoutRef.current && lastGeo.current === geo ? getView() : null;
+    const wasCloser = closer();
     const markKey = [geo, thickness, outsideColor, insideColor];
     if (!marks.current || marks.current.key.some((k, i) => k !== markKey[i])) {
       marks.current?.lines.dispose();
@@ -1962,8 +1989,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
         applyView(kept);
         notifyRotation();
       }
-    }
-  // `frame` only reads frameMm, which stays constant for the life of a view.
+    } else if (followed) applyView({ ...followed, zoom: (followed.zoom / wasCloser) * closer() });
+  // `frame` only reads frameMm, which stays constant for the life of a view. `followLayout` says what a change does, it is none itself.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geo, texture, textureRect, insideArt, progress, onlyHinges, onlyParts, outsideColor, insideColor, thickness, watermark, boardEdge?.color, boardEdge?.flute, boardEdge?.wrapped, paper]);
 
@@ -1985,7 +2012,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       const sameBoxes = before && JSON.stringify(before.items) === JSON.stringify(layout.items) && JSON.stringify(before.mirror) === JSON.stringify(layout.mirror);
       const there = now && sameTurn(now.azimuthDeg, layout.azimuthDeg) && Math.abs(now.elevationDeg - layout.elevationDeg) < 1.5 && Math.abs(now.zoom / layout.zoom - 1) < 0.02;
       if (sameBoxes && there) return;
-      smoothTo(layoutView(layout, progressRef.current), 700);
+      smoothTo(ownLayoutView(layout), 700);
     }
     else if (initialViewRef.current) smoothTo(initialViewRef.current, 700);
     else smoothTo({ ...STANDARD_VIEW, progress: progressRef.current }, 700);

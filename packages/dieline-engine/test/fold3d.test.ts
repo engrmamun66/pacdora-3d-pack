@@ -4,9 +4,11 @@ import {
   PRINTED_NORMAL,
   axisAngle,
   flatPoint,
+  foldAngles,
   foldTree,
   generateDieline,
   multiply,
+  placingStart,
   sheetOrigin,
   transformDirection,
   transformPoint,
@@ -151,6 +153,37 @@ describe("a part with an exact place", () => {
       expect(Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z)).toBeLessThan(15);
       last = now;
     }
+  });
+
+  describe("where the pieces start to go together", () => {
+    const part = tree.parts![0]!;
+    const at = (own: Partial<FoldTree>) => placingStart({ ...tree, ...own });
+    const inStep = (step: number, rest: object = {}) => [{ ...part, rest: { ...part.rest!, step, ...rest } }];
+
+    it("is the start of the step in which the first part moves", () => {
+      expect(at({ parts: inStep(1) })).toBe(0);
+      expect(at({ parts: inStep(3) })).toBeCloseTo(0.5, 12);
+      // Until then the part lies still and the folds of the steps before are done; then it goes.
+      const t: FoldTree = { ...tree, parts: inStep(3) };
+      const plate = (progress: number) => transformPoint(foldTree(t, { progress }).get("plate")!, { x: 320, y: 45, z: 0 });
+      close(plate(0.5), { x: 320, y: 45, z: 0 });
+      expect(foldAngles(t, { progress: 0.5 }).h).toBeCloseTo(90, 9);
+      expect(Math.hypot(plate(0.55).x - 320, plate(0.55).y - 45)).toBeGreaterThan(1);
+    });
+
+    it("is the last share of the fold for a simple place, also when steps come after each other", () => {
+      expect(at({ parts: [{ rootId: "plate", placement: { mode: "inside" } }] })).toBeCloseTo(0.8, 12);
+      expect(at({ parts: [{ rootId: "plate", placement: { mode: "inside" }, timing: "after" }] })).toBeCloseTo(0.8, 12);
+    });
+
+    it("counts only its own share of the fold when a part folds after the others", () => {
+      expect(at({ parts: [{ ...inStep(3)[0]!, timing: "after" }] })).toBeCloseTo(0.5, 12);
+    });
+
+    it("is nowhere for one piece, or for a part that stays where it lies", () => {
+      expect(at({ parts: [] })).toBeNull();
+      expect(at({ parts: inStep(1, { from: { z: 0 } }) })).toBeNull();
+    });
   });
 
   describe("a jump that was chosen", () => {

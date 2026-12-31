@@ -473,7 +473,7 @@ export function ArtworkEditor({
   const [hiddenLayouts, setHiddenLayouts] = useState<readonly string[]>(initialHiddenLayouts);
   const [firstLayout, setFirst] = useState(initialFirstLayout); // the star on the cards: selected first on the shared page
   const layoutSave = useRef<Promise<void>>(Promise.resolve());
-  /** One after the other: each save reads the project and writes it back. `undo` when it could not be saved. */
+  /** Also for the choices of the 3D view. One after the other: each save reads the project and writes it back. `undo` when it could not be saved. */
   const saveLayouts = (save: () => Promise<{ ok: true } | { ok: false; message: string }>, undo: () => void) => {
     const failed = (message: string) => {
       undo();
@@ -568,9 +568,7 @@ export function ArtworkEditor({
   }, [objects, backgrounds, faces]);
   const updateThreeD = (s: ThreeDSettings) => {
     setThreeD(s);
-    void saveThreeD(projectId, s).then((r) => {
-      if (!r.ok) notify.error(r.message, { id: "editor-save" });
-    });
+    saveLayouts(() => saveThreeD(projectId, s), () => {});
   };
 
   // ------------------------------------------------------------ saving
@@ -1446,7 +1444,7 @@ export function ArtworkEditor({
             {/* Clipped drawer: the preview keeps its full width while the column grows, so it slides in instead of being squeezed (no re-layout of the 3D canvas per frame). */}
             <div className={`absolute inset-0 overflow-hidden border-l transition-opacity motion-reduce:transition-none ${animating ? "duration-300" : "duration-0"} ${show3d && expanded ? "opacity-100" : "opacity-0"}`}>
               <div className="absolute inset-y-0 right-0" style={{ width: openW }}>
-                <Preview3D initialView={initialView} geo={geo} rigid={rigid} artwork={artworkForPreview} material={material} pattern={pattern} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
+                <Preview3D initialView={initialView} geo={geo} rigid={rigid} artwork={artworkForPreview} material={material} pattern={pattern} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} hasSharedPage={!embedded} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
               </div>
             </div>
           </section>

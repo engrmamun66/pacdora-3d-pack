@@ -18,6 +18,7 @@ import { CaptureBar } from "./capture-bar";
 
 import type { RigidBox } from "@/lib/rigid-box";
 import { rigidPictures } from "@/lib/rigid-art";
+import { useFoldRange } from "./fold-range";
 import { useFollowFold } from "./follow-fold";
 
 export type ThreeDSettings = ProjectDoc["threeD"];
@@ -43,7 +44,10 @@ export function Preview3D({
   onLayoutId,
   onPanelHover,
   beforeCapture,
+  hasSharedPage = false,
 }: {
+  /** This design has a page for customers: then there is a checkbox for what they see of the fold. */
+  hasSharedPage?: boolean;
   /** Saves the design before a 3D picture is taken (the picture keeps a copy of the design). */
   beforeCapture?: () => Promise<void>;
   /** The pointer is over a panel of the box in the 3D view (null = over none). */
@@ -69,16 +73,17 @@ export function Preview3D({
   viewRef?: React.RefObject<CartonViewHandle | null>;
 }) {
   const [raster, setRaster] = useState<{ canvas: HTMLCanvasElement; inside?: HTMLCanvasElement; rect: RasterRect } | null>(null);
-  const [progress, setProgress] = useState(settings.foldProgress);
+  const range = useFoldRange(rigid?.geo ?? geo, settings.placementOnly === true, settings.foldProgress);
+  const { progress, percent, only, placing } = range;
   const localRef = useRef<CartonViewHandle>(null);
   const inner = viewRef ?? localRef;
-  const anim = useRef<number | null>(null);
   const board = useMemo(() => (rigid ? wrapOf(material) : boardOf(geo, material)), [geo, material, rigid]);
   const colors = boardColors(settings, board);
   const paper = usePaperPattern(board.family, pattern);
   /** Only a box with papers inside has pictures there. */
   const rigidInside = rigid ? colors.inside : "";
-  const { frame } = useFollowFold(inner, rigid?.geo ?? geo, progress, rigid !== null && !layoutId);
+  // Pieces that wait beside the box take more room than the closed box: the camera steps back for them.
+  const { frame, leave } = useFollowFold(inner, rigid?.geo ?? geo, progress, (rigid !== null || only) && !layoutId);
   const layout = layouts.find((l) => l.id === layoutId)?.spec ?? null;
 
   // Re-render the texture shortly after the artwork or board colour changes.
@@ -98,20 +103,15 @@ export function Preview3D({
     };
   }, [geo, rigid, artwork, colors.outside, rigidInside, paper, board.thickness]);
 
-  useEffect(() => () => {
-    if (anim.current) cancelAnimationFrame(anim.current);
-  }, []);
-
-  const animate = () => {
-    if (anim.current) cancelAnimationFrame(anim.current);
-    const start = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / 1800);
-      setProgress(t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
-      anim.current = t < 1 ? requestAnimationFrame(step) : null;
-    };
-    anim.current = requestAnimationFrame(step);
+  /** The checkbox: what customers see, and this 3D view shows the same from now on. The pieces go together once, so it is clear what changed. */
+  const setPlacementOnly = (on: boolean) => {
+    const { placementOnly: _was, ...rest } = settings;
+    void _was;
+    onSettings(on ? { ...rest, placementOnly: true } : rest);
+    if (on) range.play(placing ?? 0);
+    else if (rigid === null) leave(400);
   };
+  const what = only ? "Placement" : "Fold";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
@@ -132,30 +132,37 @@ export function Preview3D({
         watermark={watermark}
         {...(rigid ? { onReady: frame } : {})}
         layout={layout}
+        followLayout={only}
         {...(onPanelHover ? { onPanelHover } : {})}
       />
       <GridToggle viewRef={inner} />
       <RotationControls viewRef={inner} />
-      {projectId ? <CaptureBar projectId={projectId} viewRef={inner} layouts={layouts} layoutId={layoutId} onLayout={onLayoutId} progress={progress} onProgress={setProgress} {...(beforeCapture ? { beforeShot: beforeCapture } : {})} /> : null}
+      {projectId ? <CaptureBar projectId={projectId} viewRef={inner} layouts={layouts} layoutId={layoutId} onLayout={onLayoutId} progress={progress} onProgress={range.setProgress} {...(beforeCapture ? { beforeShot: beforeCapture } : {})} /> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-background px-3 py-2 text-xs">
+        {placing !== null && hasSharedPage ? (
+          <label className="flex basis-full cursor-pointer items-center gap-2 font-medium" data-tip="Customers then see the folded pieces go together on your shared page, not the folding itself">
+            <input type="checkbox" className="size-3.5 cursor-pointer accent-primary" checked={only} onChange={(e) => setPlacementOnly(e.target.checked)} />
+            Only show how the pieces go together
+          </label>
+        ) : null}
         <label className="flex min-w-[150px] flex-1 items-center gap-2.5">
-          <span className="font-medium text-muted-foreground">Fold</span>
+          <span className="font-medium text-muted-foreground">{what}</span>
           <RangeSlider
             min={0}
             max={100}
-            value={Math.round(progress * 100)}
-            aria-label="Fold amount"
+            value={percent}
+            aria-label={`${what} amount`}
             className="fold-range min-w-0 flex-1"
-            style={{ "--p": `${Math.round(progress * 100)}%` } as React.CSSProperties}
-            onChange={(e) => setProgress(Number(e.target.value) / 100)}
+            style={{ "--p": `${percent}%` } as React.CSSProperties}
+            onChange={(e) => range.setPercent(Number(e.target.value))}
             onPointerUp={() => onSettings({ ...settings, foldProgress: progress })}
             onKeyUp={() => onSettings({ ...settings, foldProgress: progress })}
           />
-          <span className="w-9 rounded-md bg-muted px-1.5 py-0.5 text-center font-medium tabular-nums">{Math.round(progress * 100)}%</span>
+          <span className="w-9 rounded-md bg-muted px-1.5 py-0.5 text-center font-medium tabular-nums">{percent}%</span>
         </label>
         <div className="flex items-center gap-1">
-          <button type="button" data-tip="Play the folding animation" className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 font-medium text-primary-foreground transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={animate}>
-            <Play className="size-3 fill-current" /> Fold
+          <button type="button" data-tip={only ? "Play how the pieces go together" : "Play the folding animation"} className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 font-medium text-primary-foreground transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => range.play()}>
+            <Play className="size-3 fill-current" /> {only ? "Place" : "Fold"}
           </button>
           <button type="button" data-tip="Reset the camera" className="flex h-7 items-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={frame}>
             <RotateCcw className="size-3" /> View

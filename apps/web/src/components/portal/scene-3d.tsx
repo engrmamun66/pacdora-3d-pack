@@ -15,6 +15,7 @@ import { boardColors, boardOf, wrapOf } from "@/lib/board-look";
 import { rigidPictures } from "@/lib/rigid-art";
 import { rigidBoxOf } from "@/lib/rigid-box";
 import { importedGenerator } from "@/lib/split-sheet";
+import { useFoldRange } from "@/components/viewer3d/fold-range";
 import { useFollowFold } from "@/components/viewer3d/follow-fold";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
@@ -28,10 +29,8 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   onReady?: () => void; userHash: string; scene: PortalScene; foldable: boolean; onFoldable: (v: boolean) => void; /** Copies of the box in an arrangement (a template layout); null = the one box. */ layout?: LayoutSpec | null; /** A picture behind the box (a featured background); null = the plain studio colour. */ backgroundUrl?: string | null }) {
   const [raster, setRaster] = useState<{ canvas: HTMLCanvasElement; inside?: HTMLCanvasElement; rect: RasterRect } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [progress, setProgress] = useState(scene.initialView?.progress ?? scene.threeD.foldProgress);
   const view = useRef<CartonViewHandle>(null);
   const theme = useSceneTheme();
-  const anim = useRef<number | null>(null);
 
   // Effects run in order, so this is set before the texture below asks for the pictures.
   // Pictures come from the public route of this page, not the owner's private one. Put it back when the view goes away.
@@ -75,11 +74,12 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     };
   }, [geo, rigid, scene, sheetColor, insideColor, paper, thickness]);
 
-  const { frame } = useFollowFold(view, rigid?.geo ?? geo, progress, rigid !== null && !layout);
-
-  useEffect(() => () => {
-    if (anim.current) cancelAnimationFrame(anim.current);
-  }, []);
+  // The Client can leave the folding out (a checkbox of the online design page): then the slider shows only how the folded pieces go together.
+  const { progress, percent, setPercent, only, play } = useFoldRange(rigid?.geo ?? geo, scene.threeD.placementOnly === true, scene.initialView?.progress ?? scene.threeD.foldProgress);
+  const what = only ? "Placement" : "Fold";
+  // Pieces that wait beside the box take more room than the closed box: the camera steps back for them.
+  const follows = rigid !== null || only;
+  const { frame } = useFollowFold(view, rigid?.geo ?? geo, progress, follows && !layout);
 
   // Ready: the box has its artwork (two frames later, so it has been drawn), or there is nothing to wait for.
   const readyRef = useRef(onReady);
@@ -99,23 +99,12 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
     };
   }, [raster, noBox]);
 
-  const fold = () => {
-    if (anim.current) cancelAnimationFrame(anim.current);
-    const start = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / 1800);
-      setProgress(t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
-      anim.current = t < 1 ? requestAnimationFrame(step) : null;
-    };
-    anim.current = requestAnimationFrame(step);
-  };
-
   if (!geo || !board || !colors || failed) return <div className="grid h-full place-items-center p-6 text-center text-sm text-muted-foreground">The 3D view is not available for this template.</div>;
   return (
     <div className="flex h-full flex-col">
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
       <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : sceneBackdropCss(theme) }}>
-        <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} {...(rigid ? { onReady: frame } : {})} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} paper={paper} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} initialView={scene.initialView} watermark={scene.watermark} />
+        <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} followLayout={only} {...(follows ? { onReady: frame } : {})} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} paper={paper} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} initialView={scene.initialView} watermark={scene.watermark} />
         <ShadowTool viewRef={view} />
         <CameraViewTool viewRef={view} />
         <DimensionTool viewRef={view} background={!backgroundUrl} />
@@ -124,11 +113,11 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
         {foldable ? (
           <>
             <label className="flex items-center gap-2">
-              Fold
-              <RangeSlider min={0} max={100} value={Math.round(progress * 100)} aria-label="Fold amount" onChange={(e) => setProgress(Number(e.target.value) / 100)} />
-              <span className="w-8 tabular-nums">{Math.round(progress * 100)}%</span>
+              {what}
+              <RangeSlider min={0} max={100} value={percent} aria-label={`${what} amount`} onChange={(e) => setPercent(Number(e.target.value))} />
+              <span className="w-8 tabular-nums">{percent}%</span>
             </label>
-            <button type="button" onClick={fold} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><Play className="size-3" aria-hidden /> Fold</button>
+            <button type="button" onClick={() => play()} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><Play className="size-3" aria-hidden /> {only ? "Place" : "Fold"}</button>
           </>
         ) : (
           <span className="text-muted-foreground">This dieline is flat.</span>

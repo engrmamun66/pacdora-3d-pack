@@ -56,7 +56,8 @@ export type WindowDoc = z.infer<typeof windowSchema>;
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
 /**
- * The 3D preview of a project. A colour is kept only when the customer picked it: absent = the colour of the board itself
+ * The 3D preview of a project. `placementOnly`: customers do not see the box fold on the shared page, only how its folded pieces go
+ * together (a box of more than one piece). A colour is kept only when the customer picked it: absent = the colour of the board itself
  * (see `template.material`). Every project used to be saved with the same pair of colours whatever its material, so that
  * pair is read as "not picked".
  */
@@ -65,9 +66,10 @@ const threeDSchema = z
     foldProgress: z.number().min(0).max(1),
     outsideColor: hexColor.optional(),
     insideColor: hexColor.optional(),
+    placementOnly: z.boolean().optional(),
   })
-  .transform((v): { foldProgress: number; outsideColor?: string | undefined; insideColor?: string | undefined } =>
-    v.outsideColor?.toLowerCase() === "#ffffff" && v.insideColor?.toLowerCase() === "#c8a97e" ? { foldProgress: v.foldProgress } : v,
+  .transform(({ outsideColor, insideColor, ...v }): { foldProgress: number; outsideColor?: string | undefined; insideColor?: string | undefined; placementOnly?: boolean | undefined } =>
+    outsideColor?.toLowerCase() === "#ffffff" && insideColor?.toLowerCase() === "#c8a97e" ? v : { ...v, ...(outsideColor ? { outsideColor } : {}), ...(insideColor ? { insideColor } : {}) },
   );
 
 export const projectDocV1 = z.object({

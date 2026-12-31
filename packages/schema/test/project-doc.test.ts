@@ -51,6 +51,13 @@ describe("ProjectDoc", () => {
     expect(colours({ outsideColor: "#ffffff" })).toEqual({ foldProgress: 1, outsideColor: "#ffffff" });
   });
 
+  it("keeps that customers see only how the pieces go together, with and without picked colours", () => {
+    const threeD = (own: object) => parseProjectDoc({ ...make(), threeD: { foldProgress: 1, ...own } }).threeD;
+    expect(threeD({ placementOnly: true })).toEqual({ foldProgress: 1, placementOnly: true });
+    expect(threeD({ placementOnly: true, outsideColor: "#ffffff", insideColor: "#c8a97e" })).toEqual({ foldProgress: 1, placementOnly: true });
+    expect(threeD({ placementOnly: true, outsideColor: "#ff0000" })).toEqual({ foldProgress: 1, placementOnly: true, outsideColor: "#ff0000" });
+  });
+
   it("keeps the layouts taken off the shared page; none in a new or older file", () => {
     const d = make();
     expect(d.hiddenLayouts).toBeUndefined();

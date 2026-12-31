@@ -67,9 +67,9 @@ export function TemplatePreview({
     if (!ready) return null; // the design of the sample is on its way
     // A sample taken before samples kept their design: only its picture is true to it, so that is what is shown.
     if (!loaded.design) return { key: sample.id, picture: sample.url };
-    // The sample's design (box size, artwork, backgrounds, colours), folded, with the template's own camera.
+    // The sample's design (box size, artwork, backgrounds, colours), folded, with the template's own camera. What is shown of the fold is the choice for this page, not of the sample.
     const design = loaded.design;
-    return { key: sample.id, scene: { ...scene, ...design, threeD: { ...design.threeD, foldProgress: 1 }, initialView: scene.initialView ? { ...scene.initialView, progress: 1 } : null } };
+    return { key: sample.id, scene: { ...scene, ...design, threeD: { ...design.threeD, foldProgress: 1, placementOnly: scene.threeD.placementOnly }, initialView: scene.initialView ? { ...scene.initialView, progress: 1 } : null } };
   }, [scene, sample, ready, loaded]);
 
   // Changing the design never shows the wrong one: the view on screen (front) stays until the next one (incoming) is drawn with its artwork,

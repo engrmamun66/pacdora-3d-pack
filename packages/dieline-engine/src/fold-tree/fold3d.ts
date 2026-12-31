@@ -149,6 +149,13 @@ function windowsOf(tree: FoldTree, folds: (rootId: string) => boolean): Map<stri
   );
 }
 
+/** The numbers of the fold steps some hinges use, and those of the parts that move among them (`moves`), lowest first. */
+const stepsOf = (hinges: FoldTree["hinges"], moves: readonly number[] = []) =>
+  [...new Set([...hinges.flatMap((h) => [...(h.earlier ?? []).map((f) => f.order), h.foldOrder]).filter((o): o is number => typeof o === "number" && Number.isFinite(o)), ...moves])].sort((a, b) => a - b);
+
+/** Without any step number everything folds at the same time. */
+const hasSteps = (tree: FoldTree) => tree.hinges.some((h) => typeof h.foldOrder === "number" && Number.isFinite(h.foldOrder));
+
 /**
  * How far every fold of every hinge is (0..1), for a whole-fold progress 0..1: one number per fold, the `earlier` ones first.
  * Hinges with the same foldOrder fold together, also when they belong to different pieces; lower numbers fold first. So a part
@@ -162,7 +169,7 @@ function stagedFolds(tree: FoldTree, progress: number, only?: Only): Record<stri
 
 /** stagedFolds, and how far every part with an exact place (`rest`) has moved there: its step counts like the step of a hinge. */
 function staged(tree: FoldTree, progress: number, only?: Only): { folds: Record<string, number[]>; rests: Record<string, number> } | undefined {
-  if (!only && !tree.hinges.some((h) => typeof h.foldOrder === "number" && Number.isFinite(h.foldOrder))) return undefined;
+  if (!only && !hasSteps(tree)) return undefined;
   const pieces = pieceHingeGroups(tree).map((q) => (only ? { ...q, hinges: q.hinges.filter((h) => only.hinges.has(h.id)) } : q));
   const folding = new Set(pieces.filter((q) => !only || q.hinges.length > 0 || only.parts.has(q.rootId)).map((q) => q.rootId));
   const windows = windowsOf(tree, (rootId) => folding.has(rootId));
@@ -171,15 +178,14 @@ function staged(tree: FoldTree, progress: number, only?: Only): { folds: Record<
   const rests: Record<string, number> = {};
   const restStep = new Map((tree.parts ?? []).flatMap((q) => (q.rest && (!only || only.parts.has(q.rootId)) ? [[q.rootId, q.rest.step] as const] : [])));
   const windowOf = (rootId: string) => windows.get(rootId) ?? { from: 0, to: 1 };
-  const ordersOf = (hinges: FoldTree["hinges"]) => [...new Set(hinges.flatMap((h) => [...(h.earlier ?? []).map((f) => f.order), h.foldOrder]).filter((o): o is number => typeof o === "number" && Number.isFinite(o)))].sort((a, b) => a - b);
   for (const piece of pieces) {
     const w = windowOf(piece.rootId);
     const local = Math.min(1, Math.max(0, (p - w.from) / (w.to - w.from)));
-    const first = ordersOf(piece.hinges)[0];
+    const first = stepsOf(piece.hinges)[0];
     // The steps of all the pieces that fold in this window.
     const together = pieces.filter((q) => folding.has(q.rootId) && windowOf(q.rootId).from === w.from);
     const moves = together.flatMap((q) => restStep.get(q.rootId) ?? []);
-    const orders = [...new Set([...ordersOf(together.flatMap((q) => q.hinges)), ...moves])].sort((a, b) => a - b);
+    const orders = stepsOf(together.flatMap((q) => q.hinges), moves);
     const rest = restStep.get(piece.rootId);
     if (rest !== undefined) rests[piece.rootId] = Math.min(1, Math.max(0, local * orders.length - orders.indexOf(rest)));
     for (const h of piece.hinges) {
@@ -196,6 +202,28 @@ function staged(tree: FoldTree, progress: number, only?: Only): { folds: Record<
 export function stagedHingeProgress(tree: FoldTree, progress: number, only?: ReadonlySet<string>): Record<string, number> | undefined {
   const folds = stagedFolds(tree, progress, only && { hinges: only, parts: new Set() });
   return folds && Object.fromEntries(Object.entries(folds).map(([id, f]) => [id, f[f.length - 1]!]));
+}
+
+/**
+ * The fold amount (0..1) at which the first part starts on the way to its place. From there on the pieces go together; the only folds left
+ * are the ones that wait for a part (a cover that closes over a tray). Null when no part goes anywhere.
+ */
+export function placingStart(tree: FoldTree): number | null {
+  const parts = tree.parts ?? [];
+  const folding = parts.some((q) => !q.rest) ? 1 - PLACE_SHARE : 1; // see phases
+  const pieces = pieceHingeGroups(tree);
+  const windows = foldWindows(tree);
+  const starts = parts.flatMap((part) => {
+    if (!part.rest) return [folding];
+    const { from, step } = part.rest;
+    if (from && !from.x && !from.y && !from.z) return []; // it stays where the sheet has it
+    if (!hasSteps(tree)) return [0];
+    const w = windows.get(part.rootId)!;
+    const together = new Set(pieces.filter((q) => windows.get(q.rootId)!.from === w.from).map((q) => q.rootId));
+    const orders = stepsOf(pieces.filter((q) => together.has(q.rootId)).flatMap((q) => q.hinges), parts.flatMap((q) => (q.rest && together.has(q.rootId) ? [q.rest.step] : [])));
+    return [folding * (w.from + ((w.to - w.from) * orders.indexOf(step)) / orders.length)];
+  });
+  return starts.length > 0 ? Math.min(...starts) : null;
 }
 
 /** What `progress` means for a tree: how much of it is folding, how much is moving the extra parts into place, and what is held flat. */
