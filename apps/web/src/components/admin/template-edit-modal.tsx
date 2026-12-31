@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { LoaderCircle, SquarePen, X } from "lucide-react";
 import { confirmAction } from "@/lib/confirm";
 import { ADMIN_FRAME } from "./admin-shell";
+import { watchRequests, type FrameRequests } from "./frame-requests";
 import { markLastEdited } from "./last-edited-row";
 
 const LIST = "/doraadmin/templates";
@@ -12,7 +13,7 @@ const LIST = "/doraadmin/templates";
 /**
  * Icon button that opens the edit page of a template over the list, edge to edge. It is the edit page itself in a frame
  * (AdminShell leaves its sidebar and top bar out there), so both ways to edit are always the same. Closing it brings the
- * list back where it was, with the saved changes; unsaved changes are asked about first.
+ * list back where it was, with the saved changes: a save that is still running is waited for, unsaved changes are asked about first.
  */
 export function TemplateEditModalButton({ slug, name, className }: { slug: string; name: string; className: string }) {
   const [open, setOpen] = useState(false);
@@ -30,7 +31,9 @@ function TemplateEditModal({ slug, name, onClosed }: { slug: string; name: strin
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const asking = useRef(false);
+  const closing = useRef(false);
+  const requests = useRef<FrameRequests | null>(null);
+  const [saving, setSaving] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const address = `${LIST}/${encodeURIComponent(slug)}/edit`;
 
@@ -56,14 +59,22 @@ function TemplateEditModal({ slug, name, onClosed }: { slug: string; name: strin
   };
 
   async function close() {
-    if (asking.current) return;
-    if (hasUnsaved()) {
-      asking.current = true;
-      const yes = await confirmAction({ title: "Close without saving?", description: `The changes to "${name}" are not saved yet. They will be lost.`, confirmLabel: "Close without saving" });
-      asking.current = false;
-      if (!yes) return;
+    if (closing.current) return;
+    closing.current = true;
+    if (await mayClose()) dialog.current?.close();
+    closing.current = false;
+  }
+
+  async function mayClose(): Promise<boolean> {
+    if (requests.current?.busy()) {
+      // Closed now, the list would be loaded before the save is done and show the old data; a picture on its way could get lost.
+      setSaving(true);
+      const done = await requests.current.settle();
+      setSaving(false);
+      if (!done && requests.current.busy()) return confirmAction({ title: "Close while saving?", description: `"${name}" is still being saved. The last changes may be lost.`, confirmLabel: "Close anyway" });
+      if (!done) return false; // the edit page says what went wrong
     }
-    dialog.current?.close();
+    return !hasUnsaved() || confirmAction({ title: "Close without saving?", description: `The changes to "${name}" are not saved yet. They will be lost.`, confirmLabel: "Close without saving" });
   }
 
   function onLoad() {
@@ -74,6 +85,7 @@ function TemplateEditModal({ slug, name, onClosed }: { slug: string; name: strin
     } catch {
       return setState("failed");
     }
+    requests.current = watchRequests(win as Window & typeof globalThis);
     // "Back to list": the list is right behind.
     win.addEventListener(
       "click",
@@ -112,6 +124,7 @@ function TemplateEditModal({ slug, name, onClosed }: { slug: string; name: strin
       <div className="flex size-full flex-col">
         <div className="flex h-12 shrink-0 items-center gap-3 border-b bg-card pr-2 pl-4 sm:pl-6 lg:pl-8">
           <p className="min-w-0 flex-1 truncate text-sm font-semibold" title={name}>Edit {name}</p>
+          {saving ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" aria-hidden /> Saving…</p> : null}
           <button type="button" onClick={() => void close()} aria-label="Close" title="Close" className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <X className="size-5" aria-hidden />
           </button>
