@@ -10,6 +10,7 @@ import { cameraToView, STANDARD_VIEW, viewToCamera, type ViewSettings } from "@/
 import { layoutInstances, layoutView, type LayoutSpec } from "@/lib/scene-layout";
 import { drawWatermark } from "@/lib/watermark-canvas";
 import { PLAIN_PAPER, type PaperPattern } from "@/lib/paper-patterns";
+import { FoldMarks } from "./fold-marks";
 import { fluteEdge, flutePitch, paintPaper, paperRelief, reliefKey } from "./paper";
 import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type FloorWeights, studioBackdrop, studioEnvironment } from "./studio";
 import { onSceneTheme, sceneTheme } from "./scene-theme";
@@ -289,6 +290,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const blinkId = useRef<string | null>(null);
   const blinkMeshes = useRef<THREE.Mesh[]>([]);
   const blinkMats = useRef<{ front: THREE.MeshBasicMaterial; through: THREE.MeshBasicMaterial } | null>(null);
+  /** The fold lines on the open board, so a flat sheet does not look like one plate, and what they were made for. */
+  const marks = useRef<{ lines: FoldMarks; key: readonly unknown[] } | null>(null);
   /** Called every frame by the animation loop (moves the arrow that points at a hidden panel). */
   const arrowTick = useRef<() => void>(() => {});
   /** Called every frame: moves the panel names written over the picture. */
@@ -575,6 +578,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
    */
   const placeLayout = () => {
     placeLayoutOnly();
+    if (three.current?.model) marks.current?.lines.follow([three.current.model.object, ...extras.current.filter((o) => !o.userData.reflection)]);
     redrawShadows();
     refreshDims(); // the box has moved: measure and draw again
   };
@@ -720,6 +724,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       };
       for (const obj of placed) {
         const ghost = obj.clone(true);
+        ghost.userData.reflection = true;
         ghost.matrixAutoUpdate = false;
         ghost.matrix.multiplyMatrices(flip, obj.matrixWorld);
         ghost.traverse((o) => {
@@ -1530,15 +1535,18 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     snapshot: (size) => {
       const t = three.current;
       if (!t) return null;
-      // Pictures never show the helper grid.
+      // Pictures never show the helper grid, nor the fold lines.
       const grid = gridObj.current;
       const gridWas = grid?.visible ?? false;
       if (grid) grid.visible = false;
+      const folds = marks.current?.lines.object;
+      if (folds) folds.visible = false;
       try {
         return takeSnapshot(t, size);
       } finally {
         if (grid) grid.visible = gridWas;
-        if (gridWas) t.renderer.render(t.scene, t.camera);
+        if (folds) folds.visible = true;
+        if (gridWas || folds) t.renderer.render(t.scene, t.camera);
       }
     },
   }));
@@ -1763,6 +1771,8 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       blinkMats.current = null;
       blinkMeshes.current = [];
       const t = three.current;
+      marks.current?.lines.dispose();
+      marks.current = null;
       clearDims();
       if (gridObj.current) {
         gridObj.current.geometry.dispose();
@@ -1855,6 +1865,13 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const relief = t.relief.tex;
     // With the view kept, note where the camera is (measured against the box that is still shown) before the box is replaced.
     const kept = keepView.current && lastGeo.current !== geo ? getView() : null;
+    const markKey = [geo, thickness, outsideColor, insideColor];
+    if (!marks.current || marks.current.key.some((k, i) => k !== markKey[i])) {
+      marks.current?.lines.dispose();
+      marks.current = { lines: new FoldMarks(geo, thickness > 0 ? thickness : 0, outsideColor, insideColor), key: markKey };
+      t.scene.add(marks.current.lines.object);
+    }
+    marks.current.lines.wear(texture && textureRect ? outsideTex : null, texture && textureRect && insideArt ? insideTex : null, sheet);
     const build = (p: number, hingeProgress?: Readonly<Record<string, number>>) => {
       lastBuild.current = { p, ...(hingeProgress ? { hp: hingeProgress } : {}) };
       if (t.model) {
