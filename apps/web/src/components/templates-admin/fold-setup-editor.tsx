@@ -9,7 +9,7 @@ import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
-import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setTarget, shiftPart, takePlace } from "@/lib/assembly-edit";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setTarget, shiftPart, stillShift, takePlace } from "@/lib/assembly-edit";
 import { BOARD_ROOM, carryWindows, dragStep, PIECE_ROOM, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { rigidStops, type RigidBox } from "@/lib/rigid-box";
@@ -20,6 +20,7 @@ import { PiecesEditor } from "./pieces-editor";
 import { HingeList } from "./hinge-list";
 import { FoldRowPanel } from "./fold-row-panel";
 import { GoesTo, PartPlacePanel } from "./part-place-panel";
+import { StillPlacePanel } from "./still-place-panel";
 import { FoldSeamsDialog } from "./fold-seams-dialog";
 import { PanelKindHelp } from "./panel-kind-help";
 import { confirmAction } from "@/lib/confirm";
@@ -986,6 +987,8 @@ export function FoldSetupEditor({
   const partOf = boards ? pieceMap(fold) : null;
   /** The part a panel belongs to, as the chips of Quick sort show it. */
   const partLook = (panelId: string) => (partOf ? { name: pieceNameOf(fold, rootsOf(fold)[partOf.get(panelId) ?? 0]!), color: PART_COLORS[(partOf.get(panelId) ?? 0) % PART_COLORS.length]! } : undefined);
+  /** The part that lies still can be moved when another part goes to it. */
+  const stillMoves = boards !== null && stillShift(fold) !== null;
   const notInBox = (piece: number) => boards !== null && piece > 0 && isHidden(parts[piece - 1]!);
   /** Open the settings of where a part goes. */
   const openPlace = (rootId: string) => {
@@ -1395,6 +1398,7 @@ export function FoldSetupEditor({
             <Button type="button" variant="dark" size="sm" disabled={roots.includes(shownPanel.id)} onClick={() => onChange(boards ? setBase(fold, shownPanel.id) : makeBase(fold, shownPanel.id))}>
               {roots.includes(shownPanel.id) ? "Already made as base ✓" : parts.length ? `Make this the base of its piece (${pieceName(roots[Math.max(0, pieceOf(fold, shownPanel.id))]!).toLowerCase()})` : "Make this the base (stays flat)"}
             </Button>
+            {stillMoves && partOf?.get(shownPanel.id) === 0 ? <Button type="button" variant="dark" size="sm" onClick={() => openPlace(fold.rootId)}><ArrowDownToLine className="size-4" aria-hidden /> Where {pieceName(fold.rootId).toLowerCase()} lies</Button> : null}
             {boards && (partOf?.get(shownPanel.id) ?? 0) > 0 ? <Button type="button" variant="dark" size="sm" onClick={() => openPlace(roots[partOf!.get(shownPanel.id)!]!)}><ArrowDownToLine className="size-4" aria-hidden /> Where {pieceName(roots[partOf!.get(shownPanel.id)!]!).toLowerCase()} goes</Button> : null}
           </div>
             </div>
@@ -1462,6 +1466,7 @@ export function FoldSetupEditor({
           />
         );
       })() : null}
+      {stillMoves && editHinge?.id === moveKey(fold.rootId) ? <StillPlacePanel setup={fold} onChange={onChange} onClose={() => setEditHinge(null)} /> : null}
 
       <div className="flex flex-col gap-2">
         <div role="tablist" aria-label="Fold lines, piece placement and material" className="flex flex-wrap gap-1 border-b">
@@ -1513,7 +1518,7 @@ export function FoldSetupEditor({
                       {!part || !seat ? "Lies still. The other parts go to it." : isHidden(part) ? "Not in the 3D box." : !goes(part) ? "Stays where the drawing has it." : <>Goes to <strong className="font-medium text-foreground">{label(seat.onId)}</strong> ({pieceName(roots[partOf?.get(seat.onId) ?? 0]!)}) in step {seat.step}.</>}
                     </p>
                     {part && isHidden(part) ? <Button type="button" variant="dark" size="xs" onClick={() => onChange(setLevel(fold, root, "floor"))}>Bring it in</Button> : null}
-                    {part && !isHidden(part) ? <Button type="button" variant="dark" size="xs" onClick={() => openPlace(root)}><ArrowDownToLine className="size-3.5" aria-hidden /> Change its place</Button> : null}
+                    {(part ? !isHidden(part) : stillMoves) ? <Button type="button" variant="dark" size="xs" onClick={() => openPlace(root)}><ArrowDownToLine className="size-3.5" aria-hidden /> Change its place</Button> : null}
                     {part && !isHidden(part) ? <Button type="button" variant="dark" size="xs" title="The other parts go to the part that lies still" onClick={() => { onChange(setMainPart(fold, root)); setTab(0); }}>Let it lie still</Button> : null}
                   </div>
                 );

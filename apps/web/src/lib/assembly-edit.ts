@@ -1,4 +1,4 @@
-import type { FoldPartSpec, FoldSetup, PartFit, PartSeat, PartSide, SeatAlign, SeatLevel } from "@packaging/dieline-engine";
+import { foldTree, transformDirection, type FoldPartSpec, type FoldSetup, type PartFit, type PartSeat, type PartSide, type SeatAlign, type SeatLevel, type Vec3 } from "@packaging/dieline-engine";
 import { makeMain, mapFolds, pieceMap, rootAt, rootsOf, shiftSteps, sortedFolds, withFolds, type FoldRow } from "./fold-edit";
 import type { QueuedLine } from "./quick-sort";
 
@@ -334,6 +334,48 @@ export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string
       ...(Object.keys(shift).length > 0 ? { shift } : {}),
     };
   });
+}
+
+/** The parts that go to a panel of the part that lies still, the first one first, with the x, y and z of that panel in the closed box as the base of the still part sees them. */
+function onStill(setup: FoldSetup): { part: FoldPartSpec; axes: Vec3[] }[] {
+  const map = pieceMap(setup);
+  const own = (id: string) => map.get(id) === 0;
+  const parts = (setup.parts ?? []).filter((p) => goes(p) && own(p.seat!.onId));
+  if (parts.length === 0) return [];
+  const world = foldTree({
+    rootId: setup.rootId,
+    panels: setup.panels.filter((p) => own(p.id)).map(({ polygon, ...p }) => ({ ...p, polygon: polygon.flatMap((x, i) => (i % 2 === 0 ? [{ x, y: polygon[i + 1]! }] : [])) })),
+    hinges: setup.hinges.filter((h) => own(h.childId)).map((h) => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg })),
+  });
+  const axes = (id: string) => [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }].map((d) => transformDirection(world.get(id)!, d));
+  return parts.sort((a, b) => a.seat!.step - b.seat!.step).map((part) => ({ part, axes: axes(part.seat!.onId) }));
+}
+/** No 12.000000001 after a turn by 90 degrees, and no -0. */
+const tidy = (n: number) => Number(n.toFixed(3)) || 0;
+
+/**
+ * How far the part that lies still was moved, in mm: x and y as on the sheet, z = up. It has no place of its own, because every other part
+ * is measured from it. So moving it is moving what goes to it the other way, and the first of those says how far it is. Null = nothing goes to it.
+ */
+export function stillShift(setup: FoldSetup): Vec3 | null {
+  const first = onStill(setup)[0];
+  if (!first) return null;
+  const { x = 0, y = 0, z = 0 } = first.part.seat!.shift ?? {};
+  const [i, j, k] = first.axes as [Vec3, Vec3, Vec3];
+  const along = (a: "x" | "y" | "z") => tidy(-(i[a] * x + j[a] * y + k[a] * z));
+  return { x: along("x"), y: along("y"), z: along("z") };
+}
+
+/** Move the part that lies still to there. The parts that go to it keep their places to each other, and so does what lies on them. */
+export function setStillShift(setup: FoldSetup, to: Partial<Vec3>): FoldSetup {
+  const now = stillShift(setup);
+  if (!now) return setup;
+  const by: Vec3 = { x: (to.x ?? now.x) - now.x, y: (to.y ?? now.y) - now.y, z: (to.z ?? now.z) - now.z };
+  return onStill(setup).reduce((s, { part, axes }) => {
+    const old = part.seat!.shift ?? {};
+    const [x, y, z] = axes.map((a) => a.x * by.x + a.y * by.y + a.z * by.z) as [number, number, number];
+    return setSeat(s, part.rootId, { shift: { x: tidy((old.x ?? 0) - x), y: tidy((old.y ?? 0) - y), z: tidy((old.z ?? 0) - z) } });
+  }, setup);
 }
 
 /**

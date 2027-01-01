@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { validateFoldSetup, type FoldSetup, type PartSeat } from "@packaging/dieline-engine";
-import { applyAssemblySteps, assemblyQueue, assemblySteps, lastStep, moveFoldRow, partsOn, placeItem, setBase, setHow, setLevel, setMainPart, setSeat, setSeatStep, shiftPart } from "./assembly-edit";
+import { foldTree, pieceRoots, restOf, transformPoint, validateFoldSetup, type FoldSetup, type PartSeat } from "@packaging/dieline-engine";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, lastStep, moveFoldRow, partsOn, placeItem, setBase, setHow, setLevel, setMainPart, setSeat, setSeatStep, setStillShift, shiftPart, stillShift } from "./assembly-edit";
 import { addToStep, moveChip, removeChip } from "./quick-sort";
 
 const sq = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
@@ -182,5 +182,44 @@ describe("the place of a part", () => {
     expect([next.rootId, next.parts!.map((p) => p.seat!.onId)]).toEqual(["b", ["a", "t", "b"]]);
     expect(validateFoldSetup(next)).toEqual([]);
     expect(setBase(setup(), "u").parts![0]!.rootId).toBe("u");
+  });
+});
+
+describe("moving the part that lies still", () => {
+  /** Where the first corner of a panel is in the closed box. */
+  const corner = (s: FoldSetup, id: string) => {
+    const panels = s.panels.map(({ polygon, ...p }) => ({ ...p, polygon: polygon.flatMap((x, i) => (i % 2 === 0 ? [{ x, y: polygon[i + 1]! }] : [])) }));
+    const hinges = s.hinges.map((h) => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg }));
+    const roots = pieceRoots({ panels, hinges });
+    const parts = s.parts!.filter((p) => p.seat!.level !== "hidden").map((p) => ({ rootId: p.rootId, placement: p.placement, rest: restOf({ panels, hinges }, roots, p.rootId, p.seat!, { thickness: 1, clear: 0 }) }));
+    const at = panels.find((p) => p.id === id)!.polygon[0]!;
+    return transformPoint(foldTree({ rootId: s.rootId, panels, hinges, parts }).get(id)!, { ...at, z: 0 });
+  };
+  const moved = (from: FoldSetup, to: FoldSetup, id: string) => {
+    const [a, b] = [corner(from, id), corner(to, id)];
+    return [b.x - a.x, b.y - a.y, b.z - a.z].map((v) => Math.round(v * 1000) / 1000 || 0);
+  };
+
+  it("moves everything that goes to it the other way, also what goes to one of its walls", () => {
+    // l lies on t, and x now goes to the wall b.
+    const now = setSeat(setLevel(setup(), "x", "floor"), "x", { onId: "b" });
+    const next = setStillShift(now, { x: 2, y: 3, z: 5 });
+    expect(stillShift(next)).toEqual({ x: 2, y: 3, z: 5 });
+    expect(moved(now, next, "a")).toEqual([0, 0, 0]);
+    for (const id of ["t", "u", "l", "x"]) expect(moved(now, next, id)).toEqual([-2, -3, -5]);
+    expect(validateFoldSetup(next)).toEqual([]);
+    expect(setStillShift(next, { x: 0, y: 0, z: 0 })).toEqual(now);
+  });
+
+  it("says how far it is when what goes to it was moved, and puts it back", () => {
+    const now = setSeat(setup(), "t", { shift: { z: -180 } });
+    expect(stillShift(now)).toEqual({ x: 0, y: 0, z: 180 });
+    expect(setStillShift(now, { z: 0 })).toEqual(setup());
+  });
+
+  it("has nothing to move when no part goes to it", () => {
+    const alone = { ...setup(), parts: setup().parts!.map((p) => ({ ...p, seat: { onId: "a", level: "stay" as const, step: 1 } })) };
+    expect(stillShift(alone)).toBeNull();
+    expect(setStillShift(alone, { z: 5 })).toBe(alone);
   });
 });
