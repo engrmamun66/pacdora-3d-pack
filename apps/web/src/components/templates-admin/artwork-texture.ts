@@ -13,10 +13,18 @@ export interface BoxTexture {
   readonly rect: RasterRect;
 }
 
+/** The artwork on the flat sheet, and what is needed to move it there by hand. */
+export interface FlatArtwork extends BoxTexture {
+  /** Size of one picture on the sheet, mm: `ArtworkFit.x` and `.y` count in it. */
+  readonly picture: { width: number; height: number };
+  /** After so many of its own sizes the artwork looks the same again, or null while it lies on the sheet once. */
+  readonly repeats: { x: number; y: number } | null;
+}
+
 /** A picture of the artwork library, ready to be laid over a box. */
 export interface ArtworkPicture {
   /** The picture over the whole flat sheet (bleed included) on the board colour. Scale 1 = it covers the sheet once, smaller = it repeats, larger = less of it is seen. Moved, it repeats too, so no board shows where it was. */
-  wrap: (geo: DielineGeometry, boardColor: string, fit: Readonly<ArtworkFit>) => BoxTexture | null;
+  wrap: (geo: DielineGeometry, boardColor: string, fit: Readonly<ArtworkFit>) => FlatArtwork | null;
 }
 
 /** Longest side of the flat picture: library pictures are about 1200 px, more would only cost memory. */
@@ -95,12 +103,16 @@ export async function loadArtwork(artworkId: string): Promise<ArtworkPicture> {
         const [canvas, c] = blank(rect.width * s, rect.height * s);
         c.fillStyle = boardColor;
         c.fillRect(0, 0, canvas.width, canvas.height);
-        if (fit.scale < 1 || fit.x !== 0 || fit.y !== 0) paintCopies(c, geo, rect, img, (cell ??= cellOf(img)), fit, s);
+        const copies = fit.scale < 1 || fit.x !== 0 || fit.y !== 0;
+        if (copies) paintCopies(c, geo, rect, img, (cell ??= cellOf(img)), fit, s);
         else {
           c.setTransform(s, 0, 0, s, -rect.minX * s, -rect.minY * s);
           paintBackground(c, geo, { assetId: artworkId, fit: "cover", scale: fit.scale, dx: 0, dy: 0, opacity: 1 }, img);
         }
-        return { canvas, rect };
+        const p = backgroundPlacement(geo, { fit: "cover", scale: fit.scale, dx: 0, dy: 0 }, img.naturalWidth, img.naturalHeight);
+        if (!p) return null;
+        const repeats = copies && cell ? { x: cell.width * (cell.mirrorX ? 2 : 1), y: cell.height * (cell.mirrorY ? 2 : 1) } : null;
+        return { canvas, rect, picture: { width: p.width, height: p.height }, repeats };
       } catch {
         return null;
       }

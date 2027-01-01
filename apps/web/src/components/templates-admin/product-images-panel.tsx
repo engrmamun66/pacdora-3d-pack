@@ -9,6 +9,7 @@ import { confirmAction } from "@/lib/confirm";
 import { notify } from "@/lib/notify";
 import { ARTWORK_MOVE, ARTWORK_SCALE, MAX_PRODUCT_IMAGES, NORMAL_FIT, sameFit, type ArtworkFit, type ProductImage } from "@/lib/product-images";
 import { ArtworkChoiceDialog } from "./artwork-choice-dialog";
+import { ArtworkMap, type FlatSheet } from "./artwork-map";
 import { InfoTip } from "./help-tip";
 
 const API = "/api/doraadmin/template-product-image";
@@ -42,7 +43,7 @@ const percent = (v: number) => Number((v * 100).toFixed(1));
  * The product images of a template: the artwork the box wears for them, and the pictures taken of it. `shoot` takes a picture of the
  * 3D view as it is on screen (a PNG data URL, null when it is not ready). The template list shows the main one first.
  */
-export function ProductImagesPanel({ slug, initial, onChanged, background, artwork, artworkState, onArtwork, artworkFit, onArtworkFit, stage, shoot, disabled }: { slug: string; initial: ProductImage[]; /** Called after every saved change of the pictures. */ onChanged?: () => void; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; /** How large the artwork is, and how far it is moved. */ artworkFit: ArtworkFit; onArtworkFit: (fit: ArtworkFit) => void; /** The 3D view on the page. */ stage: RefObject<HTMLElement | null>; shoot: () => string | null; disabled: boolean }) {
+export function ProductImagesPanel({ slug, initial, onChanged, background, artwork, artworkState, onArtwork, artworkFit, onArtworkFit, flat, stage, shoot, disabled }: { slug: string; initial: ProductImage[]; /** Called after every saved change of the pictures. */ onChanged?: () => void; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; /** How large the artwork is, and how far it is moved. */ artworkFit: ArtworkFit; onArtworkFit: (fit: ArtworkFit) => void; /** The artwork on the flat sheet, to drag it there. Null = not ready. */ flat: FlatSheet | null; /** The 3D view on the page. */ stage: RefObject<HTMLElement | null>; shoot: () => string | null; disabled: boolean }) {
   const [images, setImages] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState<Worn | null>(null); // the list is open: what the box wore before
@@ -169,29 +170,32 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
         <Button type="button" className="h-10 px-3" disabled={waiting || full} onClick={() => void take()}><ImagePlus className="size-4" aria-hidden /> Add as product image</Button>
       </div>
       {artwork && artworkState !== "failed" ? (
-        <div role="group" aria-label="How the artwork lies on the box" className="flex flex-col">
-          {SLIDERS.map(({ key, text, tip, reset, min, max, step }) => (
-            <div key={key} className="flex h-8 items-center gap-3 text-sm">
-              <label htmlFor={`artwork-${key}`} className="w-20 shrink-0 text-muted-foreground">{text}</label>
-              <RangeSlider
-                id={`artwork-${key}`}
-                min={min * 100}
-                max={max * 100}
-                step={step * 100}
-                value={percent(artworkFit[key])}
-                disabled={artworkState !== "ready"}
-                aria-valuetext={`${percent(artworkFit[key])} percent`}
-                title={tip}
-                className="min-w-0 flex-1"
-                onChange={(e) => onArtworkFit({ ...artworkFit, [key]: Number(e.target.value) / 100 })}
-                onPointerUp={() => void keepFit(artworkFit)}
-                onKeyUp={() => void keepFit(artworkFit)}
-                onBlur={() => void keepFit(artworkFit)}
-              />
-              <span className="w-12 text-right text-xs tabular-nums">{percent(artworkFit[key])}%</span>
-              <Button type="button" variant="ghost" size="icon-sm" className={artworkFit[key] === NORMAL_FIT[key] ? "invisible" : ""} aria-label={`${text}: ${reset.toLowerCase()}`} title={reset} onClick={() => { const fit = { ...artworkFit, [key]: NORMAL_FIT[key] }; onArtworkFit(fit); void keepFit(fit); }}><RotateCcw aria-hidden /></Button>
-            </div>
-          ))}
+        <div role="group" aria-label="How the artwork lies on the box" className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          {flat ? <ArtworkMap flat={flat} fit={artworkFit} disabled={artworkState !== "ready"} onFit={onArtworkFit} onDone={(fit) => void keepFit(fit)} /> : null}
+          <div className="flex min-w-0 flex-1 basis-72 flex-col">
+            {SLIDERS.map(({ key, text, tip, reset, min, max, step }) => (
+              <div key={key} className="flex h-8 items-center gap-3 text-sm">
+                <label htmlFor={`artwork-${key}`} className="w-20 shrink-0 text-muted-foreground">{text}</label>
+                <RangeSlider
+                  id={`artwork-${key}`}
+                  min={min * 100}
+                  max={max * 100}
+                  step={step * 100}
+                  value={percent(artworkFit[key])}
+                  disabled={artworkState !== "ready"}
+                  aria-valuetext={`${percent(artworkFit[key])} percent`}
+                  title={tip}
+                  className="min-w-0 flex-1"
+                  onChange={(e) => onArtworkFit({ ...artworkFit, [key]: Number(e.target.value) / 100 })}
+                  onPointerUp={() => void keepFit(artworkFit)}
+                  onKeyUp={() => void keepFit(artworkFit)}
+                  onBlur={() => void keepFit(artworkFit)}
+                />
+                <span className="w-12 text-right text-xs tabular-nums">{percent(artworkFit[key])}%</span>
+                <Button type="button" variant="ghost" size="icon-sm" className={artworkFit[key] === NORMAL_FIT[key] ? "invisible" : ""} aria-label={`${text}: ${reset.toLowerCase()}`} title={reset} onClick={() => { const fit = { ...artworkFit, [key]: NORMAL_FIT[key] }; onArtworkFit(fit); void keepFit(fit); }}><RotateCcw aria-hidden /></Button>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
       {artworkState === "failed" ? <p role="alert" className="text-xs text-destructive">This artwork could not be loaded. Choose another one or remove it.</p> : null}

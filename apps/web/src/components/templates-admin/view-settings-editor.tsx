@@ -182,13 +182,16 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   // Drawn at once, not in an effect: a picture taken right after a change always has the artwork where the sliders put it.
   const texture = useMemo(() => {
     if (!geo || !boardColor || !loaded) return null;
-    if (!rigid) return loaded.wrap(geo, boardColor, artworkFit);
+    if (!rigid) {
+      const art = loaded.wrap(geo, boardColor, artworkFit);
+      return art && { canvas: art.canvas, rect: art.rect, flat: { art, geo } };
+    }
     const box = outsideOnly(rigid);
     const art = loaded.wrap(box.geo, boardColor, artworkFit);
     if (!art) return null;
     const plain = paperUnder(paper, boardColor, 0);
     const { outside, inside, rect } = rigidPictures(box, art.canvas, art.rect, { outside: boardColor, inside: boardColor }, { outside: plain, inside: plain });
-    return { canvas: outside, inside, rect };
+    return { canvas: outside, inside, rect, flat: { art, geo: box.geo } };
   }, [geo, rigid, boardColor, loaded, artworkFit, paper]);
   const artworkState = !artworkId || loaded ? "ready" : worn ? "failed" : "loading";
   // The artwork before stays on the box until the next one is there, so the plain board does not flash in between.
@@ -210,7 +213,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               geo={built.geo}
               texture={shown?.canvas ?? null}
               textureRect={shown?.rect ?? null}
-              insideArt={shown?.inside ?? null}
+              insideArt={shown && "inside" in shown ? shown.inside : null}
               progress={progress}
               outsideColor={board.color}
               insideColor={board.look.inside}
@@ -286,7 +289,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             </div>
           </section>
 
-          <ProductImagesPanel slug={slug} initial={data.productImages} {...(onImages ? { onChanged: onImages } : {})} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} artworkFit={artworkFit} onArtworkFit={setArtworkFit} stage={stage} shoot={shoot} disabled={busy} />
+          <ProductImagesPanel slug={slug} initial={data.productImages} {...(onImages ? { onChanged: onImages } : {})} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} artworkFit={artworkFit} onArtworkFit={setArtworkFit} flat={artworkId ? (shown?.flat ?? null) : null} stage={stage} shoot={shoot} disabled={busy} />
         </div>
       </div>
     </div>
