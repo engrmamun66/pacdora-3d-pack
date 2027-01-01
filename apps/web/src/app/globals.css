@@ -305,9 +305,13 @@ dialog.drop-dialog[open]::backdrop {
   from { transform: none; }
   to { transform: translateY(100%); }
 }
-/* The tools over a 3D view (viewer3d/tool-look.ts): their size, icon and corner, and the gap to the edges and between them. Smaller beside a small view. */
-:root { --tool: 2rem; --tool-icon: 1rem; --tool-round: 0.625rem; --tool-gap: 0.5rem; }
-[data-small][data-testid="carton-3d"] ~ * { --tool: 1.5rem; --tool-icon: 0.875rem; --tool-round: 0.4375rem; --tool-gap: 0.375rem; }
+/* The tools over a 3D view (viewer3d/tool-look.ts): their size, icon and corner, and the gap to the edges and between them. All shrink in the same ratio beside a small view. */
+:root, [data-tools] ~ * { --tool: calc(2rem * var(--tool-scale, 1)); --tool-icon: calc(1rem * var(--tool-scale, 1)); --tool-round: calc(0.625rem * var(--tool-scale, 1)); --tool-gap: calc(0.5rem * var(--tool-scale, 1)); }
+[data-tools="87.5"] ~ * { --tool-scale: 0.875; }
+[data-tools="75"] ~ * { --tool-scale: 0.75; }
+[data-tools="62.5"] ~ * { --tool-scale: 0.625; }
+/* A finger needs at least 24 px. */
+@media (pointer: coarse) { [data-tools="62.5"] ~ * { --tool-scale: 0.75; } }
 /* Camera views strip: the frame opens to the right and the icons slide in one by one. */
 @keyframes cv-open { from { clip-path: inset(0 100% 0 0 round 0.5rem); } to { clip-path: inset(0 0 0 0 round 0.5rem); } }
 @keyframes cv-item { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }

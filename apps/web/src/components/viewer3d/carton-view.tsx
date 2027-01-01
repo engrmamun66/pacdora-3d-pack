@@ -15,7 +15,7 @@ import { FoldMarks } from "./fold-marks";
 import { fluteEdge, flutePitch, paintPaper, paperRelief, reliefKey } from "./paper";
 import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type FloorWeights, studioBackdrop, studioEnvironment } from "./studio";
 import { onSceneTheme, sceneTheme } from "./scene-theme";
-import { isSmallView } from "./tool-look";
+import { toolPercent } from "./tool-look";
 import { isTyping } from "@/lib/shortcut-target";
 import { viewKeys, zoomAmounts, zoomEase, zoomKey, type KeyView } from "./view-keys";
 
@@ -1730,7 +1730,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const resize = () => {
       const w = Math.max(1, el.clientWidth);
       const h = Math.max(1, el.clientHeight);
-      el.toggleAttribute("data-small", isSmallView(w, h)); // the tools beside it are smaller then
+      el.dataset.tools = String(toolPercent(w, h)); // the tools beside it shrink with the view
       renderer.setSize(w, h, false);
       renderer.domElement.style.width = "100%";
       renderer.domElement.style.height = "100%";
