@@ -49,6 +49,8 @@ const SECTION_H = 460;
 const SECTION_MIN_H = 240;
 /** Move tool: how close (px) a part must come to the edge or middle of another one to snap in line with it. */
 const SNAP_PX = 7;
+/** How long a click on a panel waits for a second one before the settings of the panel open (ms). */
+const DOUBLE_CLICK_MS = 250;
 /** How long a panel blinks on the sheet after a double click in the 3D view (ms). */
 const FLASH_MS = 4000;
 /** Sizes the user dragged are remembered for the next visit. */
@@ -526,7 +528,9 @@ export function FoldSetupEditor({
   const overPanel = hoverId ?? hover3d;
   const overLine = quick && overPanel ? (fold?.hinges.find((h) => h.childId === overPanel)?.id ?? (oneList ? moveKey(overPanel) : undefined)) : undefined;
   const overChips = overLine ? queue.filter((q) => q.id === overLine).map((q) => q.key) : [];
-  const blinkTarget = blinkMode ? sortPanel ?? hoverId ?? hover3d : null;
+  // The fold chosen in the steps table (or its line on the sheet): the panel it swings stays lit on the sheet and on the 3D box, except while the pointer is on another one.
+  const selHinge = sel?.kind === "hinge" ? fold?.hinges.find((h) => h.id === sel.id) : undefined;
+  const blinkTarget = blinkMode ? sortPanel ?? hoverId ?? hover3d ?? selHinge?.childId ?? null : null;
   useEffect(() => {
     view.current?.focusPanel(blinkTarget);
   }, [blinkTarget, shownGeo]);
@@ -580,7 +584,21 @@ export function FoldSetupEditor({
       return { x: px - (px - v.x) * k, y: py - (py - v.y) * k, w, h };
     });
   const dragged = useRef(false);
+  // A click on a panel opens its settings, a double click its part in the list below, with the fold of the panel chosen there.
+  const clickTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(clickTimer.current), []);
+  const clickPanel = (id: string, times: number) => {
+    if (!fold) return;
+    if (times < 2) {
+      clickTimer.current = window.setTimeout(() => setSel({ kind: "panel", id }), DOUBLE_CLICK_MS);
+      return;
+    }
+    const swings = fold.hinges.find((h) => h.childId === id);
+    setSel(swings ? { kind: "hinge", id: swings.id } : null);
+    setTab(pieceMap(fold).get(id) ?? 0);
+  };
   const startPan = (e: React.PointerEvent<SVGSVGElement>) => {
+    window.clearTimeout(clickTimer.current); // the second press of a double click, or the start of something else
     if (e.button > 2) return; // left, middle or right button
     const svg = sheetSvg.current;
     const ctm = svg?.getScreenCTM();
@@ -799,6 +817,7 @@ export function FoldSetupEditor({
     const here = queue.find((x) => x.id === id && x.step === quickStep);
     const next = !here ? addToStep(queue, id, quickStep, h.angleDeg) : addOnly ? queue : removeChip(queue, here.key);
     setPicked(id);
+    setSel(null); // the row chosen in the table gives way to the line clicked now
     // the side panel follows the panel clicked, wherever it is clicked
     if (editHinge) setEditHinge({ id, chip: next.find((x) => x.id === id && x.step === quickStep)?.key ?? null });
     const piece = pieceMap(fold).get(h.childId);
@@ -958,7 +977,6 @@ export function FoldSetupEditor({
     setQuickCount(stepsShown); // an empty step that is now the last one must not fall off
     setQuickStep((cur) => (cur === n ? to : cur === to ? n : cur));
   };
-  const selHinge = sel?.kind === "hinge" ? fold.hinges.find((h) => h.id === sel.id) : undefined;
   const steps = oneList ? assemblySteps(fold) : stepsOf(fold);
   const setHinge = (key: string, patch: { angleDeg?: number; order?: number }) => onChange(updateHinge(fold, key, patch));
   const roots = rootsOf(fold);
@@ -1069,7 +1087,7 @@ export function FoldSetupEditor({
             ) : null}
             </div>
             <HelpTip label="About the colours and numbers">
-              {boards ? "Each part of the box has its own colour. " : "Colours show how deep a panel is from the base. "}{oneList ? <>The <span className="text-blue-600">blue</span> number on the base of a part is the step it goes to its place in. </> : null}Numbers on the fold lines are the fold steps; a line with several numbers folds in each of those steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward.
+              {boards ? "Each part of the box has its own colour. " : "Colours show how deep a panel is from the base. "}{oneList ? <>The <span className="text-blue-600">blue</span> number on the base of a part is the step it goes to its place in. </> : null}Numbers on the fold lines are the fold steps; a line with several numbers folds in each of those steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward. Double click a panel to see its part and its fold in the list below.
             </HelpTip>
             <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : drag ? "cursor-move" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
               {sheet.panels.map((p) => {
@@ -1078,6 +1096,7 @@ export function FoldSetupEditor({
                 const hot = (blinkMode && hoverId === p.id && !on) || (hover3d === p.id && !on);
                 const litSort = sortPanel === p.id;
                 const flash = flashId === p.id;
+                const chosen = selHinge?.childId === p.id;
                 const litMerge = mergePair?.parentId === p.id || mergePair?.childId === p.id;
                 const lit3d = (hover3d === p.id || litSort || litMerge || flash) && !on;
                 const [cx, cy] = centroid(p.polygon);
@@ -1098,11 +1117,11 @@ export function FoldSetupEditor({
                   <g key={p.id}>
                     <path
                       d={pathData(p.polygon, true)}
-                      fill={flash ? "#fbbf24" : partOf ? PART_COLORS[(partOf.get(p.id) ?? 0) % PART_COLORS.length] : DEPTH_COLORS[d % DEPTH_COLORS.length]}
-                      fillOpacity={on || lit3d ? 0.95 : notInBox(partOf?.get(p.id) ?? 0) ? 0.2 : 0.6}
-                      stroke={on || hot || flash ? "#2563eb" : "#ffffff"}
-                      strokeWidth={size / (on || lit3d ? 120 : hot ? 220 : 400)}
-                      className={flash ? "cursor-pointer panel-flash" : hover3d === p.id || litSort ? "cursor-pointer animate-pulse" : moving ? "cursor-move" : "cursor-pointer"}
+                      fill={flash ? "#fbbf24" : chosen ? "#60a5fa" : partOf ? PART_COLORS[(partOf.get(p.id) ?? 0) % PART_COLORS.length] : DEPTH_COLORS[d % DEPTH_COLORS.length]}
+                      fillOpacity={on || lit3d || chosen ? 0.95 : notInBox(partOf?.get(p.id) ?? 0) ? 0.2 : 0.6}
+                      stroke={on || hot || flash || chosen ? "#2563eb" : "#ffffff"}
+                      strokeWidth={size / (on || lit3d || chosen ? 120 : hot ? 220 : 400)}
+                      className={flash ? "cursor-pointer panel-flash" : hover3d === p.id || litSort || chosen ? "cursor-pointer animate-pulse motion-reduce:animate-none" : moving ? "cursor-move" : "cursor-pointer"}
                       onPointerEnter={() => setHoverId(p.id)}
                       onPointerLeave={() => setHoverId((cur) => (cur === p.id ? null : cur))}
                       onClick={(e) => {
@@ -1111,7 +1130,7 @@ export function FoldSetupEditor({
                         if (tool) return;
                         if (picking) putOn(p.id);
                         else if (quick) queuePanel(p.id);
-                        else setSel({ kind: "panel", id: p.id });
+                        else clickPanel(p.id, e.detail);
                       }}
                     />
                     <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle" fontSize={nameFs} fill="#18181b" pointerEvents="none" {...(turn ? { transform: `rotate(-90 ${cx} ${cy})` } : {})}>{p.label}</text>
@@ -1443,15 +1462,6 @@ export function FoldSetupEditor({
           />
         );
       })() : null}
-      {selHinge ? (
-        <section aria-label="Fold settings" className="rounded-xl border p-4 text-sm">
-          <p className="font-medium">{label(selHinge.parentId)} → {label(selHinge.childId)}</p>
-          <p className="text-muted-foreground">
-            Line length <strong className="tabular-nums text-foreground">{Math.hypot(selHinge.line[2] - selHinge.line[0], selHinge.line[3] - selHinge.line[1]).toFixed(1)} mm</strong>.{" "}
-            <InfoTip label="Fold settings">{label(selHinge.childId)} swings about this fold line while {label(selHinge.parentId)} stays. Change step, angle and direction in the list below.</InfoTip>
-          </p>
-        </section>
-      ) : null}
 
       <div className="flex flex-col gap-2">
         <div role="tablist" aria-label="Fold lines, piece placement and material" className="flex flex-wrap gap-1 border-b">
@@ -1532,7 +1542,7 @@ export function FoldSetupEditor({
                 </div>
               </div>
               {sortedHinges(fold, curTab.i).length && !notInBox(curTab.i) ? (
-                <HingeList hinges={sortedFolds(fold, curTab.i)} label={label} selectedId={quick ? picked : sel?.kind === "hinge" ? sel.id : null} onSelect={(id) => setSel({ kind: "hinge", id })} onSetHinge={setHinge} onMove={(key, to) => onChange((oneList ? moveFoldRow : moveHinge)(fold, key, to))} kinds={boards ? NO_KINDS : ROLE_OPTIONS} kindOf={(id) => fold.panels.find((p) => p.id === id)?.role ?? "body"} onKind={(id, role) => onChange(updatePanel(fold, id, { role: role as PanelRole }))} />
+                <HingeList hinges={sortedFolds(fold, curTab.i)} label={label} selectedId={selHinge?.id ?? (quick ? picked : null)} onSelect={(id) => setSel(id === null ? null : { kind: "hinge", id })} onSetHinge={setHinge} onMove={(key, to) => onChange((oneList ? moveFoldRow : moveHinge)(fold, key, to))} kinds={boards ? NO_KINDS : ROLE_OPTIONS} kindOf={(id) => fold.panels.find((p) => p.id === id)?.role ?? "body"} onKind={(id, role) => onChange(updatePanel(fold, id, { role: role as PanelRole }))} />
               ) : (
                 <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">{notInBox(curTab.i) ? "Bring this part in to set up how it folds." : `This ${boards ? "part" : "piece"} has no fold lines.`}</p>
               )}

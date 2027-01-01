@@ -86,7 +86,8 @@ export function HingeList({
   label: (panelId: string) => string;
   /** The selected fold line: all its rows are lit. */
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  /** A row was clicked; null = the selected one again, so nothing is selected any more. */
+  onSelect: (id: string | null) => void;
   /** Change one row (its key, see FoldRow). */
   onSetHinge: (key: string, patch: { angleDeg?: number; order?: number }) => void;
   /** Move a row (its key) to this position (0-based). */
@@ -237,7 +238,7 @@ export function HingeList({
                 >
                   <GripVertical className="size-4" aria-hidden />
                 </button>
-                <button type="button" className="px-1 text-left text-sm hover:underline" onClick={() => onSelect(h.id)}>
+                <button type="button" aria-pressed={selected} title={selected ? "Click again to stop showing this panel" : "Show this panel on the sheet and in the 3D view"} className="px-1 text-left text-sm hover:underline" onClick={() => onSelect(selected ? null : h.id)}>
                   {label(h.childId)}
                   {h.of > 1 ? <span className="ml-1.5 text-xs whitespace-nowrap text-muted-foreground" title="This panel folds in several steps. The angle is where it is after this one.">fold {h.at + 1} of {h.of}</span> : null}
                 </button>

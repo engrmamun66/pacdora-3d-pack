@@ -649,7 +649,7 @@ Ignored line styles stay dropped from geometry, exports and 3D. In the template 
 
 ### Fold list: drag to reorder
 
-- 3D fold step: the fold-lines table is now a list (`hinge-list.tsx`). A grip handle on the far left lets the admin drag a row to change the folding order; other rows slide out of the way (150-180 ms transform, off with reduced-motion), the row settles on drop. Handle also works with ArrowUp/ArrowDown (focus stays on the handle).
+- 3D fold step: the fold-lines table is now a list (`hinge-list.tsx`). A grip handle on the far left lets the admin drag a row to change the folding order; other rows slide out of the way (150-180 ms transform, off with reduced-motion), the row settles on drop. Handle also works with ArrowUp/ArrowDown (focus stays on the handle). A click on the name of a row (or on its line on the sheet) keeps the panel it swings lit, blue on the sheet and blinking on the 3D box, until the row is clicked again, another one is chosen, or an empty spot of the sheet is clicked; a panel under the pointer blinks instead for as long as it is there. A double click on a panel of the sheet opens the tab of its part with its fold chosen; one click opens the settings of the panel, a quarter of a second later because of that.
 - `moveHinge` / `sortedHinges` in `lib/fold-edit.ts`: dropping renumbers steps 1..n; lines that shared a step keep sharing it; a line dropped between two lines of one step joins that step. The Step up/down buttons stay for fine control.
 - Verified in headless Chrome with real mouse events (drag to end, keyboard) and 9 unit tests. No new dependency.
 
