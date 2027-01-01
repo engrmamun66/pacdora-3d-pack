@@ -10,6 +10,8 @@ import {
   panelOutline,
   foldAngles,
   foldTree,
+  insideEdges,
+  insideOutline,
   transformDirection,
   transformPoint,
 } from "@packaging/dieline-engine";
@@ -242,7 +244,7 @@ function foldedBounds(geo: DielineGeometry, world: Map<string, Mat4>, turn?: THR
   const box = new THREE.Box3();
   for (const p of geo.foldTree.panels) {
     if (only && !only.has(p.id)) continue;
-    for (const v of flattenOutline(panelOutline(p))) {
+    for (const v of p.inset ? insideOutline(p) : flattenOutline(panelOutline(p))) {
       const q = transformPoint(world.get(p.id)!, flatPoint(v));
       const point = new THREE.Vector3(q.x, q.y, q.z);
       box.expandByPoint(turn ? point.applyQuaternion(turn) : point);
@@ -387,6 +389,9 @@ function foldProfile(board: number, psi: number, sharp: boolean): { x: number; y
   return [{ x: first.x * board, y: first.y * board, nx: first.x, ny: first.y }, ...arc(bend, middle.x * off, middle.y * off), { x: last.x * board, y: last.y * board, nx: last.x, ny: last.y }];
 }
 
+/** How far (mm) a point is from the line of a fold. */
+const offLine = (p: Vec2Like, { a, b }: { a: Vec2Like; b: Vec2Like }) => Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+
 /** From where to where the edge of a panel runs on this line, in mm from `a` toward `b`. */
 function edgeOnLine(poly: readonly Vec2Like[], a: Vec2Like, b: Vec2Like): [number, number] {
   const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -429,6 +434,8 @@ function addRoundedFolds(
   for (const h of geo.foldTree.hinges) {
     const parent = panels.get(h.parentId);
     const child = panels.get(h.childId);
+    // Cut at a slant, turning about its outside: the boards themselves meet in the corner.
+    if (h.depth) continue;
     const mP = world.get(h.parentId);
     const mC = world.get(h.childId);
     if (!parent || !child || !mP || !mC) continue;
@@ -631,6 +638,8 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
     side: THREE.DoubleSide,
   });
   wallMat.side = THREE.DoubleSide;
+  const grooveMat = insideMat.clone();
+  grooveMat.side = THREE.DoubleSide;
 
   const inner = new THREE.Group();
   if (turn && closedTurn && turnedBox) {
@@ -672,19 +681,26 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
     // Window holes: the shape has real holes, so the box can be seen through them.
     const holes = (panel.holes ?? []).filter((h) => h.length >= 3);
     for (const h of holes) shape.holes.push(new THREE.Path(h.map((v) => new THREE.Vector2(v.x, v.y))));
-    const geom = new THREE.ShapeGeometry(shape);
-    const pos = geom.getAttribute("position");
-    const uv = new Float32Array(pos.count * 2);
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const y = pos.getY(i);
-      uv[i * 2] = rect ? (x - rect.minX) / rect.width : 0;
-      uv[i * 2 + 1] = rect ? 1 - (y - rect.minY) / rect.height : 0; // image rows go down, v goes up
-    }
-    geom.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    const faceOf = (of: THREE.Shape) => {
+      const geom = new THREE.ShapeGeometry(of);
+      const pos = geom.getAttribute("position");
+      const uv = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        uv[i * 2] = rect ? (x - rect.minX) / rect.width : 0;
+        uv[i * 2 + 1] = rect ? 1 - (y - rect.minY) / rect.height : 0; // image rows go down, v goes up
+      }
+      geom.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      return geom;
+    };
+    // A hard board can be cut at a slant: then its inside face is smaller.
+    const slants = board > 0 ? insideEdges(panel) : null;
+    const innerShape = slants ? new THREE.Shape(insideOutline(panel).map((v) => new THREE.Vector2(v.x, v.y))) : shape;
+    if (slants) innerShape.holes.push(...shape.holes);
 
-    const outside = new THREE.Mesh(geom, outsideMat);
-    const insideMesh = new THREE.Mesh(geom, insideMat);
+    const outside = new THREE.Mesh(faceOf(shape), outsideMat);
+    const insideMesh = new THREE.Mesh(slants ? faceOf(innerShape) : outside.geometry, insideMat);
     // With a thickness the dieline is the inside face; the printed face sits one board thickness outside it.
     if (board > 0) outside.position.z = -board;
     outside.castShadow = insideMesh.castShadow = true;
@@ -732,6 +748,10 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
       const wall: number[] = [];
       const wallUv: number[] = [];
       const idx: number[] = [];
+      // The slants at a fold, seen while the box is open: the paper of the inside is over them.
+      const groove: number[] = [];
+      const grooveUv: number[] = [];
+      const atFold = (a: Vec2Like, b: Vec2Like) => geo.foldTree.hinges.some((h) => h.depth && (h.parentId === panel.id || h.childId === panel.id) && [a, b].every((p) => offLine(p, h) < 0.15));
       let run = 0;
       // The outline, and the edge of each hole (the board's cut edge shows there too).
       for (const loop of [outline, ...holes]) {
@@ -741,8 +761,26 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
       loop.forEach((v, i) => {
         const w = loop[(i + 1) % loop.length]!;
         const len = Math.hypot(w.x - v.x, w.y - v.y);
+        const own = loop === outline ? slants?.[i] : undefined;
+        const [v0, w0] = own ? [own.from, own.to] : [v, w];
+        // A straight edge that is slanted in one part only has a step there.
+        const next = loop === outline ? slants?.[(i + 1) % loop.length] : undefined;
+        if (next && Math.hypot(next.from.x - w0.x, next.from.y - w0.y) > 1e-6) {
+          const d = wall.length / 3;
+          wall.push(w.x, w.y, -board, w0.x, w0.y, 0, next.from.x, next.from.y, 0);
+          for (const p of [w, w0, next.from]) wallUv.push(...(wrapped && rect ? [(p.x - rect.minX) / rect.width, 1 - (p.y - rect.minY) / rect.height] : [run / edgePitch, 0]));
+          idx.push(d, d + 1, d + 2);
+        }
+        if (own && (panel.inset![i] ?? 0) > 0 && atFold(v, w)) {
+          for (const [p, z] of [[v, -board], [v0, 0], [w, -board], [v0, 0], [w0, 0], [w, -board]] as const) {
+            groove.push(p.x, p.y, z);
+            if (rect) grooveUv.push((p.x - rect.minX) / rect.width, 1 - (p.y - rect.minY) / rect.height);
+            else grooveUv.push(0, 0);
+          }
+          return;
+        }
         const c = wall.length / 3;
-        wall.push(v.x, v.y, -board, v.x, v.y, 0, w.x, w.y, -board, w.x, w.y, 0);
+        wall.push(v.x, v.y, -board, v0.x, v0.y, 0, w.x, w.y, -board, w0.x, w0.y, 0);
         if (wrapped && rect) {
           const [ox, oy] = len > 0 ? [((w.y - v.y) / len) * out * board, (-(w.x - v.x) / len) * out * board] : [0, 0];
           for (const p of [v, { x: v.x + ox, y: v.y + oy }, w, { x: w.x + ox, y: w.y + oy }]) wallUv.push((p.x - rect.minX) / rect.width, 1 - (p.y - rect.minY) / rect.height);
@@ -760,6 +798,15 @@ export function buildCartonModel(geo: DielineGeometry, opts: CartonModelOptions 
       wallMesh.castShadow = !wrapped; // as for the sharp folds
       wallMesh.receiveShadow = true;
       g.add(wallMesh);
+      if (groove.length > 0) {
+        const grooveGeom = new THREE.BufferGeometry();
+        grooveGeom.setAttribute("position", new THREE.Float32BufferAttribute(groove, 3));
+        grooveGeom.setAttribute("uv", new THREE.Float32BufferAttribute(grooveUv, 2));
+        grooveGeom.computeVertexNormals();
+        const mesh = new THREE.Mesh(grooveGeom, grooveMat);
+        mesh.receiveShadow = true;
+        g.add(mesh);
+      }
     }
     inner.add(g);
   }

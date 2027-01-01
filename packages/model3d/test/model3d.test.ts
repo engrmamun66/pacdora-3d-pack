@@ -585,3 +585,47 @@ describe("hard board wrapped in paper", () => {
     expect([foldOf(false).box.min.x, foldOf(false).box.max.x]).toEqual([0, 100]);
   });
 });
+
+describe("hard board cut at a slant", () => {
+  const T = 2;
+  /** A floor of 100 x 60 with one wall, drawn by the outside of the box. */
+  const made = (progress: number, slanted = true) => {
+    const flat: DielineGeometry = {
+      ...geo,
+      foldTree: {
+        rootId: "floor",
+        panels: [
+          { id: "floor", role: "body", label: "", printable: true, polygon: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }], ...(slanted ? { inset: [0, 0, T, 0] } : {}) },
+          { id: "wall", role: "body", label: "", printable: true, polygon: [{ x: 0, y: 60 }, { x: 100, y: 60 }, { x: 100, y: 90 }, { x: 0, y: 90 }], ...(slanted ? { inset: [T, 0, 0, 0] } : {}) },
+        ],
+        hinges: [{ id: "f", parentId: "floor", childId: "wall", a: { x: 0, y: 60 }, b: { x: 100, y: 60 }, foldAngleDeg: 90, foldOrder: 1, ...(slanted ? { depth: T } : {}) }],
+      },
+    };
+    return buildCartonModel(flat, { progress, thickness: T, wrappedEdges: true }).object;
+  };
+  const meshes = (o: THREE.Object3D) => { const all: THREE.Mesh[] = []; o.traverse((m) => { if (m instanceof THREE.Mesh) all.push(m); }); return all; };
+  const sizeOf = (o: THREE.Object3D) => { const s = worldBox(o).getSize(new THREE.Vector3()); return [s.x, s.y, s.z].map((v) => Math.round(v * 100) / 100).sort((a, b) => a - b); };
+
+  it("has no strip around the fold: the boards themselves meet in the corner", () => {
+    expect(made(1).getObjectByName("fold-f")).toBeUndefined();
+    expect(made(1, false).getObjectByName("fold-f")).toBeDefined();
+  });
+
+  it("closes to the size of the drawing, and is larger by the boards without slants", () => {
+    expect(sizeOf(made(1))).toEqual([30, 60, 100]);
+    expect(sizeOf(made(1, false))).toEqual([32, 62, 100]);
+  });
+
+  it("has an open groove between the boards while it is flat", () => {
+    /** Every surface at the level of the inside faces, on both sides of the fold. */
+    const ys = meshes(made(0)).flatMap((m) => {
+      const pos = m.geometry.getAttribute("position");
+      const out: number[] = [];
+      for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getZ(i) + m.position.z) < 1e-6) out.push(pos.getY(i));
+      return out;
+    });
+    expect(ys.filter((y) => y > 58.01 && y < 61.99)).toEqual([]);
+    expect(ys.filter((y) => Math.abs(y - 58) < 0.01).length).toBeGreaterThan(0);
+    expect(ys.filter((y) => Math.abs(y - 62) < 0.01).length).toBeGreaterThan(0);
+  });
+});

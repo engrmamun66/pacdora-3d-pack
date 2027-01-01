@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldTree, movePiece, pieceBoxes, transformPoint, type DielineGeometry } from "@packaging/dieline-engine";
+import { foldTree, insideOutline, movePiece, pieceBoxes, transformPoint, type DielineGeometry, type Panel } from "@packaging/dieline-engine";
 import type { PieceDrawing, PieceKind } from "@packaging/svg-import";
 import { assemblySteps, placeItem, setLevel, setSeat } from "./assembly-edit";
 import { updateHinge } from "./fold-edit";
@@ -36,12 +36,14 @@ const cover = (w: number, sizes: number[]) => {
   return piece("board", "Cover box", w, total, [rect(0, 0, w, total)], folds.map((y) => line(0, y, w, y)));
 };
 
-const corners = (geo: DielineGeometry, progress: number, only?: (id: string) => boolean) => {
+const corners = (geo: DielineGeometry, progress: number, only?: (id: string) => boolean, outline: (p: Panel) => Panel["polygon"] = (p) => p.polygon) => {
   const world = foldTree(geo.foldTree, { progress });
-  const pts = geo.foldTree.panels.filter((p) => !only || only(p.id)).flatMap((p) => p.polygon.map((v) => transformPoint(world.get(p.id)!, { x: v.x, y: v.y, z: 0 })));
+  const pts = geo.foldTree.panels.filter((p) => !only || only(p.id)).flatMap((p) => outline(p).map((v) => transformPoint(world.get(p.id)!, { x: v.x, y: v.y, z: 0 })));
   const range = (k: "x" | "y" | "z") => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))] as const;
   return { x: range("x"), y: range("y"), z: range("z") };
 };
+/** Only the inside faces: they end where the boards of the next walls begin. */
+const inside = (geo: DielineGeometry, progress: number, only?: (id: string) => boolean) => corners(geo, progress, only, insideOutline);
 const size = ([a, b]: readonly [number, number]) => b - a;
 
 describe("closeBridges", () => {
@@ -72,33 +74,34 @@ describe("rigidBox", () => {
       expect(by).toBe("system");
       expect(setup.parts!.map((p) => p.seat!.level)).toEqual(["floor", "floor", "rim"]);
       const [floor, around, top] = [corners(geo, 1, (id) => id === geo.foldTree.rootId), corners(geo, 1, frame), corners(geo, 1, lid)];
-      expect(around.z[0]).toBeCloseTo(2.4, 3);
-      expect(around.z[1]).toBeCloseTo(60.4, 3);
-      expect(top.z[1]).toBeCloseTo(90.4, 3); // on the rim: 50 + 40
+      expect(around.z[0]).toBeCloseTo(0.4, 3); // on its edges: nothing of it lies under them
+      expect(around.z[1]).toBeCloseTo(58.4, 3);
+      expect(top.z[1]).toBeCloseTo(88.4, 3); // on the rim: 50 + 40, and its board above it
       // The boards are 2 mm thick to the outside, so there are 0.4 mm left to the walls of the box.
       expect(around.x[0] - floor.x[0]).toBeCloseTo(2.4, 3);
       expect(floor.x[1] - around.x[1]).toBeCloseTo(2.4, 3);
       // It is in the box while the lid is still off.
       const open = corners(geo, openAt, frame);
-      expect(open.z[1]).toBeCloseTo(60.4, 3);
-      expect(corners(geo, openAt, bottom).z[1]).toBeCloseTo(50, 3);
+      expect(open.z[1]).toBeCloseTo(58.4, 3);
+      expect(corners(geo, openAt, bottom).z[1]).toBeCloseTo(48, 3); // 50 with the board under its floor
     });
 
-    it("closes the corners between its halves: each reaches over the other one at one end", () => {
+    it("closes the corners between its halves: cut at a slant, no wall is longer than drawn", () => {
       const { geo } = boxWith(58);
       const wall = (id: string) => corners(geo, 1, (q) => q === id);
       const [a, aSide, b, bSide] = ["3-p1", "3-p2", "4-p1", "4-p2"].map(wall) as [ReturnType<typeof wall>, ReturnType<typeof wall>, ReturnType<typeof wall>, ReturnType<typeof wall>];
       expect(size(a.x)).toBeCloseTo(179.2, 3);
-      expect(size(aSide.y)).toBeCloseTo(101.2, 3); // 99.2 and the 2 mm of the board it meets
-      expect(size(bSide.y)).toBeCloseTo(101.2, 3);
-      expect(Math.abs(a.y[0] - b.y[0])).toBeCloseTo(99.2, 3); // the walls stand where the drawing has them
-      expect(Math.abs(aSide.x[0] - bSide.x[0])).toBeCloseTo(179.2, 3);
+      expect(size(aSide.y)).toBeCloseTo(99.2, 3);
+      expect(size(bSide.y)).toBeCloseTo(99.2, 3);
+      for (const id of ["3-p1", "4-p1"]) expect(size(inside(geo, 1, (q) => q === id).x)).toBeCloseTo(175.2, 3); // 2 mm of each wall it meets
+      expect(Math.abs(a.y[0] - b.y[0])).toBeCloseTo(95.2, 3); // the drawing has the outside, one board further out on both sides
+      expect(Math.abs(aSide.x[0] - bSide.x[0])).toBeCloseTo(175.2, 3);
     });
 
     it("carries the lid when it is higher than both", () => {
       const { geo } = boxWith(96);
-      expect(corners(geo, 1, frame).z[1]).toBeCloseTo(98.4, 3);
-      expect(corners(geo, 1, lid).z[1]).toBeCloseTo(98.8, 3);
+      expect(corners(geo, 1, frame).z[1]).toBeCloseTo(96.4, 3);
+      expect(corners(geo, 1, lid).z[1]).toBeCloseTo(96.8, 3);
     });
 
     it("is left out when it does not fit the box", () => {
@@ -115,18 +118,58 @@ describe("rigidBox", () => {
 
   it("rests a lid of the same size on the rim", () => {
     const box = rigidBox([tray("Bottom box", 100, 100, 50), tray("Top box", 100, 100, 30)])!;
-    expect(corners(box.geo, 1).z[1]).toBeCloseTo(80.4, 3);
+    expect(corners(box.geo, 1).z[1]).toBeCloseTo(78.4, 3); // 50 + 30, measured outside; the board is above its inside face
   });
 
   it("closes a cover around its tray: spine, top, flap", () => {
     const box = rigidBox([tray("Interior box", 184, 104, 42), cover(190, [43, 109, 47, 109])])!;
     const all = corners(box.geo, 1);
     expect([size(all.x), size(all.z)].map((v) => Math.round(v))).toEqual([190, 47]);
-    const inTray = corners(box.geo, 1, (id) => id.startsWith("1-"));
+    const inTray = inside(box.geo, 1, (id) => id.startsWith("1-"));
     expect(inTray.z[0]).toBeCloseTo(2.4, 3); // on the floor of the cover, one board up
     expect(inTray.z[1]).toBeLessThan(47);
     expect(inTray.y[0]).toBeGreaterThan(all.y[0]);
     expect(inTray.y[1]).toBeLessThan(all.y[1]);
+  });
+
+  describe("drawn from outside or from inside", () => {
+    const board = tray("Bottom box", 184, 104, 42);
+    /** The outside paper of it: `off` = how much further out its folds are. */
+    const paper = (off: number) => {
+      const [l, r, t, b] = [57 - off, 241 + off, 57 - off, 161 + off];
+      return piece("outside", "Bottom box", 298, 218, [rect(0, 0, 298, 218)], [line(l, 0, l, 218), line(r, 0, r, 218), line(15, 0, 15, 218), line(283, 0, 283, 218), line(0, t, 298, t), line(0, b, 298, b), line(0, 15, 298, 15), line(0, 203, 298, 203)]);
+    };
+    const made = (...more: PieceDrawing[]) => rigidBox([board, ...more])!.geo;
+    /** The room inside: between the inside faces of two walls that stand across each other. */
+    const room = (geo: DielineGeometry) => {
+      const floor = geo.foldTree.rootId;
+      const walls = geo.foldTree.panels.filter((p) => p.id !== floor).map((p) => inside(geo, 1, (id) => id === p.id));
+      return (["x", "y"] as const).map((k) => { const at = walls.filter((w) => size(w[k]) < 0.01).map((w) => w[k][0]); return Math.round((Math.max(...at) - Math.min(...at)) * 100) / 100; });
+    };
+
+    it("has the outside when the paper bends on the folds of the board, and when no paper tells", () => {
+      for (const geo of [made(paper(0)), made()]) {
+        expect(geo.foldTree.hinges.map((h) => h.depth)).toEqual([2, 2, 2, 2]);
+        expect(room(geo)).toEqual([180, 100]);
+      }
+    });
+
+    it("has the inside when the paper bends one board further out", () => {
+      const geo = made(paper(2.1));
+      expect(geo.foldTree.hinges.every((h) => h.depth === undefined)).toBe(true);
+      expect(geo.foldTree.panels.every((p) => p.inset === undefined)).toBe(true);
+      expect(room(geo)).toEqual([184, 104]);
+    });
+
+    it("fits a box of the same outside size into the opening it has", () => {
+      const geo = rigidBox([tray("Interior box", 184, 104, 42), cover(190, [43, 110, 48, 110])])!.geo;
+      const is = (n: string) => (id: string) => id.startsWith(n);
+      expect(size(corners(geo, 1, is("2-")).z)).toBeCloseTo(48, 3);
+      const opening = inside(geo, 1, is("2-")).z;
+      expect(size(opening)).toBeCloseTo(44, 3);
+      // The tray of 42 stands on 0.4, so 1.6 is left above its rim.
+      expect(opening[1] - corners(geo, 1, is("1-")).z[1]).toBeCloseTo(1.6, 3);
+    });
   });
 
   it("finds the spine of a cube, where all the panels are as high", () => {
@@ -147,7 +190,7 @@ describe("rigidBox", () => {
     const box = rigidBox([tray("Interior box", 184, 104, 42), cover(190, [43, 109, 47, 109])])!;
     expect(box.openAt).toBeCloseTo(0.4);
     expect(size(corners(box.geo, box.openAt, (id) => id.startsWith("2-")).z)).toBeCloseTo(0, 3);
-    expect(corners(box.geo, box.openAt, (id) => id.startsWith("1-")).z[0]).toBeCloseTo(2.4, 3);
+    expect(inside(box.geo, box.openAt, (id) => id.startsWith("1-")).z[0]).toBeCloseTo(2.4, 3);
     expect(size(corners(box.geo, 0).z)).toBeCloseTo(0, 6); // everything lies flat at the start
   });
 
@@ -155,7 +198,7 @@ describe("rigidBox", () => {
     const magnets = [rect(60, 20, 8, 8), rect(200, 20, 8, 8)]; // in the upper wall of the drawing, the flap closes at the lower side
     const { geo } = rigidBox([tray("Interior box", 184, 104, 42, magnets), cover(190, [43, 109, 47, 109])])!;
     const front = corners(geo, 1, (id) => id === geo.foldTree.frontId);
-    const inTray = corners(geo, 1, (id) => id.startsWith("1-"));
+    const inTray = inside(geo, 1, (id) => id.startsWith("1-"));
     expect(size(front.y)).toBeCloseTo(0, 3);
     expect(front.y[0]).toBeCloseTo(inTray.y[1], 3);
     expect(corners(geo, 1, (id) => id.startsWith("2-")).y[1]).toBeGreaterThan(front.y[0]);

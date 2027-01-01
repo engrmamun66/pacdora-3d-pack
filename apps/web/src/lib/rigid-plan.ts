@@ -1,6 +1,6 @@
 import type { FoldHingeSpec, FoldPartSpec, FoldSetup, PartSeat, Vec2 } from "@packaging/dieline-engine";
 import type { PieceDrawing } from "@packaging/svg-import";
-import { boardBox, boxOf, foldsOf, joinBoards, panelIn, placeOf, putOnPaper, settleBoards, type Board, type BoardLayout, type Box } from "./rigid-boards";
+import { boardBox, boxOf, foldsOf, joinBoards, markSides, panelIn, placeOf, putOnPaper, settleBoards, type Board, type BoardLayout, type Box } from "./rigid-boards";
 
 /**
  * What the hard boards of a split template make together, as a fold setup: which panel folds to which angle in which step, and which board
@@ -194,7 +194,8 @@ function lidOnBox(trays: readonly Tray[], boards: readonly Board[], t: number): 
   const over = lw - box.box.w > t && lh - box.box.h > t;
   if (neck && Math.max(neck.box.w, neck.box.h) > Math.max(box.box.w, box.box.h)) return null;
   const frame = neck ? null : frameIn(box, boards, t);
-  // A frame that is higher than the box and its lid carries the lid: a gap stays between them, in which the frame shows.
+  // A frame that is higher than the box and its lid carries the lid: a gap stays between them, in which the frame shows. Some are drawn so
+  // high that they end in the board of the lid, which hides that; no gap is made for it.
   const gap = frame ? frame.height + t + PAPERS - (over ? Math.max(box.height, lid.height) : box.height + lid.height) : 0;
   return {
     root: box.floor,
@@ -544,8 +545,9 @@ const areaOf = (poly: readonly Vec2[]) => boxOf(poly).w * boxOf(poly).h;
 export const biggest = (b: Board) => b.panels.reduce((x, y) => (areaOf(y.poly) > areaOf(x.poly) ? y : x));
 
 /** The box the boards make, or (when it is not known) every board on its own. Null = the drawing has no hard board that can be read. */
-export function planBox(layout: BoardLayout, pieces: readonly PieceDrawing[], t: number): RigidPlan | null {
-  if (layout.boards.length === 0) return null;
+export function planBox(drawn: BoardLayout, pieces: readonly PieceDrawing[], t: number): RigidPlan | null {
+  if (drawn.boards.length === 0) return null;
+  const layout: BoardLayout = { ...drawn, boards: drawn.boards.map((b) => markSides(b, drawn, pieces, t)) };
   let boards = layout.boards;
   const traysOf = (list: readonly Board[]) => list.flatMap((b) => trayOf(b, layout.marks) ?? []);
   const isCover = (b: Board) => /cover/i.test(b.group) && !/support|frame/i.test(b.group) && rowOf(b) !== null;
@@ -584,6 +586,8 @@ export function planBox(layout: BoardLayout, pieces: readonly PieceDrawing[], t:
     made = { root: rootOf(main), hinges: boards.flatMap((b) => hingesFrom(b, rootOf(b), (depth) => depth)), parts: boards.slice(1).map((b) => ({ root: rootOf(b), seat: { onId: rootOf(main), level: "stay" as const, step: 1 } })), used: boards };
   }
   const rest = boards.filter((b) => !made!.used.includes(b));
+  // Some of them lie somewhere else now: on their paper.
+  const placed = boards.map((b) => markSides(b, layout, pieces, t));
   const others = rest.map((b) => ({ root: biggest(b).id, seat: { onId: made!.root, level: "hidden" as const, step: 1 } }));
   const names = { ...Object.fromEntries(boards.flatMap((b) => b.panels.map((p, i) => [p.id, b.panels.length === 1 ? shortName(pieces[p.piece]!.name) : `Panel ${i + 1}`]))), ...made.names };
   const partName = new Map<string, number>();
@@ -602,7 +606,7 @@ export function planBox(layout: BoardLayout, pieces: readonly PieceDrawing[], t:
     parts: [...made.parts, ...others].map((p): FoldPartSpec => ({ rootId: p.root, placement: { mode: "inside" }, name: nameOf(p.root), seat: p.seat })),
     ...(made.front ? { frontId: made.front } : {}),
   };
-  return { setup, boards, known };
+  return { setup, boards: placed, known };
 }
 
 /** "Bottom - Hard board paper of exterior box" says too much on a panel. */

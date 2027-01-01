@@ -1,15 +1,20 @@
 import { flatPoint, foldTree, pieceRoots, PRINTED_NORMAL, transformDirection, transformPoint, type Hinge, type Mat4, type Panel, type Vec2, type Vec3 } from "@packaging/dieline-engine";
-import { boxOf } from "./rigid-boards";
+import { boxOf, tidy } from "./rigid-boards";
 
 /**
- * The corners of hard boards that are folded up and wrapped in paper. The drawing has the inside of the box, so where two boards stand
- * next to each other without a fold between them a corner of one board thickness stays open; some files also cut fingers there that go into
- * each other. The paper hides all of that. Here one of the two boards reaches over the edge of the other, and the fingers are filled.
+ * The corners of hard boards that are folded up and wrapped in paper. Some files cut fingers there that go into each other; they are
+ * filled. For the rest it depends on what the drawing measures:
+ * - The outside of the box (a fold with `depth`: the paper around the boards bends on its line). Both boards reach the corner, so both are
+ *   cut at a slant there, at the folds and where they stand next to each other without one: as thick boards joined by the thin paper.
+ * - The inside of the box. Where two boards stand next to each other without a fold a corner of one board thickness stays open, and one of
+ *   the two reaches over the edge of the other.
  */
 
 interface CornerPanel {
   id: string;
   poly: Vec2[];
+  /** How much further in the inside face ends, for each edge (`Panel.inset`). */
+  inset?: number[];
 }
 type Axis = "x" | "y";
 /** A free edge of a panel: where nothing is folded. */
@@ -30,6 +35,44 @@ interface Edge {
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
 const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+/** A fold that goes further than this has no slanted edges: the boards would lie in each other. */
+const MOST = 120;
+/** How far under the inside face a fold turns (`Hinge.depth`) when the drawing has the outside of the box. 0 = a fold that only bends outward, or all the way back. */
+export function foldDepth(h: Pick<Hinge, "foldAngleDeg" | "earlier">, t: number): number {
+  const most = Math.max(h.foldAngleDeg, ...(h.earlier ?? []).map((f) => f.angleDeg));
+  return most > 0 && most <= MOST ? t : 0;
+}
+
+/** Slant the part of the edges of a panel that lies on this line (an axis and where on it), from `lo` to `hi`. A rest shorter than `t` goes with it. */
+function slant(p: CornerPanel, axis: Axis, at: number, [lo, hi]: readonly [number, number], depth: number, t: number): void {
+  const other = axis === "x" ? "y" : "x";
+  const poly: Vec2[] = [];
+  const inset: number[] = [];
+  // What is left of a filled finger would be an edge without a length.
+  if (!p.inset) p.poly = tidy(p.poly);
+  p.poly.forEach((v, i) => {
+    const w = p.poly[(i + 1) % p.poly.length]!;
+    const was = p.inset?.[i] ?? 0;
+    const [a, b] = [Math.min(v[other], w[other]), Math.max(v[other], w[other])];
+    const [from, to] = [lo - a < t ? a : lo, b - hi < t ? b : hi];
+    if (Math.abs(v[axis] - at) > 0.1 || Math.abs(w[axis] - at) > 0.1 || to - from < 0.5) {
+      poly.push(v);
+      inset.push(was);
+      return;
+    }
+    // The edge in up to three parts, in the order of the outline.
+    const parts = [[a, from, was], [from, to, Math.max(was, depth)], [to, b, was]].filter(([x, y]) => y! - x! > 0.01) as [number, number, number][];
+    const onward = v[other] <= w[other];
+    for (const [x, y, d] of onward ? parts : [...parts].reverse()) {
+      const start = onward ? x : y;
+      poly.push(Math.abs(start - v[other]) < 1e-9 ? v : { ...v, [other]: start });
+      inset.push(d);
+    }
+  });
+  p.poly = poly;
+  p.inset = inset;
+}
+
 const EDGES = [["x", 0], ["x", 1], ["y", 0], ["y", 1]] as const;
 
 /**
@@ -76,6 +119,8 @@ export function closeCorners(panels: readonly CornerPanel[], hinges: readonly Hi
   });
 
   const moves: { edge: Edge; to: number }[] = [];
+  /** Edges that meet another one in the corner: from where to where. */
+  const met: { edge: Edge; range: readonly [number, number] }[] = [];
   for (const [i, p] of placed.entries()) {
     for (const q of placed.slice(i + 1)) {
       if (p.root !== q.root || Math.abs(dot(p.normal, q.normal)) > 0.02) continue;
@@ -91,8 +136,21 @@ export function closeCorners(panels: readonly CornerPanel[], hinges: readonly Hi
         const shared = Math.min(a[1], b[1]) - Math.max(a[0], b[0]);
         const covers = (r: readonly [number, number]) => shared >= 0.6 * (r[1] - r[0]);
         if (!covers(a) && !covers(b)) continue;
-        // The one further from the base goes over the other: then the corner of three boards is closed too. Of two walls, the one drawn longer, else the long one.
-        const first = covers(a) !== covers(b) ? covers(a) : p.depth !== q.depth ? p.depth > q.depth : Math.abs(mine.past - theirs.past) > 0.5 ? mine.past > theirs.past : mine.edge.reach >= theirs.edge.reach;
+        if (Math.min(mine.past, theirs.past) > t / 2) {
+          for (const { edge, past } of [mine, theirs]) {
+            moves.push({ edge, to: edge.at + (edge.end === 1 ? 1 : -1) * (t - past) });
+            // Back to the sheet: where on the edge the two are next to each other.
+            const [from, to] = [dot(edge.from, line), dot(edge.to, line)];
+            const box = boxOf(edge.panel.poly);
+            const [lo, hi] = edge.axis === "x" ? [box.y0, box.y1] : [box.x0, box.x1];
+            const flat = [Math.max(a[0], b[0]), Math.min(a[1], b[1])].map((v) => lo + ((v - from) / (to - from)) * (hi - lo));
+            met.push({ edge, range: [Math.min(...flat), Math.max(...flat)] });
+          }
+          continue;
+        }
+        // The one drawn longer goes over the other. Else the one further from the base: then the corner of three boards is closed too. Of two walls, the long one.
+        const longer = Math.abs(mine.past - theirs.past) > (p.depth !== q.depth ? t / 2 : 0.5);
+        const first = longer ? mine.past > theirs.past : covers(a) !== covers(b) ? covers(a) : p.depth !== q.depth ? p.depth > q.depth : mine.edge.reach >= theirs.edge.reach;
         for (const [e, over] of [[mine, first], [theirs, !first]] as const) moves.push({ edge: e.edge, to: e.edge.at + (e.edge.end === 1 ? 1 : -1) * ((over ? t : 0) - e.past) });
       }
     }
@@ -104,11 +162,28 @@ export function closeCorners(panels: readonly CornerPanel[], hinges: readonly Hi
     const axis: Axis = Math.abs(h.a.x - h.b.x) < Math.abs(h.a.y - h.b.y) ? "x" : "y";
     const ends = own.flatMap((p) => p.edges.filter((e) => e.axis === axis && fingers.has(`${p.id} ${axis}${e.end}`)));
     if (own.length !== 2 || ends.length !== 2 || ends[0]!.panel === ends[1]!.panel) continue;
+    if (h.depth) {
+      for (const edge of ends) met.push({ edge, range: [-Infinity, Infinity] });
+      continue;
+    }
     for (const edge of ends) if (edge.end === 1) {
       moves.push({ edge, to: edge.at + t });
       over.set(edge.panel.id, axis);
     }
   }
   for (const { edge, to } of moves) moveEdge(edge.panel, edge.axis, edge.at, to, 0.05);
+  for (const { edge, range } of met) slant(edge.panel, edge.axis, sideOf(edge.panel, edge.axis, edge.end), range, t, t);
+  const byId = new Map(panels.map((p) => [p.id, p]));
+  for (const h of hinges) {
+    const both = [byId.get(h.parentId), byId.get(h.childId)];
+    if (!h.depth || !both[0] || !both[1]) continue;
+    const axis: Axis = Math.abs(h.a.x - h.b.x) < Math.abs(h.a.y - h.b.y) ? "x" : "y";
+    const other = axis === "x" ? "y" : "x";
+    // A fold line can be drawn shorter than the edges it joins: as far as both of them go.
+    const on = both.map((p) => p!.poly.filter((v) => Math.abs(v[axis] - h.a[axis]) < 0.1).map((v) => v[other]));
+    const range = [Math.max(...on.map((v) => Math.min(...v))), Math.min(...on.map((v) => Math.max(...v)))] as const;
+    const most = Math.max(h.foldAngleDeg, ...(h.earlier ?? []).map((f) => f.angleDeg));
+    for (const p of both) slant(p!, axis, h.a[axis], range, h.depth * Math.tan((most * Math.PI) / 360), t);
+  }
   return over;
 }

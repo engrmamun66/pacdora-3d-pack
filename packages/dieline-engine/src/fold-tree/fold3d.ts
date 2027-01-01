@@ -614,7 +614,8 @@ function foldPiece(tree: FoldTree, rootId: string, at: Readonly<Record<string, n
 
       const deg = typeof at === "number" ? at * h.foldAngleDeg || 0 : (at[h.id] ?? 0);
       const angle = (Math.sign(side) * deg * Math.PI) / 180;
-      const local = multiply(translation(h.a.x, h.a.y, 0), multiply(axisAngle(u, angle), translation(-h.a.x, -h.a.y, 0)));
+      const depth = h.depth ?? 0;
+      const local = multiply(translation(h.a.x, h.a.y, -depth), multiply(axisAngle(u, angle), translation(-h.a.x, -h.a.y, depth)));
       world.set(child.id, multiply(parentWorld, local));
       queue.push(child.id);
     }

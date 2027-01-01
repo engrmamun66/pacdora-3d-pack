@@ -23,6 +23,11 @@ export interface Panel {
   readonly printable: boolean;
   /** Window holes cut through this panel (flat polygons, fully inside the panel). Absent = none. */
   readonly holes?: readonly (readonly Vec2[])[];
+  /**
+   * Hard boards: how much further in (mm) the inside face ends at each edge (edge i = vertex i -> i+1) than the outside face, which is
+   * the polygon. The edge is cut at a slant there, so two boards meet in a corner and none of them lies in the other. Absent = straight cuts.
+   */
+  readonly inset?: readonly number[];
 }
 
 /** One of the folds of a hinge that folds more than once: the step it happens in, and the angle the panel has at the end of it. */
@@ -58,6 +63,11 @@ export interface Hinge {
    * folds: the closed box is `foldAngleDeg` alone. Absent = it folds once.
    */
   readonly earlier?: readonly FoldStop[];
+  /**
+   * Hard boards: how far (mm) under the inside face the fold turns. Their drawing can have the outside of the box: then the paper around
+   * the boards bends on the line, and the boards stand inside it. Absent = 0: it turns about the inside face.
+   */
+  readonly depth?: number;
 }
 
 /**

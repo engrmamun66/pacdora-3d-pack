@@ -30,6 +30,8 @@ export interface BoardPanel {
   turn: number;
   poly: Vec2[];
   holes: Vec2[][];
+  /** How much further in the inside face ends, for each edge of `poly` (closeCorners). Absent = the same. */
+  inset?: number[];
 }
 export interface BoardFold {
   id: string;
@@ -38,6 +40,8 @@ export interface BoardFold {
   line: readonly [number, number, number, number];
   /** Not a fold in a board: the paper folds between two boards here. */
   joint?: true;
+  /** The drawing has the inside of the box here: the paper around the boards folds one board further out. Absent = it has the outside. */
+  inside?: true;
 }
 /** One board that folds, or several that the paper around them joins. */
 export interface Board {
@@ -312,7 +316,7 @@ export function joinBoards(boards: readonly Board[], paper: PaperPlace, thicknes
 }
 
 /** An outline without double points and points in the middle of a straight edge. */
-function tidy(poly: readonly Vec2[]): Vec2[] {
+export function tidy(poly: readonly Vec2[]): Vec2[] {
   const points = poly.filter((p, i) => Math.hypot(p.x - poly[(i + poly.length - 1) % poly.length]!.x, p.y - poly[(i + poly.length - 1) % poly.length]!.y) > 0.01);
   return points.filter((p, i) => {
     const [a, b] = [points[(i + points.length - 1) % points.length]!, points[(i + 1) % points.length]!];
@@ -324,6 +328,32 @@ function tidy(poly: readonly Vec2[]): Vec2[] {
 export function placeOf(cells: readonly StackCell[], pieces: readonly PieceDrawing[], piece: number): PaperPlace {
   for (const c of cells) for (const q of c.stack.pieces) if (q.piece === pieces[piece]) return { piece, x: q.x + c.x - c.box.x, y: q.y + c.y - c.box.y };
   return { piece, x: 0, y: 0 };
+}
+
+/** So far (mm) next to a fold of a board its paper can fold: the thickness of the board and a little room. */
+const BESIDE_FOLD = 5;
+
+/**
+ * Which of its folds have the inside of the box, which the outside (`BoardFold.inside`). The paper around the boards says it: it goes around
+ * the outside, so it folds on the line when the drawing has the outside, and one board further when it has the inside. The gap between two
+ * boards on one paper is the outside, and so is a fold no paper says anything about: that is how most of these files are drawn.
+ */
+export function markSides(board: Board, { cells }: BoardLayout, pieces: readonly PieceDrawing[], thickness: number): Board {
+  const own = new Set(board.panels.map((p) => p.piece));
+  const cell = cells.find((c) => c.stack.pieces.some((q) => own.has(pieces.indexOf(q.piece))));
+  const papers = board.on ? [board.on.paper] : (cell?.stack.pieces ?? []).filter((q) => q.piece.kind === "outside").map((q) => pieces.indexOf(q.piece));
+  const creases = papers.flatMap((i) => { const at = placeOf(cells, pieces, i); return straightLines(pieces[i]!.crease, at.x, at.y); });
+  const folds = board.folds.map(({ inside: _, ...f }): BoardFold => {
+    void _;
+    if (f.joint) return f;
+    const [x1, y1, x2, y2] = f.line;
+    const axis = Math.abs(x1 - x2) < Math.abs(y1 - y2) ? 0 : 1;
+    const [at, along] = axis === 0 ? [x1, { from: Math.min(y1, y2), to: Math.max(y1, y2) }] : [y1, { from: Math.min(x1, x2), to: Math.max(x1, x2) }];
+    const off = creases.filter((c) => c.axis === axis && overlap(c, along) > 0.5 * (along.to - along.from)).map((c) => Math.abs(c.at - at)).filter((d) => d < BESIDE_FOLD);
+    const inside = off.length > 0 && Math.min(...off) >= thickness / 2;
+    return inside ? { ...f, inside: true } : f;
+  });
+  return { ...board, folds };
 }
 
 /**

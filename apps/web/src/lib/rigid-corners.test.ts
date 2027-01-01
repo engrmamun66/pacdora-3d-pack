@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Hinge, Vec2 } from "@packaging/dieline-engine";
+import { insideOutline, type Hinge, type Vec2 } from "@packaging/dieline-engine";
 import { boxOf } from "./rigid-boards";
-import { closeCorners } from "./rigid-corners";
+import { closeCorners, foldDepth } from "./rigid-corners";
 
 const T = 2;
 const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -41,6 +41,39 @@ describe("closeCorners", () => {
     expect(last).toEqual([0, 100, 80, 130]); // no fingers, up to the inside of the top
     expect(end).toEqual([-30, -2, 0, 102]); // over both sides, and under the top
     expect(back).toEqual([0, -30, 80, 0]);
+  });
+
+  describe("drawn from outside", () => {
+    /** The same tray, its folds turning one board below the inside. */
+    const outside = (more = 0, angle = 90) => {
+      const list: { id: string; poly: Vec2[]; inset?: number[] }[] = Object.entries({ floor: rect(0, 0, 100, 60), left: rect(-30, -more, 0, 60 + more), right: rect(100, -more, 130, 60 + more), back: rect(0, -30, 100, 0), front: rect(0, 60, 100, 90) }).map(([id, poly]) => ({ id, poly }));
+      const hinges = [fold("floor", "left", 0, 0, 0, 60, angle), fold("floor", "right", 100, 0, 100, 60, angle), fold("floor", "back", 0, 0, 100, 0, angle), fold("floor", "front", 0, 60, 100, 60, angle)].map((h) => ({ ...h, depth: foldDepth(h, T) }));
+      closeCorners(list, hinges, T);
+      return Object.fromEntries(list.map((p) => [p.id, { drawn: outline(p.poly), inside: outline(insideOutline({ polygon: p.poly, inset: p.inset })) }]));
+    };
+
+    it("cuts both boards at a slant where they meet, and makes none longer", () => {
+      expect(outside()).toEqual({
+        floor: { drawn: [0, 0, 100, 60], inside: [2, 2, 98, 58] },
+        left: { drawn: [-30, 0, 0, 60], inside: [-30, 2, -2, 58] },
+        right: { drawn: [100, 0, 130, 60], inside: [102, 2, 130, 58] },
+        back: { drawn: [0, -30, 100, 0], inside: [2, -30, 98, -2] },
+        front: { drawn: [0, 60, 100, 90], inside: [2, 62, 98, 90] },
+      });
+    });
+
+    it("slants less for a smaller angle", () => {
+      const { floor } = outside(0, 45);
+      const by = Math.round(T * Math.tan(Math.PI / 8) * 1000) / 1000;
+      expect(floor!.inside).toEqual([by, by, 100 - by, 60 - by].map((v) => expect.closeTo(v, 2)));
+    });
+
+    it("knows which folds turn about the outside", () => {
+      const at = (foldAngleDeg: number, earlier?: Hinge["earlier"]) => foldDepth({ foldAngleDeg, earlier }, T);
+      expect([at(90), at(45), at(120)]).toEqual([T, T, T]);
+      expect([at(-90), at(0), at(180)]).toEqual([0, 0, 0]);
+      expect(at(0, [{ angleDeg: 90, order: 1 }])).toBe(T); // bent up on the way
+    });
   });
 
   it("only joins boards that meet when the box is closed", () => {
