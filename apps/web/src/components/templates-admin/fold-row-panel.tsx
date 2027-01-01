@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { useLiveNumber } from "./live-number";
 
 const field = "h-8 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 /** Angles the buttons under the angle field set at once. */
@@ -16,35 +17,17 @@ export interface FoldRowPatch {
   kind?: string;
 }
 
-/**
- * A number field that applies each valid number as it is typed. While the box is empty (or being retyped) the
- * typed text stays on screen; leaving the field shows the real value again.
- */
+/** A whole number with its label. Every change is applied at once: typed, with the arrows, or with the wheel (see `useLiveNumber`). */
 export function LiveNumber({ value, min, max, label, hint, action, onValue }: { value: number; min: number; max: number; label: string; hint?: string; /** A small button right of the label. */ action?: ReactNode; onValue: (n: number) => void }) {
   const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
+  const input = useLiveNumber({ value, min, max, whole: true, onValue });
   return (
     <div className="flex flex-col gap-0.5 text-xs font-medium">
       <span className="flex items-center gap-1.5">
         <label htmlFor={id}>{label}</label>
         {action}
       </span>
-      <input
-        id={id}
-        className={field}
-        type="number"
-        min={min}
-        max={max}
-        step={1}
-        inputMode="numeric"
-        value={draft ?? String(value)}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          const n = Math.round(Number(e.target.value));
-          if (e.target.value.trim() !== "" && Number.isFinite(n)) onValue(Math.min(max, Math.max(min, n)));
-        }}
-        onBlur={() => setDraft(null)}
-      />
+      <input {...input} id={id} className={field} inputMode="numeric" />
       {hint ? <span className="text-[11px] font-normal text-muted-foreground">{hint}</span> : null}
     </div>
   );

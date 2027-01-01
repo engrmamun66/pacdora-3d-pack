@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { FlipVertical2, MousePointerClick, RotateCw, X } from "lucide-react";
 import { AUTO_HOP, MAX_LID_OPEN, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign } from "@packaging/dieline-engine";
 import { changePlace, goes, howOf, isHidden, partsOn, seatOf, setHow, setLevel, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
+import { useLiveNumber } from "./live-number";
 
 export const placeField = "h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 export const placeButton = "rounded-md border text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none bg-background hover:bg-muted aria-pressed:border-black aria-pressed:bg-black aria-pressed:text-white";
@@ -62,34 +63,12 @@ const ACROSS = places("left", "right");
 const DOWN = places("top", "bottom");
 const MAX_STEP = 100;
 
-/** A number of mm that is only used when it is finished (Enter, or leaving the field), so nothing jumps while it is typed. */
-export function Shift({ value, label, min = -1000, max = 1000, onCommit }: { value: number; label: string; min?: number; max?: number; onCommit: (n: number) => void }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) return;
-    const n = Number(draft);
-    setDraft(null);
-    if (draft.trim() !== "" && Number.isFinite(n) && n !== value) onCommit(Math.min(max, Math.max(min, n)));
-  };
+/** A number of mm. Every change is applied at once: typed, with the arrows, or with the wheel (see `useLiveNumber`). */
+export function Shift({ value, label, min = -1000, max = 1000, onChange }: { value: number; label: string; min?: number; max?: number; onChange: (n: number) => void }) {
+  const input = useLiveNumber({ value, min, max, onValue: onChange });
   return (
     <span className="flex shrink-0 items-center gap-1">
-      <input
-        aria-label={label}
-        title={label}
-        type="number"
-        min={min}
-        max={max}
-        className={`${placeField} !w-16 tabular-nums`}
-        value={draft ?? String(value)}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          } else if (e.key === "Escape") setDraft(null);
-        }}
-      />
+      <input {...input} aria-label={label} title={label} className={`${placeField} !w-16 tabular-nums`} />
       <span className="font-normal text-muted-foreground">mm</span>
     </span>
   );
@@ -170,7 +149,7 @@ export function Jump({ setup, rootId, onChange }: { setup: FoldSetup; rootId: st
   return (
     <span className="flex items-end gap-1">
       <Choice<(typeof JUMPS)[number]["value"]> label="Jump on the way to its place" value={way} options={JUMPS} onChange={(v) => onChange(v === "auto" ? { hop: undefined } : v === "none" ? { hop: 0 } : { hop: seat.hop || usual, hopTo: v })} />
-      {seat.hop ? <Shift label="How far it jumps, in millimetres" min={1} max={MAX_JUMP} value={seat.hop} onCommit={(hop) => onChange({ hop, hopTo: seat.hopTo })} /> : null}
+      {seat.hop ? <Shift label="How far it jumps, in millimetres" min={1} max={MAX_JUMP} value={seat.hop} onChange={(hop) => onChange({ hop, hopTo: seat.hopTo })} /> : null}
     </span>
   );
 }
@@ -194,9 +173,9 @@ export function PlaceDetails({ setup, rootId, onChange }: { setup: FoldSetup; ro
       <Field label={pose === "stand" ? "Edge below" : "Turned"}><Choice label="Turned by" value={seat.turn ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(turn) => onChange({ turn })} /></Field>
       {pose === "stand" ? <Field label="Faces"><Choice label="Turned about the upright by" value={seat.face ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(face) => onChange({ face })} /></Field> : null}
       {howOf(seat) === "open" ? <Field label="Hangs on"><Choice<NonNullable<PartSeat["edge"]>> label="The edge the open lid hangs on" value={seat.edge ?? "down"} options={EDGES} onChange={(edge) => onChange({ edge })} /></Field> : null}
-      <Field label="Left to right"><span className="flex gap-1"><Choice<SeatAlign> label="Place from left to right" value={seat.x ?? "middle"} options={ACROSS} onChange={(x) => onChange({ x })} /><Shift label="Moved to the right" value={seat.shift?.x ?? 0} onCommit={(x) => onChange({ shift: { x } })} /></span></Field>
-      <Field label="Top to bottom"><span className="flex gap-1"><Choice<SeatAlign> label="Place from top to bottom" value={seat.y ?? "middle"} options={DOWN} onChange={(y) => onChange({ y })} /><Shift label="Moved to the bottom" value={seat.shift?.y ?? 0} onCommit={(y) => onChange({ shift: { y } })} /></span></Field>
-      <Field label="Higher by"><Shift label="Moved up" value={seat.shift?.z ?? 0} onCommit={(z) => onChange({ shift: { z } })} /></Field>
+      <Field label="Left to right"><span className="flex gap-1"><Choice<SeatAlign> label="Place from left to right" value={seat.x ?? "middle"} options={ACROSS} onChange={(x) => onChange({ x })} /><Shift label="Moved to the right" value={seat.shift?.x ?? 0} onChange={(x) => onChange({ shift: { x } })} /></span></Field>
+      <Field label="Top to bottom"><span className="flex gap-1"><Choice<SeatAlign> label="Place from top to bottom" value={seat.y ?? "middle"} options={DOWN} onChange={(y) => onChange({ y })} /><Shift label="Moved to the bottom" value={seat.shift?.y ?? 0} onChange={(y) => onChange({ shift: { y } })} /></span></Field>
+      <Field label="Higher by"><Shift label="Moved up" value={seat.shift?.z ?? 0} onChange={(z) => onChange({ shift: { z } })} /></Field>
     </>
   );
 }
