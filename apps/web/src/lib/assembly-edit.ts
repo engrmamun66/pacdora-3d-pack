@@ -465,19 +465,77 @@ export function makeMainPiece(setup: FoldSetup, rootId: string): FoldSetup {
   return choosePlace(next, setup.rootId, was.seat!.level === "floor" ? "around" : was.seat!.level === "around" ? "floor" : "beside");
 }
 
-/** Make another part the one that lies still. The old one goes next to it; everything else keeps the place it had on its panel. */
+/** The same place along one side, seen from the other part: what lies past its right edge has it past its left edge. */
+const SEEN_BACK: Record<SeatAlign, SeatAlign> = {
+  before: "after", "on-start": "end-half", start: "start", "in-start": "in-start", "start-half": "on-end", middle: "middle", "end-half": "on-start", "in-end": "in-end", end: "end", "on-end": "start-half", after: "before",
+};
+const LEVEL_BACK: Partial<Record<SeatLevel, SeatLevel>> = { floor: "around", around: "floor", beside: "beside" };
+
+/**
+ * The place of the part that lies still, seen from a part that goes to it: what a tray in a sleeve is to the sleeve. The closed box is the same,
+ * and stands the same way, whichever of the two moves. Null when it would stand another way (on a lid that is upside down, on a frame that
+ * stands on its edge), or when the place can not be said like that (on a wall of it, on the rim).
+ */
+function seenBack(setup: FoldSetup, part: FoldPartSpec): PartSeat | null {
+  const seat = part.seat;
+  const level = seat && LEVEL_BACK[seat.level];
+  if (!level || seat.onId !== setup.rootId || seat.pose || seat.turn) return null;
+  if (level === "beside" && [seat.x, seat.y].some((at) => at?.startsWith("in-"))) return null;
+  const tree = treeOf(setup);
+  const roots = pieceRoots(tree);
+  /** How high its base is there: what hangs below its base goes on the panel. */
+  const height = (rootId: string, at: SeatLevel, onId: string) => restOf(tree, roots, rootId, { onId, level: at, step: 1 }, { thickness: 0, clear: 0 }).at.z ?? 0;
+  const shift = { x: tidy(-(seat.shift?.x ?? 0)), y: tidy(-(seat.shift?.y ?? 0)), z: tidy(-(seat.shift?.z ?? 0) - height(part.rootId, seat.level, setup.rootId) - height(setup.rootId, level, part.rootId)) };
+  // It comes from the other side. What came from above can not come from below: then it slides under it, from where it lies on the sheet.
+  // And what was slid under while it was still flat: then the other one comes in from above again.
+  const [own, other] = [boxOf(setup, setup.rootId), boxOf(setup, part.rootId)];
+  const near = Math.abs(own.x - other.x) >= Math.abs(own.y - other.y) ? (own.x < other.x ? "left" : "right") : own.y < other.y ? "up" : "down";
+  const aside = seat.from && seat.from !== "above" ? seat.from : undefined;
+  const way = level === "floor" ? ownWay(setup, setup.rootId, { level, onId: part.rootId }) : near;
+  const flat = () => { const map = pieceMap(setup); const own = map.get(part.rootId); return setup.hinges.every((h) => map.get(h.childId) !== own || (h.earlier?.[0]?.order ?? h.order) >= seat.step); };
+  const under = level === "floor" && aside === flipSide(near) && seat.away === undefined && flat();
+  const from = under ? undefined : (flipSide(aside) ?? way);
+  const jump = seat.hopTo && seat.hopTo !== "above" ? flipSide(seat.hopTo) : undefined;
+  return {
+    onId: part.rootId, level, step: seat.step,
+    ...(seat.x ? { x: SEEN_BACK[seat.x] } : {}), ...(seat.y ? { y: SEEN_BACK[seat.y] } : {}),
+    ...(from ? { from } : {}),
+    ...(aside && seat.away !== undefined ? { away: seat.away } : {}),
+    ...(seat.hop !== undefined ? { hop: seat.hop } : {}), ...(jump ? { hopTo: jump } : {}),
+    ...(shift.x || shift.y || shift.z ? { shift: { ...(shift.x ? { x: shift.x } : {}), ...(shift.y ? { y: shift.y } : {}), ...(shift.z ? { z: shift.z } : {}) } } : {}),
+  };
+}
+
+/**
+ * Make another part the one that lies still. When it went to the old one, the old one now goes to it, in the same step, and the closed box
+ * stays as it is (`seenBack`); if that can not be, the old one goes next to it. Everything else keeps the place it had on its panel.
+ */
 export function setMainPart(setup: FoldSetup, rootId: string): FoldSetup {
   const part = setup.parts?.find((p) => p.rootId === rootId);
   if (!part || isHidden(part)) return setup;
   const loose = seatOf(setup, part).level === "stay";
-  const { mainName, groundId: _g, frontId: _f, ...rest } = setup;
+  const back = seenBack(setup, part);
+  const { mainName, mainAt, groundId: _g, frontId, ...rest } = setup;
   void _g;
-  void _f;
-  const old: FoldPartSpec = { rootId: setup.rootId, placement: { mode: "inside" }, ...(mainName ? { name: mainName } : {}), seat: loose ? { onId: rootId, level: "stay", step: 1 } : { onId: rootId, level: "beside", x: "after", from: "right", step: 1 } };
-  const next: FoldSetup = { ...rest, rootId, ...(part.name ? { mainName: part.name } : {}), parts: [old, ...setup.parts!.filter((p) => p !== part).map((p) => (p.seat && !goes(p) ? { ...p, seat: { ...p.seat, onId: rootId } } : p))] };
+  const seat: PartSeat = back ?? (loose ? { onId: rootId, level: "stay", step: 1 } : { onId: rootId, level: "beside", x: "after", from: "right", step: 1 });
+  const old: FoldPartSpec = { rootId: setup.rootId, placement: { mode: "inside" }, ...(mainName ? { name: mainName } : {}), seat, ...(mainAt ? { at: mainAt } : {}) };
+  const next: FoldSetup = {
+    ...rest, rootId,
+    ...(part.name ? { mainName: part.name } : {}),
+    ...(part.at ? { mainAt: part.at } : {}),
+    ...(back && frontId ? { frontId } : {}),
+    parts: [old, ...setup.parts!.filter((p) => p !== part).map((p) => (p.seat && !goes(p) ? { ...p, seat: { ...p.seat, onId: rootId } } : p))],
+  };
+  if (back) return next;
   const steps = assemblySteps(next);
   const mine = (i: AssemblyItem) => i.key === moveKey(old.rootId);
   return withSteps(next, loose ? steps : [...steps.map((items) => items.filter((i) => !mine(i))), steps.flat().filter(mine)]);
+}
+
+/** The same box with the part that lies still as one that moves: it goes to the first part that went to it (`to`), which lies still now. Null when that would turn the box over. */
+export function letMove(setup: FoldSetup): { setup: FoldSetup; to: string } | null {
+  const other = onStill(setup).find(({ part }) => seenBack(setup, part) !== null)?.part;
+  return other ? { setup: setMainPart(setup, other.rootId), to: other.rootId } : null;
 }
 
 /**

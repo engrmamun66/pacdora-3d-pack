@@ -9,7 +9,7 @@ import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
-import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setTarget, shiftPart, stillShift, takePlace } from "@/lib/assembly-edit";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, letMove, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setStillShift, setTarget, shiftPart, stillShift, takePlace } from "@/lib/assembly-edit";
 import { BOARD_ROOM, carryWindows, dragStep, PIECE_ROOM, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
 import { rigidStops, type RigidBox } from "@/lib/rigid-box";
@@ -856,15 +856,16 @@ export function FoldSetupEditor({
   };
   /** The part whose place is being changed goes to this panel. */
   const putOn = (id: string) => {
-    const part = fold.parts?.find((p) => p.rootId === pick?.rootId);
-    if (!part) return;
-    const to = pieceMap(fold).get(id) ?? 0;
-    const target = rootsOf(fold)[to]!;
-    const [name, onto] = [pieceNameOf(fold, part.rootId), pieceNameOf(fold, target)];
-    const why = target === part.rootId ? `This panel belongs to ${name} itself. Click a panel of another part.` : to > 0 && isHidden(fold.parts![to - 1]!) ? `${onto} is not in the 3D box.` : partsOn(fold, part.rootId).has(target) ? `${onto} goes to ${name} itself. Click a panel of another part.` : null;
+    const box = pick?.rootId === fold.rootId ? letMove(fold)?.setup : fold;
+    const part = box?.parts?.find((p) => p.rootId === pick?.rootId);
+    if (!box || !part) return;
+    const to = pieceMap(box).get(id) ?? 0;
+    const target = rootsOf(box)[to]!;
+    const [name, onto] = [pieceNameOf(box, part.rootId), pieceNameOf(box, target)];
+    const why = target === part.rootId ? `This panel belongs to ${name} itself. Click a panel of another part.` : to > 0 && isHidden(box.parts![to - 1]!) ? `${onto} is not in the 3D box.` : partsOn(box, part.rootId).has(target) ? `${onto} goes to ${name} itself. Click a panel of another part.` : null;
     if (why) return void notify.error(why, { id: "no-place" });
     setPick(null);
-    onChange(setTarget(goes(part) ? fold : boards ? setLevel(fold, part.rootId, "floor") : takePlace(fold, part.rootId, fits.find((f) => f.rootId === part.rootId)?.auto), part.rootId, id));
+    takePlaced(setTarget(goes(part) ? box : boards ? setLevel(box, part.rootId, "floor") : takePlace(box, part.rootId, fits.find((f) => f.rootId === part.rootId)?.auto), part.rootId, id));
   };
   // The part(s) being sorted: the pieces the clicked lines belong to; before any click, the piece of the open tab. Only for a sheet with several pieces.
   const sortingParts = (() => {
@@ -988,8 +989,29 @@ export function FoldSetupEditor({
   /** The part a panel belongs to, as the chips of Quick sort show it. */
   const partLook = (panelId: string) => (partOf ? { name: pieceNameOf(fold, rootsOf(fold)[partOf.get(panelId) ?? 0]!), color: PART_COLORS[(partOf.get(panelId) ?? 0) % PART_COLORS.length]! } : undefined);
   /** The part that lies still can be moved when another part goes to it. */
-  const stillMoves = boards !== null && stillShift(fold) !== null;
+  const movedBy = boards ? stillShift(fold) : null;
+  const stillMoves = movedBy !== null;
   const notInBox = (piece: number) => boards !== null && piece > 0 && isHidden(parts[piece - 1]!);
+  /** The part whose place is open. The one that lies still is shown as if it moves (`freed`), and does so from the first change on. */
+  const placing = editHinge ? (roots.find((r) => moveKey(r) === editHinge.id) ?? null) : null;
+  const freed = boards && placing === fold.rootId ? letMove(fold) : null;
+  const placed = freed?.setup ?? (placing && movedPart(moveKey(placing)) ? fold : null);
+  const takePlaced = (next: FoldSetup) => {
+    if (next === placed) return;
+    onChange(next);
+    if (!freed || !placing) return;
+    setTab(rootsOf(next).indexOf(placing));
+    // In Quick sort its chip takes the place of the one of the part that lies still now.
+    setQueue((q) => q.map((x) => (x.id === moveKey(freed.to) ? { ...x, id: moveKey(placing), key: `${moveKey(placing)}#1` } : x)));
+  };
+  /** The step a part goes to its place in: the one of its chip while Quick sort is open. */
+  const placeChip = (rootId: string) => (quick ? queue.find((x) => x.id === moveKey(rootId)) : undefined);
+  const placeStep = (rootId: string) => placeChip(rootId)?.step ?? seatOf(fold, parts.find((p) => p.rootId === rootId)!).step;
+  const setPlaceStep = (rootId: string, n: number) => {
+    const chip = placeChip(rootId);
+    if (chip) moveQueued(chip.key, n);
+    else onChange(setSeatStep(fold, rootId, n));
+  };
   /** Open the settings of where a part goes. */
   const openPlace = (rootId: string) => {
     setSel(null);
@@ -1448,25 +1470,34 @@ export function FoldSetupEditor({
           />
         );
       })() : null}
-      {editHinge && movedPart(editHinge.id) ? (() => {
-        const part = movedPart(editHinge.id)!;
-        const chip = quick ? queue.find((x) => x.id === editHinge.id) : undefined;
-        return (
-          <PartPlacePanel
-            setup={fold}
-            rootId={part.rootId}
-            boards={boards !== null}
-            step={chip?.step ?? seatOf(fold, part).step}
-            picking={picking}
-            onPicking={(on) => setPick(on ? { rootId: part.rootId, at: "panel" } : null)}
-            onStep={(n) => (chip ? moveQueued(chip.key, n) : onChange(setSeatStep(fold, part.rootId, n)))}
-            onChange={onChange}
-            onMain={() => onChange((boards ? setMainPart : makeMainPiece)(fold, part.rootId))}
-            onClose={() => setEditHinge(null)}
-          />
-        );
-      })() : null}
-      {stillMoves && editHinge?.id === moveKey(fold.rootId) ? <StillPlacePanel setup={fold} onChange={onChange} onOpen={(id) => { setTab(roots.indexOf(id)); openPlace(id); }} onClose={() => setEditHinge(null)} /> : null}
+      {placed && placing ? (
+        // One element for a part that moves and for the one that lies still: the first change makes the one into the other while its number is typed.
+        <PartPlacePanel
+          setup={placed}
+          rootId={placing}
+          boards={boards !== null}
+          step={placeStep(freed?.to ?? placing)}
+          picking={picking}
+          onPicking={(on) => setPick(on ? { rootId: placing, at: "panel" } : null)}
+          onStep={(n) => setPlaceStep(freed?.to ?? placing, n)}
+          onChange={takePlaced}
+          onMain={freed ? undefined : () => onChange((boards ? setMainPart : makeMainPiece)(fold, placing))}
+          still={freed && movedBy ? { to: freed.to, moved: { by: movedBy, onMove: (by) => onChange(setStillShift(fold, by)) } } : undefined}
+          onClose={() => setEditHinge(null)}
+        />
+      ) : null}
+      {stillMoves && placing === fold.rootId && !freed ? (
+        <StillPlacePanel
+          setup={fold}
+          picking={picking}
+          stepOf={placeStep}
+          onPicking={(rootId) => setPick(rootId ? { rootId, at: "panel" } : null)}
+          onStep={setPlaceStep}
+          onChange={onChange}
+          onMain={(rootId) => onChange(setMainPart(fold, rootId))}
+          onClose={() => setEditHinge(null)}
+        />
+      ) : null}
 
       <div className="flex flex-col gap-2">
         <div role="tablist" aria-label="Fold lines, piece placement and material" className="flex flex-wrap gap-1 border-b">

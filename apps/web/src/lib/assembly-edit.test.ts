@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { foldTree, pieceRoots, restOf, transformPoint, validateFoldSetup, type FoldSetup, type PartSeat } from "@packaging/dieline-engine";
-import { applyAssemblySteps, assemblyQueue, assemblySteps, lastStep, moveFoldRow, partsOn, placeItem, setBase, setHow, setLevel, setMainPart, setSeat, setSeatStep, setStillShift, shiftPart, stillShift } from "./assembly-edit";
+import { applyAssemblySteps, assemblyQueue, assemblySteps, lastStep, letMove, moveFoldRow, partsOn, placeItem, setBase, setHow, setLevel, setMainPart, setSeat, setSeatStep, setStillShift, shiftPart, stillShift } from "./assembly-edit";
 import { addToStep, moveChip, removeChip } from "./quick-sort";
 
 const sq = (x: number) => [x, 0, x + 10, 0, x + 10, 10, x, 10];
@@ -158,11 +158,22 @@ describe("the place of a part", () => {
     expect([...partsOn(setup(), "l")]).toEqual([]);
   });
 
-  it("lets another part lie still", () => {
+  it("lets another part lie still: the old one goes to it in the same step, or next to it when it can not", () => {
     const next = setMainPart(setup(), "t");
     expect([next.rootId, next.mainName, next.parts!.map((p) => p.rootId)]).toEqual(["t", "t", ["a", "l", "x"]]);
-    expect(steps(next).at(-1)).toBe("move:a");
+    expect(steps(next)).toEqual(["tu", "move:a", "ab", "bc", "move:l"]);
     expect(validateFoldSetup(next)).toEqual([]);
+    const lid = setMainPart(setup(), "l");
+    expect(lid.parts![0]!.seat).toEqual({ onId: "l", level: "beside", x: "after", from: "right", step: 5 });
+    expect(steps(lid).at(-1)).toBe("move:a");
+    expect(validateFoldSetup(lid)).toEqual([]);
+  });
+
+  it("keeps where the parts lie on the sheet when another one lies still", () => {
+    const now = { ...setup(), mainAt: { x: 5, y: 0 } };
+    now.parts = now.parts!.map((p) => (p.rootId === "t" ? { ...p, at: { x: 0, y: 7 } } : p));
+    const next = setMainPart(now, "t");
+    expect([next.mainAt, next.parts![0]!.at]).toEqual([{ x: 0, y: 7 }, { x: 5, y: 0 }]);
   });
 
   it("holds a part the way that goes with its place, and leaves a place it has already as it is", () => {
@@ -215,6 +226,32 @@ describe("moving the part that lies still", () => {
     const now = setSeat(setup(), "t", { shift: { z: -180 } });
     expect(stillShift(now)).toEqual({ x: 0, y: 0, z: 180 });
     expect(setStillShift(now, { z: 0 })).toEqual(setup());
+  });
+
+  it("can be the one that moves, and the closed box stays as it is", () => {
+    const box = setSeat(setLevel(setup(), "x", "floor"), "x", { onId: "b" }); // x goes to a wall of it
+    const places: Partial<PartSeat>[] = [{}, { x: "start", shift: { y: 3, z: 4 } }, { x: "in-end", y: "on-start" }, { level: "around", from: "right", away: 50 }, { level: "beside", x: "after", from: "right", hop: 6, hopTo: "left" }];
+    for (const place of places) {
+      const now: FoldSetup = { ...box, parts: box.parts!.map((p) => (p.rootId === "t" ? { ...p, seat: { onId: "a", level: "floor", step: 2, ...place } } : p)) };
+      const { setup: next, to } = letMove(now)!;
+      expect([to, next.rootId, next.parts![0]!.rootId]).toEqual(["t", "t", "a"]);
+      expect(validateFoldSetup(next)).toEqual([]);
+      const by = moved(now, next, "a");
+      for (const id of ["b", "c", "t", "u", "l", "x"]) moved(now, next, id).forEach((v, i) => expect(v).toBeCloseTo(by[i]!, 3));
+      // Back again is the same box, and comes together the same way.
+      expect(setMainPart(next, "a").parts!.find((p) => p.rootId === "t")!.seat).toEqual(now.parts![0]!.seat);
+    }
+  });
+
+  it("comes from the other side, and slides under what it came down on", () => {
+    const seat = (s: FoldSetup) => letMove(s)!.setup.parts![0]!.seat!;
+    expect(seat(setup())).toEqual({ onId: "t", level: "around", from: "left", step: 2 });
+    expect(seat(setSeat(setup(), "t", { from: "right", away: 40, hop: 0 }))).toEqual({ onId: "t", level: "around", from: "left", away: 40, hop: 0, step: 2 });
+  });
+
+  it("does not move when the box would be turned over on the other part", () => {
+    for (const patch of [{ pose: "down" }, { pose: "stand" }, { turn: 90 }, { onId: "b" }] as const) expect(letMove(setSeat(setup(), "t", patch))).toBeNull();
+    expect(letMove(setLevel(setup(), "t", "rim"))).toBeNull();
   });
 
   it("has nothing to move when no part goes to it", () => {

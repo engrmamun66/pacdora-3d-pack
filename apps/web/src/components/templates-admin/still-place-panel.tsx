@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
-import { createPortal } from "react-dom";
-import { ArrowDownToLine, X } from "lucide-react";
+import { useState } from "react";
 import type { FoldSetup, Vec3 } from "@packaging/dieline-engine";
 import { goes, setStillShift, stillShift } from "@/lib/assembly-edit";
 import { pieceNameOf } from "@/lib/fold-edit";
-import { Field, placeButton, Shift } from "./part-place-panel";
+import { Field, placeButton, PlaceAside, PlaceControls, Shift } from "./part-place-panel";
 
 const ROWS: readonly { axis: keyof Vec3; text: string; label: string }[] = [
   { axis: "z", text: "Higher by", label: "Moved up" },
@@ -15,41 +13,41 @@ const ROWS: readonly { axis: keyof Vec3; text: string; label: string }[] = [
 ];
 
 /**
- * The place of the part that lies still, in a panel like the one of the other parts (PartPlacePanel). It goes nowhere itself, so all there is
- * to set is how far it is from where the others expect it. Every change is applied at once. How a box comes together (the side, the distance,
- * the jump) is set in the parts that move, so they are one click away.
+ * The place of a part that has to lie still, because the box would be turned over on any of the others (letMove gives null: a bottom under a
+ * lid). It can be moved against the others. How the box goes together is set in a part that goes to it, so those settings are here too.
  */
-export function StillPlacePanel({ setup, onChange, onOpen, onClose }: { setup: FoldSetup; onChange: (next: FoldSetup) => void; /** Open the place of another part, by its base panel. */ onOpen: (rootId: string) => void; onClose: () => void }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]")) onClose();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
-
+export function StillPlacePanel({ setup, picking, stepOf, onPicking, onStep, onChange, onMain, onClose }: {
+  setup: FoldSetup;
+  picking: boolean;
+  /** The step a part goes to its place in, by its base panel. */
+  stepOf: (rootId: string) => number;
+  onPicking: (rootId: string | null) => void;
+  onStep: (rootId: string, step: number) => void;
+  onChange: (next: FoldSetup) => void;
+  onMain: (rootId: string) => void;
+  onClose: () => void;
+}) {
+  const [chosen, setChosen] = useState<string | null>(null);
   const shift = stillShift(setup);
-  if (typeof document === "undefined" || !shift) return null;
+  if (!shift) return null;
   const name = pieceNameOf(setup, setup.rootId);
-  return createPortal(
-    <aside aria-label={`Where ${name} lies`} className="row-panel-in fixed inset-y-0 left-0 z-50 flex w-[min(17rem,100vw)] flex-col border-r bg-background text-foreground shadow-2xl">
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <h2 className="min-w-0 truncate text-sm font-semibold">Place: {name}</h2>
-        <button type="button" aria-label="Close" title="Close (Esc)" className="rounded p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={onClose}><X className="size-4" /></button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs">
-        <div role="group" aria-label="The parts that move" className="mt-auto flex flex-col gap-1.5">
-          <p className="leading-snug text-muted-foreground">It lies still, so it does not jump. The jump, and the side a part comes from, are set in the parts that move:</p>
-          {(setup.parts ?? []).filter(goes).map((p) => (
-            <button key={p.rootId} type="button" title={`Open the place of ${pieceNameOf(setup, p.rootId)}`} className={`${placeButton} flex h-8 items-center gap-1.5 px-2.5`} onClick={() => onOpen(p.rootId)}>
-              <ArrowDownToLine className="size-3.5 shrink-0" aria-hidden /> <span className="truncate">{pieceNameOf(setup, p.rootId)}</span>
-            </button>
-          ))}
-        </div>
-        <p className="border-t pt-3 leading-snug text-muted-foreground">Move it against the other parts. 0 is where they expect it.</p>
+  const movers = (setup.parts ?? []).filter(goes);
+  const open = (movers.find((p) => p.rootId === chosen) ?? movers[0]!).rootId;
+  return (
+    <PlaceAside name={name} label={`Where ${name} lies`} picking={picking} onPicking={() => onPicking(null)} onClose={onClose}>
+      <p className="leading-snug text-muted-foreground">The box stands on it, so it lies still. Move it against the other parts here: 0 is where they expect it.</p>
+      <div className="flex flex-col gap-2.5">
         {ROWS.map((r) => <Field key={r.axis} label={r.text}><Shift label={r.label} value={shift[r.axis]} onChange={(n) => onChange(setStillShift(setup, { [r.axis]: n }))} /></Field>)}
       </div>
-    </aside>,
-    document.body,
+      <div role="group" aria-label="The parts that go to it" className="flex flex-col gap-1.5 border-t pt-3">
+        <h3 className="text-sm font-semibold">{movers.length > 1 ? "The parts that go to it" : pieceNameOf(setup, open)}</h3>
+        {movers.length > 1 ? (
+          <div className="flex flex-wrap gap-1">
+            {movers.map((p) => <button key={p.rootId} type="button" aria-pressed={p.rootId === open} className={`${placeButton} max-w-full truncate px-2 py-1.5`} onClick={() => { onPicking(null); setChosen(p.rootId); }}>{pieceNameOf(setup, p.rootId)}</button>)}
+          </div>
+        ) : null}
+      </div>
+      <PlaceControls key={open} setup={setup} rootId={open} boards step={stepOf(open)} picking={picking} onPicking={(on) => onPicking(on ? open : null)} onStep={(n) => onStep(open, n)} onChange={onChange} onMain={() => { onClose(); onMain(open); }} />
+    </PlaceAside>
   );
 }

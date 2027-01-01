@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { FlipVertical2, MousePointerClick, RotateCw, X } from "lucide-react";
-import { AUTO_HOP, MAX_LID_OPEN, MAX_PART_SHIFT_MM, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign } from "@packaging/dieline-engine";
+import { AUTO_HOP, MAX_LID_OPEN, MAX_PART_SHIFT_MM, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign, type Vec3 } from "@packaging/dieline-engine";
 import { awayOf, changePlace, goes, howOf, isHidden, partsOn, seatOf, setHow, setLevel, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
@@ -165,14 +165,16 @@ export function Jump({ setup, rootId, onChange }: { setup: FoldSetup; rootId: st
   );
 }
 
-/** Every detail of the place of a part, for the cases the pictures do not cover. `setup` = the setup in which it has that place. */
-export function PlaceDetails({ setup, rootId, onChange }: { setup: FoldSetup; rootId: string; onChange: (patch: Parameters<typeof setSeat>[2]) => void }) {
+/** Every detail of the place of a part, for the cases the pictures do not cover. `setup` = the setup in which it has that place. `moved` = how far it was moved, when that is kept somewhere else. */
+export function PlaceDetails({ setup, rootId, moved, onChange }: { setup: FoldSetup; rootId: string; moved?: Moved | undefined; onChange: (patch: Parameters<typeof setSeat>[2]) => void }) {
   const seat = seatOf(setup, setup.parts!.find((p) => p.rootId === rootId)!);
   const map = pieceMap(setup);
   const under = partsOn(setup, rootId);
   /** Where it can go: every panel of a part that is in the box and does not lie on it itself. */
   const targets = rootsOf(setup).flatMap((r, i) => (r === rootId || under.has(r) || (i > 0 && isHidden(setup.parts![i - 1]!)) ? [] : [{ name: pieceNameOf(setup, r), panels: setup.panels.filter((p) => map.get(p.id) === i) }]));
   const pose = seat.pose ?? "up";
+  const shift = moved?.by ?? seat.shift;
+  const move = moved?.onMove ?? ((by: Partial<Vec3>) => onChange({ shift: by }));
   return (
     <>
       <Field label="To the panel">
@@ -184,19 +186,20 @@ export function PlaceDetails({ setup, rootId, onChange }: { setup: FoldSetup; ro
       <Field label={pose === "stand" ? "Edge below" : "Turned"}><Choice label="Turned by" value={seat.turn ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(turn) => onChange({ turn })} /></Field>
       {pose === "stand" ? <Field label="Faces"><Choice label="Turned about the upright by" value={seat.face ?? 0} options={SEAT_TURNS.map((v) => ({ value: v, label: `${v}°` }))} onChange={(face) => onChange({ face })} /></Field> : null}
       {howOf(seat) === "open" ? <Field label="Hangs on"><Choice<NonNullable<PartSeat["edge"]>> label="The edge the open lid hangs on" value={seat.edge ?? "down"} options={EDGES} onChange={(edge) => onChange({ edge })} /></Field> : null}
-      <Field label="Left to right"><span className="flex gap-1"><Choice<SeatAlign> label="Place from left to right" value={seat.x ?? "middle"} options={ACROSS} onChange={(x) => onChange({ x })} /><Shift label="Moved to the right" value={seat.shift?.x ?? 0} onChange={(x) => onChange({ shift: { x } })} /></span></Field>
-      <Field label="Top to bottom"><span className="flex gap-1"><Choice<SeatAlign> label="Place from top to bottom" value={seat.y ?? "middle"} options={DOWN} onChange={(y) => onChange({ y })} /><Shift label="Moved to the bottom" value={seat.shift?.y ?? 0} onChange={(y) => onChange({ shift: { y } })} /></span></Field>
-      <Field label="Higher by"><Shift label="Moved up" value={seat.shift?.z ?? 0} onChange={(z) => onChange({ shift: { z } })} /></Field>
+      <Field label="Left to right"><span className="flex gap-1"><Choice<SeatAlign> label="Place from left to right" value={seat.x ?? "middle"} options={ACROSS} onChange={(x) => onChange({ x })} /><Shift label="Moved to the right" value={shift?.x ?? 0} onChange={(x) => move({ x })} /></span></Field>
+      <Field label="Top to bottom"><span className="flex gap-1"><Choice<SeatAlign> label="Place from top to bottom" value={seat.y ?? "middle"} options={DOWN} onChange={(y) => onChange({ y })} /><Shift label="Moved to the bottom" value={shift?.y ?? 0} onChange={(y) => move({ y })} /></span></Field>
+      <Field label="Higher by"><Shift label="Moved up" value={shift?.z ?? 0} onChange={(z) => move({ z })} /></Field>
     </>
   );
 }
 
-/**
- * Where a part of a box of several boards goes, in a panel that slides in from the left of the window, like the settings of a fold
- * (FoldRowPanel). The panel it goes to is clicked on the drawing or on the box, the rest is a picture to click. Every change is applied at once.
- * What is seldom needed (standing on an edge, an exact shift, the side it comes from) is under "More", which starts open.
- */
-export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking, onStep, onChange, onMain, onClose }: {
+/** How far a part was moved from its place, mm, and the way to change that. */
+export interface Moved {
+  by: Vec3;
+  onMove: (by: Partial<Vec3>) => void;
+}
+
+interface PlaceProps {
   setup: FoldSetup;
   /** The base panel of the part. */
   rootId: string;
@@ -209,10 +212,57 @@ export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking
   onPicking: (on: boolean) => void;
   onStep: (step: number) => void;
   onChange: (next: FoldSetup) => void;
-  /** Make it the part that lies still. */
-  onMain: () => void;
-  onClose: () => void;
-}) {
+  /** Make it the part that lies still. Absent = it does. */
+  onMain?: (() => void) | undefined;
+  /** It lies still now: `setup` is the box as it would be if this part moved and `to` lay still (letMove), which the first change makes it. */
+  still?: { to: string; moved: Moved } | undefined;
+}
+
+/**
+ * Everything there is to set about the place of a part. The panel it goes to is clicked on the drawing or on the box, the rest is a picture to
+ * click. Every change is applied at once. What is seldom needed (standing on an edge, an exact shift, the side it comes from) is under "More",
+ * which starts open.
+ */
+export function PlaceControls({ setup, rootId, boards, step, picking, onPicking, onStep, onChange, onMain, still }: PlaceProps) {
+  const part = setup.parts?.find((p) => p.rootId === rootId);
+  if (!part) return null;
+  // A part that has no place yet gets one with the first thing chosen here: in the main part.
+  const ready = goes(part) ? setup : setLevel(setup, rootId, "floor");
+  const seat = seatOf(ready, ready.parts!.find((p) => p.rootId === rootId)!);
+  const change = (patch: Parameters<typeof setSeat>[2]) => onChange(changePlace(ready, rootId, patch));
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <p className="leading-snug text-muted-foreground">
+          {still ? <>It lies still, and {pieceNameOf(setup, still.to)} goes to it. Change something here and it is this part that moves. The closed box stays the same.</> : <><GoesTo setup={setup} rootId={rootId} onId={seat.onId} />.</>}
+        </p>
+        <PickButton picking={picking} onPicking={onPicking} />
+      </div>
+      <Field label="How"><HowPictures value={goes(part) ? howOf(seat) : null} onPick={(how) => onChange(setHow(setup, rootId, how))} className="grid grid-cols-3 gap-1" /></Field>
+      <div className="flex gap-1"><TurnButtons seat={seat} onChange={change} /></div>
+      {goes(part) && howOf(seat) === "open" ? <LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} emptyIs={0} value={seat.open ?? 0} onValue={(open) => change({ open })} /> : null}
+      {goes(part) ? <LiveNumber label="Step" min={1} max={MAX_STEP} value={step} hint="Everything in one step happens together." onValue={onStep} /> : null}
+      <details open className="rounded-md border">
+        <summary className="cursor-pointer px-2 py-1.5 font-medium select-none">More</summary>
+        <div className="flex flex-col gap-2.5 border-t p-2">
+          {boards ? <Field label="In the box"><Choice label="Whether it is in the 3D box" value={goes(part) ? "goes" : isHidden(part) ? "hidden" : "stay"} options={IN_BOX} onChange={(v) => onChange(setLevel(setup, rootId, v === "goes" ? "floor" : v))} /></Field> : null}
+          {goes(part) ? (
+            <>
+              <PlaceDetails setup={setup} rootId={rootId} moved={still?.moved} onChange={change} />
+              <Field label="Comes"><ComesFrom seat={seat} onChange={change} /></Field>
+              <Field label="From how far"><StartsAway setup={setup} rootId={rootId} onChange={change} /></Field>
+              <Field label="Jump on the way"><Jump setup={setup} rootId={rootId} onChange={change} /></Field>
+            </>
+          ) : null}
+          {isHidden(part) || !onMain ? null : <button type="button" title="The other parts go to the part that lies still" className={`${placeButton} h-8`} onClick={onMain}>Let this part lie still</button>}
+        </div>
+      </details>
+    </>
+  );
+}
+
+/** The panel that slides in from the left of the window, like the settings of a fold (FoldRowPanel). Escape closes it, or first stops the picking of a panel. */
+export function PlaceAside({ name, label, picking, onPicking, onClose, children }: { name: string; label: string; picking: boolean; onPicking: (on: boolean) => void; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
@@ -222,49 +272,30 @@ export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [picking, onPicking, onClose]);
-
-  const part = setup.parts?.find((p) => p.rootId === rootId);
-  if (typeof document === "undefined" || !part) return null;
-  // A part that has no place yet gets one with the first thing chosen here: in the main part.
-  const ready = goes(part) ? setup : setLevel(setup, rootId, "floor");
-  const seat = seatOf(ready, ready.parts!.find((p) => p.rootId === rootId)!);
-  const change = (patch: Parameters<typeof setSeat>[2]) => onChange(changePlace(ready, rootId, patch));
-  const name = pieceNameOf(setup, rootId);
-
+  if (typeof document === "undefined") return null;
   return createPortal(
-    <aside aria-label={`Where ${name} goes`} className="row-panel-in fixed inset-y-0 left-0 z-50 flex w-[min(17rem,100vw)] flex-col border-r bg-background text-foreground shadow-2xl">
+    <aside aria-label={label} className="row-panel-in fixed inset-y-0 left-0 z-50 flex w-[min(17rem,100vw)] flex-col border-r bg-background text-foreground shadow-2xl">
       <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">Place: {name}</h2>
         <button type="button" aria-label="Close" title="Close (Esc)" className="rounded p-1 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={onClose}><X className="size-4" /></button>
       </div>
-      <div key={rootId} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs">
+      <div key={name} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-xs">
         {/* mt-auto: everything sits at the bottom, near the Quick sort bar, as in the panel of a fold. */}
-        <div className="mt-auto flex flex-col gap-1.5">
-          <p className="leading-snug text-muted-foreground"><GoesTo setup={setup} rootId={rootId} onId={seat.onId} />.</p>
-          <PickButton picking={picking} onPicking={onPicking} />
-        </div>
-        <Field label="How"><HowPictures value={goes(part) ? howOf(seat) : null} onPick={(how) => onChange(setHow(setup, rootId, how))} className="grid grid-cols-3 gap-1" /></Field>
-        <div className="flex gap-1"><TurnButtons seat={seat} onChange={change} /></div>
-        {goes(part) && howOf(seat) === "open" ? <LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} emptyIs={0} value={seat.open ?? 0} onValue={(open) => change({ open })} /> : null}
-        {goes(part) ? <LiveNumber label="Step" min={1} max={MAX_STEP} value={step} hint="Everything in one step happens together." onValue={onStep} /> : null}
-        <details open className="rounded-md border">
-          <summary className="cursor-pointer px-2 py-1.5 font-medium select-none">More</summary>
-          <div className="flex flex-col gap-2.5 border-t p-2">
-            {boards ? <Field label="In the box"><Choice label="Whether it is in the 3D box" value={goes(part) ? "goes" : isHidden(part) ? "hidden" : "stay"} options={IN_BOX} onChange={(v) => onChange(setLevel(setup, rootId, v === "goes" ? "floor" : v))} /></Field> : null}
-            {goes(part) ? (
-              <>
-                <PlaceDetails setup={setup} rootId={rootId} onChange={change} />
-                <Field label="Comes"><ComesFrom seat={seat} onChange={change} /></Field>
-                <Field label="From how far"><StartsAway setup={setup} rootId={rootId} onChange={change} /></Field>
-                <Field label="Jump on the way"><Jump setup={setup} rootId={rootId} onChange={change} /></Field>
-              </>
-            ) : null}
-            {isHidden(part) ? null : <button type="button" title="The other parts go to the part that lies still" className={`${placeButton} h-8`} onClick={() => { onClose(); onMain(); }}>Let this part lie still</button>}
-          </div>
-        </details>
+        <div className="mt-auto flex flex-col gap-3">{children}</div>
       </div>
     </aside>,
     document.body,
+  );
+}
+
+/** Where a part of a box of several boards goes, in a panel of its own. */
+export function PartPlacePanel({ onClose, onMain, ...place }: PlaceProps & { onClose: () => void }) {
+  const { setup, rootId, picking, onPicking } = place;
+  const name = pieceNameOf(setup, rootId);
+  return (
+    <PlaceAside name={name} label={`Where ${name} goes`} picking={picking} onPicking={onPicking} onClose={onClose}>
+      <PlaceControls {...place} onMain={onMain && (() => { onClose(); onMain(); })} />
+    </PlaceAside>
   );
 }
 

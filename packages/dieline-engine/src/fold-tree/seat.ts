@@ -89,7 +89,9 @@ export function restOf(tree: Pick<FoldTree, "panels" | "hinges">, roots: Readonl
   };
   const place = (to: Range, part: Range, align: SeatAlign = "middle", shift = 0) => {
     const [mine, theirs] = ALIGNS[align];
-    const inside = align === "in-start" ? thickness + clear : align === "in-end" ? -(thickness + clear) : 0;
+    // A part that goes around the other one has the wall itself: that one is further out.
+    const wall = (thickness + clear) * (seat.level === "around" ? -1 : 1);
+    const inside = align === "in-start" ? wall : align === "in-end" ? -wall : 0;
     return to[0] + theirs * length(to) - part[0] - mine * length(part) + inside + shift;
   };
   const low = -closed.z[0];

@@ -73,7 +73,7 @@ export interface PartSizeLink {
 /** How high a seated part goes, seen from the inside face of the panel it goes to. */
 export const SEAT_LEVELS = ["floor", "over", "rim", "around", "beside", "stay", "hidden"] as const;
 export type SeatLevel = (typeof SEAT_LEVELS)[number];
-/** Along one axis of that panel: which edge (or middle) of the part goes to which edge (or middle) of the panel. in-start, in-end: against a wall there. */
+/** Along one axis of that panel: which edge (or middle) of the part goes to which edge (or middle) of the panel. in-start, in-end: against a wall there (of the panel, or of a part that goes around it). */
 export const SEAT_ALIGNS = ["before", "on-start", "start", "in-start", "start-half", "middle", "end-half", "in-end", "end", "on-end", "after"] as const;
 export type SeatAlign = (typeof SEAT_ALIGNS)[number];
 export const SEAT_POSES = ["up", "down", "stand"] as const;
