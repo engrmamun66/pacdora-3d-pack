@@ -593,7 +593,14 @@ export function FoldSetupEditor({
       return { x: px - (px - v.x) * k, y: py - (py - v.y) * k, w, h };
     });
   const dragged = useRef(false);
-  // A click on a panel opens its settings, a double click its part in the list below, with the fold of the panel chosen there.
+  /** Open the tab of the part a panel belongs to, with the fold of that panel chosen in its list. */
+  const openPartOf = (id: string) => {
+    if (!fold) return;
+    const swings = fold.hinges.find((h) => h.childId === id);
+    setSel(swings ? { kind: "hinge", id: swings.id } : null);
+    setTab(pieceMap(fold).get(id) ?? 0);
+  };
+  // A click on a panel opens its settings, a double click its part in the list below.
   const clickTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(clickTimer.current), []);
   const clickPanel = (id: string, times: number) => {
@@ -602,9 +609,7 @@ export function FoldSetupEditor({
       clickTimer.current = window.setTimeout(() => setSel({ kind: "panel", id }), DOUBLE_CLICK_MS);
       return;
     }
-    const swings = fold.hinges.find((h) => h.childId === id);
-    setSel(swings ? { kind: "hinge", id: swings.id } : null);
-    setTab(pieceMap(fold).get(id) ?? 0);
+    openPartOf(id);
   };
   const startPan = (e: React.PointerEvent<SVGSVGElement>) => {
     window.clearTimeout(clickTimer.current); // the second press of a double click, or the start of something else
@@ -833,12 +838,14 @@ export function FoldSetupEditor({
     if (piece !== undefined) setTab(piece); // show the table of the piece this line belongs to
     setQueue(next);
   };
-  // Double click on a panel in the 3D view: its name floats up from it like a balloon and fades out, and the panel blinks on the sheet for a few seconds.
+  // Double click on a panel in the 3D view: its name floats up from it like a balloon and fades out, the panel blinks on the sheet for a few
+  // seconds, and its part is opened below, as with a double click on the sheet. (In Quick sort the click itself has opened it already.)
   const onPanel3dDouble = (id: string) => {
     const p = fold?.panels.find((x) => x.id === id);
     if (!p) return;
     view.current?.popLabel(id, p.label || p.id);
     setFlashId(id);
+    if (!quick && tool !== "merge" && tool !== "split") openPartOf(id);
     // A zoomed sheet may have the panel out of view: move it to the middle.
     if (zoomed) {
       const [cx, cy] = centroid(p.polygon);
