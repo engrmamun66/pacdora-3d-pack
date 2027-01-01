@@ -3,32 +3,32 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Grid3x3, Lock, LockOpen } from "lucide-react";
 import type { CartonViewHandle } from "./carton-view";
-import { CameraViewTool } from "./camera-view-menu";
-import { ShadowTool } from "./shadow-menu";
-import { DimensionTool } from "./dimension-tool";
-import { toolButton, toolIcon, toolPlace } from "./tool-look";
+import { toolButton, toolIcon } from "./tool-look";
 
-/**
- * Icon button in the top left corner of a 3D view: shows or hides a floor grid behind the carton. Under it: keep the view. The camera views tool sits in the bottom left corner.
- * The parent must be `relative`. On from the start; pass `defaultOn={false}` to start with the grid hidden.
- * Pass `keepViewByDefault` to start with the view kept (the lock button selected).
- */
-export function GridToggle({ viewRef, defaultOn = true, keepViewByDefault = false, unit }: { viewRef: RefObject<CartonViewHandle | null>; defaultOn?: boolean; keepViewByDefault?: boolean; /** The page's unit for the sizes tool (bottom right); without it the tool has its own mm | in switch. */ unit?: "mm" | "in" }) {
-  const [on, setOn] = useState(defaultOn);
+interface Props {
+  viewRef: RefObject<CartonViewHandle | null>;
+  /** false: no button, but the view still starts as `startOn` says. */
+  show: boolean;
+  startOn: boolean;
+}
 
-  // A view that was created earlier may already have its grid on; with `defaultOn` a view without one gets it now.
+/** Tool of a 3D view (scene-tools.tsx): shows or hides a floor grid behind the carton. */
+export function GridTool({ viewRef, show, startOn }: Props) {
+  const [on, setOn] = useState(startOn);
+
+  // A view that was created earlier may already have its grid on; with `startOn` a view without one gets it now.
   useEffect(() => {
     const id = requestAnimationFrame(() => {
       const view = viewRef.current;
       const shown = view?.isGridVisible() ?? false;
-      if (defaultOn && view && !shown) view.setGridVisible(true);
-      setOn(shown || (defaultOn && !!view));
+      if (startOn && view && !shown) view.setGridVisible(true);
+      setOn(shown || (startOn && !!view));
     });
     return () => cancelAnimationFrame(id);
-  }, [viewRef, defaultOn]);
+  }, [viewRef, startOn]);
 
+  if (!show) return null;
   return (
-    <>
     <button
       type="button"
       aria-label={on ? "Hide the grid" : "Show the grid"}
@@ -39,24 +39,18 @@ export function GridToggle({ viewRef, defaultOn = true, keepViewByDefault = fals
         setOn(next);
         viewRef.current?.setGridVisible(next);
       }}
-      style={{ top: toolPlace(0), left: toolPlace(0) }}
-      className={`absolute z-10 ${toolButton(on)}`}
+      className={toolButton(on)}
     >
       <Grid3x3 className={toolIcon} aria-hidden />
     </button>
-    <KeepViewToggle viewRef={viewRef} defaultOn={keepViewByDefault} />
-    <ShadowTool viewRef={viewRef} />
-    <CameraViewTool viewRef={viewRef} />
-    <DimensionTool viewRef={viewRef} unit={unit} />
-    </>
   );
 }
 
 /**
- * Icon button under the grid button. When on, the camera (tilt x, turn y, roll z, zoom, position) stays where
+ * Tool of a 3D view (scene-tools.tsx). When on, the camera (tilt x, turn y, roll z, zoom, position) stays where
  * it is while the 3D object is rebuilt, so an edit changes only the box, not your view.
  */
-function KeepViewToggle({ viewRef, defaultOn }: { viewRef: RefObject<CartonViewHandle | null>; defaultOn: boolean }) {
+export function KeepViewTool({ viewRef, show, startOn }: Props) {
   const [on, setOn] = useState(false);
   const [values, setValues] = useState<{ x: number; y: number; z: number } | null>(null);
 
@@ -66,7 +60,7 @@ function KeepViewToggle({ viewRef, defaultOn }: { viewRef: RefObject<CartonViewH
     const id = requestAnimationFrame(() => {
       const view = viewRef.current;
       if (!view) return;
-      if (defaultOn && !view.isKeepView()) view.setKeepView(true);
+      if (startOn && !view.isKeepView()) view.setKeepView(true);
       setOn(view.isKeepView());
       setValues(view.getRotation());
       off = view.onRotation((r) => setValues(r));
@@ -75,8 +69,9 @@ function KeepViewToggle({ viewRef, defaultOn }: { viewRef: RefObject<CartonViewH
       cancelAnimationFrame(id);
       off();
     };
-  }, [viewRef, defaultOn]);
+  }, [viewRef, startOn]);
 
+  if (!show) return null;
   const numbers = values ? `x ${Math.round(values.x)}°, y ${Math.round(values.y)}°, z ${Math.round(values.z)}°` : "";
   return (
     <button
@@ -89,8 +84,7 @@ function KeepViewToggle({ viewRef, defaultOn }: { viewRef: RefObject<CartonViewH
         setOn(next);
         viewRef.current?.setKeepView(next);
       }}
-      style={{ top: toolPlace(1), left: toolPlace(0) }}
-      className={`absolute z-10 ${toolButton(on)}`}
+      className={toolButton(on)}
     >
       {on ? <Lock className={toolIcon} aria-hidden /> : <LockOpen className={toolIcon} aria-hidden />}
     </button>

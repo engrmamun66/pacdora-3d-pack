@@ -14,6 +14,8 @@ import { SEO_TAG } from "@/server/seo-settings";
 import { watermarkSchema } from "@/lib/watermark-settings";
 import { sceneBackdropsSchema } from "@/lib/scene-backdrop";
 import { SCENE_BACKDROP_KEY, SCENE_BACKDROP_TAG } from "@/server/scene-backdrop";
+import { sceneToolsSchema } from "@/lib/scene-tools";
+import { SCENE_TOOLS_KEY, SCENE_TOOLS_TAG } from "@/server/scene-tools";
 import { paperChoiceSchema } from "@/lib/paper-patterns";
 import { PAPER_PATTERNS_KEY, PAPER_PATTERNS_TAG } from "@/server/paper-patterns";
 import { SITE_TITLE_MAX } from "@/lib/site-identity";
@@ -148,6 +150,22 @@ export async function saveSceneBackdrops(value: unknown): Promise<{ ok: boolean;
   updateTag(SCENE_BACKDROP_TAG);
   revalidatePath("/", "layout"); // the colours are on the <html> of every page
   return { ok: true, message: "Saved. Every 3D view now has these backgrounds." };
+}
+
+/** Save the tools and the shadow of the 3D views (Settings > 3D view > Shadow & tools). */
+export async function saveSceneTools(value: unknown): Promise<{ ok: boolean; message: string }> {
+  const admin = await requireSuperAdmin();
+  const parsed = sceneToolsSchema.safeParse(value);
+  if (!parsed.success) return { ok: false, message: "These settings cannot be used. Reload the page and try again." };
+  const stored = JSON.parse(JSON.stringify(parsed.data));
+  await db.siteSetting.upsert({
+    where: { key: SCENE_TOOLS_KEY },
+    create: { key: SCENE_TOOLS_KEY, value: stored, updatedById: admin.id },
+    update: { value: stored, updatedById: admin.id },
+  });
+  updateTag(SCENE_TOOLS_TAG);
+  revalidatePath("/", "layout"); // the settings are given to every page by the root layout
+  return { ok: true, message: "Saved. The 3D views open like this now." };
 }
 
 /** Save which paper pattern each board family shows in 3D (Settings > Paper patterns). */

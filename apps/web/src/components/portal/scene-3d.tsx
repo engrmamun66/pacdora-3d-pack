@@ -3,9 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Play, RotateCcw } from "lucide-react";
 import { applyWindows, generateDieline } from "@packaging/dieline-engine";
-import { ShadowTool } from "@/components/viewer3d/shadow-menu";
-import { CameraViewTool } from "@/components/viewer3d/camera-view-menu";
-import { DimensionTool } from "@/components/viewer3d/dimension-tool";
+import { SceneTools } from "@/components/viewer3d/scene-tools";
 import { useSceneTheme } from "@/components/viewer3d/scene-theme";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { paperUnder } from "@/components/viewer3d/paper";
@@ -17,7 +15,6 @@ import { rigidBoxOf } from "@/lib/rigid-box";
 import { importedGenerator } from "@/lib/split-sheet";
 import { useFoldRange } from "@/components/viewer3d/fold-range";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
-import { AutoFocusCorner } from "@/components/viewer3d/auto-focus-toggle";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
 import type { PortalScene } from "@/server/portal";
@@ -104,10 +101,8 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
       {/* The canvas is see-through, so the background picture (or the studio colour) behind it shows, with the box's shadow on it. */}
       <div className="relative min-h-0 flex-1 bg-cover bg-center" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : sceneBackdropCss(theme) }}>
         <CartonView ref={view} className="size-full" transparent geo={rigid?.geo ?? geo} layout={layout} autoFocus={autoFocus} insideArt={raster?.inside ?? null} texture={raster?.canvas ?? null} textureRect={raster?.rect ?? null} progress={progress} outsideColor={colors.outside} insideColor={colors.inside} thickness={rigid?.thickness ?? board.thickness} paper={paper} boardEdge={rigid ? { color: colors.outside, wrapped: true } : { color: board.look.edge, flute: board.look.flute }} initialView={scene.initialView} watermark={scene.watermark} />
-        <ShadowTool viewRef={view} />
-        <CameraViewTool viewRef={view} />
-        <DimensionTool viewRef={view} background={!backgroundUrl} />
-        {foldable ? <AutoFocusCorner /> : null}
+        {/* No background button over a picture, no auto focus for a box that does not fold. */}
+        <SceneTools viewRef={view} without={["grid", "keep", "rotate", ...(backgroundUrl ? (["theme"] as const) : []), ...(foldable ? [] : (["focus"] as const))]} />
       </div>
       {/* The slider stands in the middle, where the hand is; on phones it has a line of its own. */}
       <div className="flex flex-wrap items-center gap-3 border-t bg-background/80 px-3 py-2 text-xs">

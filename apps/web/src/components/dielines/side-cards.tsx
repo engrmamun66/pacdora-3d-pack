@@ -9,8 +9,7 @@ import { boardLookOf } from "@/lib/board-look";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
 import { playMs, playPace } from "@/components/viewer3d/play-time";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
-import { GridToggle } from "@/components/viewer3d/grid-toggle";
-import { RotationControls } from "@/components/viewer3d/rotation-controls";
+import { SceneTools } from "@/components/viewer3d/scene-tools";
 import type { ViewSettings } from "@/lib/view-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
 
@@ -182,8 +181,7 @@ export function FoldPreview({
           <RotateCcw className="size-3.5" />
         </button>
       </div>
-      <GridToggle viewRef={viewRef} unit={unit} />
-      <RotationControls viewRef={viewRef} />
+      <SceneTools viewRef={viewRef} unit={unit} />
     </section>
   );
 }

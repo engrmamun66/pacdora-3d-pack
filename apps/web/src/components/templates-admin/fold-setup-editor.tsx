@@ -29,8 +29,7 @@ import { addToStep, dropStep, foldNote, moveChip, openStepAfter, removeChip, swa
 import type { ViewSettings } from "@/lib/view-settings";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
 import { MIN_PLAY_MS, STEP_MS } from "@/components/viewer3d/play-time";
-import { GridToggle } from "@/components/viewer3d/grid-toggle";
-import { RotationControls } from "@/components/viewer3d/rotation-controls";
+import { SceneTools } from "@/components/viewer3d/scene-tools";
 import { pathData } from "@/lib/template-import";
 import { importedStartParams } from "@/lib/imported-start";
 import { materialFor, materialsFor, MATERIAL_TYPES, type Unit } from "@/components/dielines/units";
@@ -1342,7 +1341,7 @@ export function FoldSetupEditor({
               <Toggle label="Turn while folding" on={fold.turnWhileFolding !== false} disabled={!canTurn} onChange={(on) => onChange(setTurnWhileFolding(fold, on))} hint={canTurn ? undefined : fold.groundId ? "No effect: the bottom of this box does not turn while it folds." : "No effect: no panel is set as bottom of the 3D view."} />
               <InfoTip label="Turn while folding">On: the box turns around on the floor while it folds. Off: its bottom lies still and only the other panels move. The closed box looks the same either way.</InfoTip>
             </div>}
-            {geo.geo ? <><GridToggle viewRef={view} keepViewByDefault /><RotationControls viewRef={view} /></> : null}
+            {geo.geo ? <SceneTools viewRef={view} keepViewByDefault /> : null}
           </div>
         </div>
       </div>

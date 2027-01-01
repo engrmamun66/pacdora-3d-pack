@@ -6,8 +6,9 @@ import { CAMERA_VIEWS, viewIconFaces, type CameraViewPreset } from "@/lib/camera
 import { isTyping } from "@/lib/shortcut-target";
 import { STANDARD_VIEW } from "@/lib/view-settings";
 import type { CartonViewHandle } from "./carton-view";
-import { stripFrame, stripItem, useCanvasBottom, useStrip } from "./strip";
-import { stripButton, toolButton, toolIcon, toolPlace } from "./tool-look";
+import type { SceneCorner } from "@/lib/scene-tools";
+import { stripFrame, stripItem, useStrip } from "./strip";
+import { stripButton, toolButton, toolIcon } from "./tool-look";
 import { viewKeys, type KeyView } from "./view-keys";
 
 /**
@@ -67,41 +68,38 @@ export function CameraViewIcon({ view, className = "size-6" }: { view: CameraVie
 }
 
 /**
- * Tool of a 3D view: a camera icon in the bottom left corner of the picture (above the view's own control bar, if it has one).
- * Clicking it expands a strip of quick views to the right of the icon: small box icons only, sliding in one by one and out again in reverse when closed (`strip.tsx`); the name shows as a tooltip (and for screen readers).
+ * Tool of a 3D view (scene-tools.tsx): a camera icon. Clicking it expands a strip of quick views beside the icon: small box icons only, sliding in one by one and out again in reverse when closed (`strip.tsx`); the name shows as a tooltip (and for screen readers).
  * Picking one glides the camera there (about 0.6 s), back at the standard zoom and position; the fold stays as it is.
- * The parent must be `relative` and hold the 3D canvas.
+ * `show={false}`: no icon, only the keyboard shortcuts. `frame` is the element of the 3D view, for those.
  */
-export function CameraViewTool({ viewRef, onPick, glide = true }: { viewRef: RefObject<CartonViewHandle | null>; /** Called with the view picked (for a page that keeps the camera in its own settings). */ onPick?: (v: CameraViewPreset) => void; /** false: the page moves the camera itself (from `onPick`); the tool only reports the pick. */ glide?: boolean }) {
-  const { box, open, shown, toggle } = useStrip(CAMERA_VIEWS.length);
+export function CameraViewTool({ viewRef, corner, frame, show, startOpen }: { viewRef: RefObject<CartonViewHandle | null>; corner: SceneCorner; frame: () => HTMLElement | null; show: boolean; startOpen: boolean }) {
+  const { box, open, shown, toggle } = useStrip(CAMERA_VIEWS.length, startOpen);
   const [current, setCurrent] = useState<string | null>(null);
-  const bottom = useCanvasBottom(box, 0);
 
   const go = (v: CameraViewPreset) => {
     setCurrent(v.id);
-    onPick?.(v);
     const h = viewRef.current;
-    if (!h || !glide) return;
+    if (!h) return;
     h.setViewSmooth({ ...STANDARD_VIEW, azimuthDeg: v.azimuthDeg, elevationDeg: v.elevationDeg, progress: h.getView()?.progress ?? 1 });
   };
 
-  useCameraViewKeys(() => box.current?.parentElement ?? null, go);
+  useCameraViewKeys(frame, go);
 
+  if (!show) return null;
   return (
-    <div ref={box}>
+    <div ref={box} className="relative">
       <button
         type="button"
         aria-label="Camera view"
         aria-expanded={open}
         data-tip="Camera: (keys F, T, L, R, B, FL, FR, TL, TR, BO)"
         onClick={() => toggle(!open)}
-        style={{ bottom, left: toolPlace(0) }}
-        className={`absolute z-10 ${toolButton(open)}`}
+        className={toolButton(open)}
       >
         <Video className={toolIcon} aria-hidden />
       </button>
       {shown ? (
-        <div role="group" aria-label="Camera views" aria-hidden={!open} inert={!open} style={{ bottom }} className={stripFrame(open)}>
+        <div role="group" aria-label="Camera views" aria-hidden={!open} inert={!open} className={stripFrame(open, corner)}>
           {CAMERA_VIEWS.map((v, i) => {
             const m = stripItem(open, i, CAMERA_VIEWS.length);
             return (

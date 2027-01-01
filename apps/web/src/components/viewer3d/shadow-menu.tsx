@@ -2,14 +2,15 @@
 
 import { useEffect, useState, type RefObject } from "react";
 import { Eye, EyeOff, SlidersHorizontal, Sun } from "lucide-react";
-import { DEFAULT_SHADOW, type CartonViewHandle, type ShadowSettings } from "./carton-view";
-import { stripFrame, stripItem, useCanvasBottom, useStrip } from "./strip";
+import { LIGHT_HEIGHT, type SceneCorner, type ShadowSettings } from "@/lib/scene-tools";
+import type { CartonViewHandle } from "./carton-view";
+import { atBottom, beside, stripFrame, stripItem, useStrip } from "./strip";
 import { stripButton, toolButton, toolIcon, toolPlace } from "./tool-look";
 import { RangeSlider } from "@/components/ui/range-slider";
 
 type ShadowPreset = Pick<ShadowSettings, "azimuthDeg" | "elevationDeg"> & { id: string; label: string };
 
-const shadowPresets: readonly ShadowPreset[] = [
+export const shadowPresets: readonly ShadowPreset[] = [
   { id: "front-right", label: "Light from front right", azimuthDeg: 39, elevationDeg: 51 },
   { id: "right", label: "Light from the right", azimuthDeg: 90, elevationDeg: 51 },
   { id: "back-left", label: "Light from back left", azimuthDeg: -141, elevationDeg: 51 },
@@ -21,7 +22,7 @@ const shadowPresets: readonly ShadowPreset[] = [
  * The sun, with rays, sits on the ring where the light comes from, and a band of shadow runs away from the box on the other side;
  * a lower sun makes a longer shadow. So the direction can be read at a glance.
  */
-function LightIcon({ azimuthDeg, elevationDeg }: Pick<ShadowSettings, "azimuthDeg" | "elevationDeg">) {
+export function LightIcon({ azimuthDeg, elevationDeg }: Pick<ShadowSettings, "azimuthDeg" | "elevationDeg">) {
   const a = (azimuthDeg * Math.PI) / 180;
   const [sx, sy] = [Math.sin(a), Math.cos(a)]; // towards the sun
   const [dx, dy] = [-sx, -sy]; // the way the shadow falls
@@ -46,23 +47,34 @@ function LightIcon({ azimuthDeg, elevationDeg }: Pick<ShadowSettings, "azimuthDe
   );
 }
 
-const sameAngle = (a: ShadowSettings, b: ShadowPreset) => a.azimuthDeg === b.azimuthDeg && a.elevationDeg === b.elevationDeg;
+export const sameAngle = (a: ShadowSettings, b: Pick<ShadowSettings, "azimuthDeg" | "elevationDeg">) => a.azimuthDeg === b.azimuthDeg && a.elevationDeg === b.elevationDeg;
 
-/** Shadow tool above the camera-view button. Its controls use the same sequential strip motion as camera quick views. */
-export function ShadowTool({ viewRef }: { viewRef: RefObject<CartonViewHandle | null> }) {
-  const { box, open, shown, toggle } = useStrip(shadowPresets.length + 2);
-  const [shadow, setShadow] = useState<ShadowSettings>({ on: false, ...DEFAULT_SHADOW });
+interface Props {
+  viewRef: RefObject<CartonViewHandle | null>;
+  corner: SceneCorner;
+  /** How many tools stand between this one and the corner. */
+  row: number;
+  startOpen: boolean;
+  /** The shadow a view opens with. */
+  start: ShadowSettings;
+  /** `start` is being changed (the settings page): show it when the view has it. */
+  follow: boolean;
+}
+
+/** Shadow tool of a 3D view (scene-tools.tsx). Its controls use the same sequential strip motion as camera quick views. */
+export function ShadowTool({ viewRef, corner, row, startOpen, start, follow }: Props) {
+  const { box, open, shown, toggle } = useStrip(shadowPresets.length + 2, startOpen);
+  const [shadow, setShadow] = useState(start);
   const [custom, setCustom] = useState(false);
-  const bottom = useCanvasBottom(box, 1);
-  const above = useCanvasBottom(box, 2);
 
+  const again = follow ? start : null;
   useEffect(() => {
     const id = requestAnimationFrame(() => {
       const current = viewRef.current?.getShadow();
       if (current) setShadow(current);
     });
     return () => cancelAnimationFrame(id);
-  }, [viewRef]);
+  }, [viewRef, again]);
 
   const update = (patch: Partial<ShadowSettings>) => {
     const view = viewRef.current;
@@ -72,20 +84,19 @@ export function ShadowTool({ viewRef }: { viewRef: RefObject<CartonViewHandle | 
   };
 
   return (
-    <div ref={box}>
+    <div ref={box} className="relative">
       <button
         type="button"
         aria-label="Shadow controls"
         aria-expanded={open}
         data-tip="Shadow controls"
         onClick={() => toggle(!open)}
-        style={{ bottom, left: toolPlace(0) }}
-        className={`absolute z-10 ${toolButton(open)}`}
+        className={toolButton(open)}
       >
         <Sun className={toolIcon} aria-hidden />
       </button>
       {shown ? (
-        <div role="group" aria-label="Shadow controls" aria-hidden={!open} inert={!open} style={{ bottom }} className={stripFrame(open)}>
+        <div role="group" aria-label="Shadow controls" aria-hidden={!open} inert={!open} className={stripFrame(open, corner)}>
           <button
             type="button"
             aria-label={shadow.on ? "Hide shadow" : "Show shadow"}
@@ -129,18 +140,15 @@ export function ShadowTool({ viewRef }: { viewRef: RefObject<CartonViewHandle | 
           </button>
         </div>
       ) : null}
-      {open && custom ? <GlobalLightPanel shadow={shadow} bottom={above} onChange={update} /> : null}
+      {open && custom ? <GlobalLightPanel shadow={shadow} start={start} corner={corner} row={row} onChange={update} /> : null}
     </div>
   );
 }
 
 const round = (n: number) => Math.round(n);
 
-/**
- * Photoshop-style "Global light": the angle the light comes from (a dial you drag, or type), its height, and how dark and how soft the shadow is.
- * The dial is the floor seen from above, the box in the middle and the front of the box at the bottom.
- */
-function GlobalLightPanel({ shadow, bottom, onChange }: { shadow: ShadowSettings; bottom: string; onChange: (patch: Partial<ShadowSettings>) => void }) {
+/** The light in numbers: the angle it comes from (a dial you drag, or type), its height, and how dark and how soft the shadow is. Changing one switches the shadow on. */
+export function LightFields({ shadow, onChange }: { shadow: ShadowSettings; onChange: (patch: Partial<ShadowSettings>) => void }) {
   const R = 20;
   const az = (shadow.azimuthDeg * Math.PI) / 180;
   const dial = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -151,18 +159,12 @@ function GlobalLightPanel({ shadow, bottom, onChange }: { shadow: ShadowSettings
     onChange({ on: true, azimuthDeg: round((Math.atan2(dx, dy) * 180) / Math.PI) });
   };
   const rows: { key: "elevationDeg" | "strength" | "softness"; label: string; min: number; max: number; unit: string; scale: number }[] = [
-    { key: "elevationDeg", label: "Height", min: 5, max: 88, unit: "°", scale: 1 },
+    { key: "elevationDeg", label: "Height", ...LIGHT_HEIGHT, unit: "°", scale: 1 },
     { key: "strength", label: "Darkness", min: 0, max: 100, unit: "%", scale: 100 },
     { key: "softness", label: "Softness", min: 0, max: 100, unit: "%", scale: 100 },
   ];
   return (
-    <div role="group" aria-label="Global light" style={{ bottom, left: toolPlace(1), maxWidth: `calc(100% - ${toolPlace(1)} - var(--tool-gap))`, maxHeight: `calc(100% - ${bottom} - var(--tool-gap))` }} className="absolute z-20 w-64 overflow-y-auto rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur">
-      <div className="mb-2 flex items-center justify-between">
-        <span className="font-medium">Global light</span>
-        <button type="button" className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => onChange({ on: true, ...DEFAULT_SHADOW })}>
-          Reset
-        </button>
-      </div>
+    <>
       <div className="mb-2 flex items-center gap-3">
         <div
           role="slider"
@@ -229,6 +231,29 @@ function GlobalLightPanel({ shadow, bottom, onChange }: { shadow: ShadowSettings
           );
         })}
       </div>
+    </>
+  );
+}
+
+/**
+ * Photoshop-style "Global light": the light by hand, in a panel beside the strip (above it at the bottom of the picture, else below).
+ * The dial is the floor seen from above, the box in the middle and the front of the box at the bottom.
+ */
+function GlobalLightPanel({ shadow, start, corner, row, onChange }: { shadow: ShadowSettings; start: ShadowSettings; corner: SceneCorner; row: number; onChange: (patch: Partial<ShadowSettings>) => void }) {
+  return (
+    <div
+      role="group"
+      aria-label="Global light"
+      style={{ maxHeight: `calc(100cqh - ${toolPlace(row + 1)} - var(--tool-gap))` }}
+      className={`absolute z-20 w-64 max-w-[calc(100cqw-var(--tool)-3*var(--tool-gap))] overflow-y-auto rounded-lg border bg-background/95 p-3 text-xs shadow-lg backdrop-blur ${beside(corner)} ${atBottom(corner) ? "bottom-[calc(100%+var(--tool-gap))]" : "top-[calc(100%+var(--tool-gap))]"}`}
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <span className="font-medium">Global light</span>
+        <button type="button" className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => onChange({ ...start, on: true })}>
+          Reset
+        </button>
+      </div>
+      <LightFields shadow={shadow} onChange={onChange} />
     </div>
   );
 }

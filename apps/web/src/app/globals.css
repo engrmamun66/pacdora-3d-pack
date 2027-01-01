@@ -312,11 +312,12 @@ dialog.drop-dialog[open]::backdrop {
 [data-tools="62.5"] ~ * { --tool-scale: 0.625; }
 /* A finger needs at least 24 px. */
 @media (pointer: coarse) { [data-tools="62.5"] ~ * { --tool-scale: 0.75; } }
-/* Camera views strip: the frame opens to the right and the icons slide in one by one. */
-@keyframes cv-open { from { clip-path: inset(0 100% 0 0 round 0.5rem); } to { clip-path: inset(0 0 0 0 round 0.5rem); } }
-@keyframes cv-item { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes cv-close { from { clip-path: inset(0 0 0 0 round 0.5rem); } to { clip-path: inset(0 100% 0 0 round 0.5rem); } }
-@keyframes cv-item-out { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-14px); } }
+/* Strip of a 3D tool (viewer3d/strip.tsx): the frame opens away from its icon and the items slide in one by one; `cv-from-right` is the mirror image, for an icon at the right edge. */
+.cv-from-right { --cv-shut: inset(0 0 0 100% round 0.5rem); --cv-slide: 14px; }
+@keyframes cv-open { from { clip-path: var(--cv-shut, inset(0 100% 0 0 round 0.5rem)); } to { clip-path: inset(0 0 0 0 round 0.5rem); } }
+@keyframes cv-item { from { opacity: 0; transform: translateX(var(--cv-slide, -14px)); } to { opacity: 1; transform: translateX(0); } }
+@keyframes cv-close { from { clip-path: inset(0 0 0 0 round 0.5rem); } to { clip-path: var(--cv-shut, inset(0 100% 0 0 round 0.5rem)); } }
+@keyframes cv-item-out { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(var(--cv-slide, -14px)); } }
 .cv-strip-out { animation: cv-close 320ms cubic-bezier(0.5, 0, 0.75, 0) 400ms both; pointer-events: none; }
 .cv-item-out { animation: cv-item-out 200ms cubic-bezier(0.5, 0, 0.75, 0) both; }
 .cv-strip { animation: cv-open 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }

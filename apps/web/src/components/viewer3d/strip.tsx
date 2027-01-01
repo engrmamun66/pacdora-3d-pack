@@ -1,19 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { toolPlace } from "./tool-look";
+import type { SceneCorner } from "@/lib/scene-tools";
 
 /**
- * Shared by the tools in the bottom left corner of a 3D view (Camera view, Shadow): each is an icon that expands a strip
- * to its right, the items sliding in one by one, and out again in reverse when it closes (`cv-*` classes in globals.css).
- * The parent must be `relative` and hold the 3D canvas.
+ * Shared by the tools of a 3D view that open a strip (Camera view, Shadow): each is an icon that expands a strip beside it, towards
+ * the middle of the picture, the items sliding in one by one, and out again in reverse when it closes (`cv-*` classes in globals.css).
+ * The icon and its strip stand in a `relative` box inside SceneTools, which is the container the strip measures itself against.
  */
 
 /** How long closing takes for a strip of `count` items (the last item leaves first, then the frame closes). Keep in step with globals.css. */
 export const stripCloseMs = (count: number) => count * 40 + 360;
 
-/** The CSS `bottom` of the tool `rows` places above the bottom edge of the 3D canvas (0 = in the corner): a control bar under the picture is skipped. */
-export function useCanvasBottom(box: React.RefObject<HTMLElement | null>, rows: number): string {
+/** How far (px) the 3D canvas ends above the bottom of the parent of `box`: the height of a control bar under the picture. */
+export function useCanvasBottom(box: React.RefObject<HTMLElement | null>): number {
   const [bottom, setBottom] = useState(0);
   useEffect(() => {
     // The canvas is added by the 3D view's own effect, which runs before this one (it comes first in the parent).
@@ -27,17 +27,18 @@ export function useCanvasBottom(box: React.RefObject<HTMLElement | null>, rows: 
     ro.observe(canvas);
     return () => ro.disconnect();
   }, [box]);
-  return `calc(${bottom}px + ${toolPlace(rows)})`;
+  return bottom;
 }
 
 /**
  * Open / closed state of such a strip. `open` is what the user wants; `shown` keeps the strip on screen while it plays its closing
- * motion. A click outside (or Escape) closes it, so opening one tool closes the other.
+ * motion. A click outside (or Escape) closes it, so opening one tool closes the other; one that is open from the start (`startOpen`)
+ * closes only with its button.
  */
-export function useStrip(count: number) {
+export function useStrip(count: number, startOpen = false) {
   const box = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [shown, setShown] = useState(false);
+  const [open, setOpen] = useState(startOpen);
+  const [shown, setShown] = useState(startOpen);
   const timer = useRef<number | null>(null);
   const closeMs = stripCloseMs(count);
   const toggle = useCallback(
@@ -61,7 +62,7 @@ export function useStrip(count: number) {
     [],
   );
   useEffect(() => {
-    if (!open) return;
+    if (!open || startOpen) return;
     const away = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) toggle(false);
     };
@@ -76,14 +77,24 @@ export function useStrip(count: number) {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("keydown", esc, true);
     };
-  }, [open, toggle]);
+  }, [open, startOpen, toggle]);
   return { box, open, shown, toggle };
 }
 
-/** Class and animation delay of item `i` of `count`: in from the left one by one while opening, out last-first while closing. */
+/** Class and animation delay of item `i` of `count`: in from the side of the icon one by one while opening, out last-first while closing. */
 export function stripItem(open: boolean, i: number, count: number): { className: string; style: CSSProperties } {
   return { className: open ? "cv-item" : "cv-item-out", style: { animationDelay: open ? `${80 + i * 55}ms` : `${(count - 1 - i) * 40}ms` } };
 }
 
-/** The frame of the strip: classes for its opening / closing motion. */
-export const stripFrame = (open: boolean) => `${open ? "cv-strip" : "cv-strip-out"} absolute left-[calc(var(--tool)+2*var(--tool-gap))] z-20 flex max-w-[calc(100%-var(--tool)-3*var(--tool-gap))] items-center gap-0.5 overflow-x-auto rounded-lg border bg-background/95 p-0.5 shadow-lg backdrop-blur`;
+export const atRight = (corner: SceneCorner) => corner.endsWith("right");
+export const atBottom = (corner: SceneCorner) => corner.startsWith("bottom");
+
+/** Beside the icon, on the side of the middle of the picture. */
+export const beside = (corner: SceneCorner) => (atRight(corner) ? "right-[calc(100%+var(--tool-gap))]" : "left-[calc(100%+var(--tool-gap))]");
+
+/**
+ * The frame of the strip: where it stands, and the classes for its opening / closing motion. The first item is the one next to the icon.
+ * It leaves the corner on the other side free; on a narrow picture it scrolls.
+ */
+export const stripFrame = (open: boolean, corner: SceneCorner) =>
+  `${open ? "cv-strip" : "cv-strip-out"} ${atRight(corner) ? "cv-from-right flex-row-reverse" : ""} absolute ${beside(corner)} ${atBottom(corner) ? "bottom-0" : "top-0"} z-20 flex w-max max-w-[calc(100cqw-2*var(--tool)-4*var(--tool-gap))] items-center gap-0.5 overflow-x-auto rounded-lg border bg-background/95 p-0.5 shadow-lg backdrop-blur`;

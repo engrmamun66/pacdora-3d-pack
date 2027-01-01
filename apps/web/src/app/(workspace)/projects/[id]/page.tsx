@@ -5,6 +5,8 @@ import { requireUser } from "@/server/session";
 import { getProject, getSaveAsOptions } from "@/server/projects";
 import { SessionGuardHost } from "@/components/auth/session-guard-host";
 import { DielineWorkspace } from "@/components/dielines/workspace";
+import { SceneAudience } from "@/components/viewer3d/scene-tools-provider";
+import { sceneAudience } from "@/server/scene-tools";
 import { getWatermark } from "@/server/site-settings";
 import { IMPORTED_GENERATOR_ID, type WindowSpec } from "@packaging/dieline-engine";
 import { loadImportedSource } from "@/server/imported-templates";
@@ -26,7 +28,7 @@ async function ProjectView({ params, searchParams }: { params: PageProps<"/proje
     return <p className="p-6 text-destructive">The template this project was made from is no longer available.</p>;
   }
   return (
-    <>
+    <SceneAudience is={await sceneAudience()}>
     <SessionGuardHost email={user.email} />
     <DielineWorkspace
       mode={{ kind: "edit", projectId: project.id }}
@@ -47,7 +49,7 @@ async function ProjectView({ params, searchParams }: { params: PageProps<"/proje
       saveOptions={await getSaveAsOptions(user.id, project.id)}
       adminLinks={await getAdminTemplateLinks(project.doc.template.presetId)}
     />
-    </>
+    </SceneAudience>
   );
 }
 

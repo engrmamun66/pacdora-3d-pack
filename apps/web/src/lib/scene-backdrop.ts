@@ -16,7 +16,7 @@ export type SceneBackdrop = z.output<typeof sceneBackdropSchema>;
 
 export const SCENE_THEMES = ["light", "dark"] as const;
 export type SceneTheme = (typeof SCENE_THEMES)[number];
-/** What a visitor sees until they press the sun / moon button. */
+/** The theme the settings page opens with. What visitors start with is a setting of its own (lib/scene-tools.ts). */
 export const DEFAULT_SCENE_THEME: SceneTheme = "dark";
 
 /** The background of each theme: what is stored. */

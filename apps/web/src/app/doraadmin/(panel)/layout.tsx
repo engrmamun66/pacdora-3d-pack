@@ -9,6 +9,7 @@ import { requireSuperAdmin } from "@/server/admin";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { getSiteIdentity } from "@/server/site-identity";
+import { SceneAudience } from "@/components/viewer3d/scene-tools-provider";
 
 /** Every admin page reads the signed-in session, so it can never be part of a static shell: allow it to block (silences the dev-only "blocking route" insight). */
 export const instant = false;
@@ -52,7 +53,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         </Suspense>
       }
     >
-      <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted" />}>{children}</Suspense>
+      <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-muted" />}>
+        <SceneAudience is="admin">{children}</SceneAudience>
+      </Suspense>
     </AdminShell>
   );
 }

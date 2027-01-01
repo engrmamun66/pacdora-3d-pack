@@ -7,8 +7,7 @@ import type { Artwork, ProjectDoc } from "@packaging/schema";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import type { ViewSettings } from "@/lib/view-settings";
 import { CartonView, type CartonViewHandle } from "./carton-view";
-import { GridToggle } from "./grid-toggle";
-import { RotationControls } from "./rotation-controls";
+import { SceneTools } from "./scene-tools";
 import { RangeSlider } from "@/components/ui/range-slider";
 import { boardColors, boardOf, wrapOf } from "@/lib/board-look";
 import { paperUnder } from "./paper";
@@ -132,8 +131,7 @@ export function Preview3D({
         autoFocus={autoFocus}
         {...(onPanelHover ? { onPanelHover } : {})}
       />
-      <GridToggle viewRef={inner} />
-      <RotationControls viewRef={inner} />
+      <SceneTools viewRef={inner} />
       {projectId ? <CaptureBar projectId={projectId} viewRef={inner} layouts={layouts} layoutId={layoutId} onLayout={onLayoutId} progress={progress} onProgress={range.setProgress} {...(beforeCapture ? { beforeShot: beforeCapture } : {})} /> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-background px-3 py-2 text-xs">
         {placing !== null && hasSharedPage ? (

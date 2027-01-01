@@ -5,6 +5,8 @@ import { z } from "zod";
 import { IMPORTED_GENERATOR_ID, getGenerator, getPreset } from "@packaging/dieline-engine";
 import { SessionGuardHost } from "@/components/auth/session-guard-host";
 import { DielineWorkspace } from "@/components/dielines/workspace";
+import { SceneAudience } from "@/components/viewer3d/scene-tools-provider";
+import { sceneAudience } from "@/server/scene-tools";
 import { getWatermark } from "@/server/site-settings";
 import { getAdminTemplateLinks } from "@/server/admin";
 import { getSession } from "@/server/session";
@@ -54,7 +56,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
     if (!imported) notFound();
     const startParams = importedStartParams(imported.flat, imported.fold, imported.boxMaterial);
     return (
-      <>
+      <SceneAudience is={await sceneAudience()}>
       {user ? <SessionGuardHost email={user.email} /> : null}
       <DielineWorkspace
         mode={{ kind: "create", presetId: row.id }}
@@ -76,7 +78,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
         saveOptions={saveOptions}
         adminLinks={adminLinks}
       />
-      </>
+      </SceneAudience>
     );
   }
 
@@ -85,7 +87,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
   if (row.source !== "builtin" || !preset) notFound();
   const prefill = readPrefill((await searchParams).p, getGenerator(preset.generatorId).schemaKeys);
   return (
-    <>
+    <SceneAudience is={await sceneAudience()}>
     {user ? <SessionGuardHost email={user.email} /> : null}
     <DielineWorkspace
       mode={{ kind: "create", presetId: preset.id }}
@@ -104,7 +106,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
       saveOptions={saveOptions}
       adminLinks={adminLinks}
     />
-    </>
+    </SceneAudience>
   );
 }
 

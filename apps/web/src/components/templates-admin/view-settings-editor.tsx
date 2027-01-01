@@ -10,8 +10,7 @@ import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/templat
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
-import { AutoFocusCorner } from "@/components/viewer3d/auto-focus-toggle";
-import { GridToggle } from "@/components/viewer3d/grid-toggle";
+import { SceneTools } from "@/components/viewer3d/scene-tools";
 import { paperUnder } from "@/components/viewer3d/paper";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { useSceneTheme } from "@/components/viewer3d/scene-theme";
@@ -229,8 +228,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
                 setToSave(ref.current?.getStartView() ?? v);
               }}
             />
-            <GridToggle viewRef={ref} />
-            <AutoFocusCorner />
+            <SceneTools viewRef={ref} without={["rotate"]} />
           </div>
           <div className="flex items-center gap-3 border-t px-3 py-2 text-sm">
             {rigid ? (

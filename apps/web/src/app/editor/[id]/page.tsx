@@ -11,6 +11,8 @@ import { IMPORTED_GENERATOR_ID, type WindowSpec } from "@packaging/dieline-engin
 import { loadImportedSource } from "@/server/imported-templates";
 import { readViewSettings } from "@/lib/view-settings";
 import { firstSetsFirst } from "@/lib/artwork-meta";
+import { SceneAudience } from "@/components/viewer3d/scene-tools-provider";
+import { sceneAudience } from "@/server/scene-tools";
 import { getWatermark } from "@/server/site-settings";
 import { listLayouts } from "@/server/layouts";
 import { ensureLinks } from "@/server/portal";
@@ -54,7 +56,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
     storeSlugs([user.id]),
   ]);
   return (
-    <>
+    <SceneAudience is={await sceneAudience()}>
     <SessionGuardHost email={user.email} />
     <EditorLoader
       projectId={project.id}
@@ -79,7 +81,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
       firstLayout={project.doc.firstLayout ?? null}
       previewLink={allLink && !embedded ? { path: portalTemplate(names.get(user.id) ?? allLink.hash, null, templateHash(project.id)), active: allLink.active && !offLink } : null}
     />
-    </>
+    </SceneAudience>
   );
 }
 

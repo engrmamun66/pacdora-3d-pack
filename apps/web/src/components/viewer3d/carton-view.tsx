@@ -14,9 +14,11 @@ import { PLAIN_PAPER, type PaperPattern } from "@/lib/paper-patterns";
 import { FoldMarks } from "./fold-marks";
 import { fluteEdge, flutePitch, paintPaper, paperRelief, reliefKey } from "./paper";
 import { aimFillLights, ContactShadow, fillLights, fitShadow, FloorShadow, type FloorWeights, studioBackdrop, studioEnvironment } from "./studio";
-import { onSceneTheme, sceneTheme } from "./scene-theme";
+import { useSceneTheme } from "./scene-theme";
 import { toolPercent } from "./tool-look";
 import { isTyping } from "@/lib/shortcut-target";
+import { useSceneToolSettings } from "./scene-tools-provider";
+import { changedShadow, DEFAULT_SHADOW, type ShadowSettings } from "@/lib/scene-tools";
 import { viewKeys, zoomAmounts, zoomEase, zoomKey, type KeyView } from "./view-keys";
 
 /**
@@ -127,7 +129,7 @@ export interface CartonViewProps {
   iconLight?: boolean;
   /** Cast shadows. Read once, when the view is created. Default on. */
   shadows?: boolean;
-  /** Draw the shadow from the start. Read once, when the view is created. Default off: the shadow tool switches it on. */
+  /** Draw the shadow from the start, with the usual light. Read once, when the view is created. Left out: the light and the shadow of Settings > 3D view. */
   shadowOn?: boolean;
   /** Size (mm) the camera is framed for, instead of the folded carton's size. Use it when the fold animation opens the sheet wide. */
   frameMm?: number;
@@ -162,20 +164,6 @@ export interface Rotation {
 }
 
 /** The shadow of the box on the floor: whether it is drawn, which way the light comes from, how high it stands, how dark and how soft the shadow is. */
-export interface ShadowSettings {
-  on: boolean;
-  /** Direction the light comes from, in degrees around the box (0 = the front, + = from the right side). */
-  azimuthDeg: number;
-  /** Height of the light above the floor, in degrees (90 = straight above, low = long shadow). */
-  elevationDeg: number;
-  /** Darkness of the shadow, 0 to 1. */
-  strength: number;
-  /** How soft the edge of the shadow is, 0 (crisp) to 1 (very soft). */
-  softness: number;
-}
-
-/** What a view starts with: the light from the front left, high, so the two walls seen from the usual corner differ clearly. The shadow itself starts off (`shadowOn`). */
-export const DEFAULT_SHADOW: Omit<ShadowSettings, "on"> = { azimuthDeg: -26, elevationDeg: 50, strength: 0.16, softness: 0.5 };
 
 /** What the sizes tool shows: the whole box (each part), the size of every panel, or both, in this unit. */
 export interface DimensionConfig {
@@ -272,7 +260,7 @@ const FLOOR = 0.5;
 
 /** Interactive 3D carton built from the engine's fold tree (three.js, no React renderer). */
 export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function CartonView(
-  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn = false, frameMm, rotateOnly = false, initialView = null, holdView = false, autoFocus = false, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
+  { geo, layout = null, texture, textureRect, insideArt = null, progress, onlyHinges = null, onlyParts = null, outsideColor, insideColor, thickness = 0, watermark = null, paper = PLAIN_PAPER, boardEdge, backdrop = "studio", className, autoRotate = false, transparent = false, iconLight = false, shadows = true, shadowOn, frameMm, rotateOnly = false, initialView = null, holdView = false, autoFocus = false, onViewChange, onUserView, onReady, onPanelHover, onPanelClick, onPanelDoubleClick },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -356,7 +344,11 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   const shadowReach = useRef(100);
   /** What throws a shadow on the floor: the boxes, the space they fill, its size and how strongly each piece counts. `drawn`: its contact shadow is up to date. */
   const onFloor = useRef<{ boxes: THREE.Object3D[]; whole: THREE.Box3; r: number; weights: FloorWeights; drawn: boolean } | null>(null);
-  const shadowCfg = useRef<ShadowSettings>({ on: shadows && shadowOn, ...DEFAULT_SHADOW });
+  const siteShadow = useSceneToolSettings().shadow;
+  const theme = useSceneTheme();
+  const themeRef = useRef(theme);
+  const repaintTheme = useRef(() => {});
+  const shadowCfg = useRef<ShadowSettings>(shadows && shadowOn === undefined ? siteShadow : { on: shadows && shadowOn === true, ...DEFAULT_SHADOW });
   const gridObj = useRef<THREE.GridHelper | null>(null);
   const gridOn = useRef(false);
   const keepView = useRef(false);
@@ -477,7 +469,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
   };
 
   /** The background behind this view: light or dark. */
-  const themeNow = () => (backdropAtStart.current === "plain" ? "light" : sceneTheme());
+  const themeNow = () => (backdropAtStart.current === "plain" ? "light" : themeRef.current);
 
   /** (Re)build the floor grid, or remove it. Cells are round millimetre sizes, so they read as a scale. */
   const rebuildGrid = () => {
@@ -1546,14 +1538,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     isGridVisible: () => gridOn.current,
     getShadow: () => ({ ...shadowCfg.current }),
     setShadow: (patch) => {
-      const c = shadowCfg.current;
-      shadowCfg.current = {
-        on: patch.on ?? c.on,
-        azimuthDeg: patch.azimuthDeg === undefined ? c.azimuthDeg : ((((patch.azimuthDeg + 180) % 360) + 360) % 360) - 180,
-        elevationDeg: patch.elevationDeg === undefined ? c.elevationDeg : Math.max(5, Math.min(88, patch.elevationDeg)),
-        strength: patch.strength === undefined ? c.strength : Math.max(0, Math.min(1, patch.strength)),
-        softness: patch.softness === undefined ? c.softness : Math.max(0, Math.min(1, patch.softness)),
-      };
+      shadowCfg.current = changedShadow(shadowCfg.current, patch);
       applyShadow();
     },
     setKeepView: (on) => {
@@ -1688,18 +1673,17 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
     const paintBackdrop = () => {
       if (transparentAtStart.current) return;
       backdropTex?.dispose();
-      backdropTex = backdropAtStart.current === "studio" ? studioBackdrop(el, sceneTheme()) : null;
+      backdropTex = backdropAtStart.current === "studio" ? studioBackdrop(el, themeNow()) : null;
       scene.background = backdropTex ?? new THREE.Color(0xf4f4f2);
     };
     paintBackdrop();
-    // The sun / moon button changes every view on the page at once; the next frame shows it.
-    const stopTheme = onSceneTheme(() => {
+    repaintTheme.current = () => {
       paintBackdrop();
       rebuildGrid();
       dimGroup.current?.traverse((o) => {
         if (o.name === "outside-sizes") ((o as THREE.LineSegments).material as THREE.LineBasicMaterial).color.setHex(SIZE_LINES[themeNow()]);
       });
-    });
+    };
     const camera = new THREE.PerspectiveCamera(35, 1, 1, 5000);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -1885,7 +1869,6 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       renderer.render(scene, camera);
     });
     return () => {
-      stopTheme();
       stopKeys?.();
       ro.disconnect();
       cancelAnimationFrame(hoverFrame);
@@ -1931,10 +1914,18 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       renderer.domElement.remove();
       three.current = null;
       lastGeo.current = null;
+      repaintTheme.current = () => {};
     };
     // getView, rebuildGrid and themeNow only read refs and three.current, so the first render's copies stay correct.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The sun / moon button changes every view on the page at once; the next frame shows it.
+  useEffect(() => {
+    if (themeRef.current === theme) return;
+    themeRef.current = theme;
+    repaintTheme.current();
+  }, [theme]);
 
   useEffect(() => {
     const c = three.current?.controls;
