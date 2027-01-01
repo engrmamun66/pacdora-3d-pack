@@ -109,21 +109,22 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
         <DimensionTool viewRef={view} background={!backgroundUrl} />
         {foldable ? <AutoFocusCorner /> : null}
       </div>
+      {/* The slider stands in the middle, where the hand is; on phones it has a line of its own. */}
       <div className="flex flex-wrap items-center gap-3 border-t bg-background/80 px-3 py-2 text-xs">
         {foldable ? (
-          <>
-            <label className="flex items-center gap-2">
-              {what}
-              <RangeSlider min={0} max={100} value={percent} aria-label={`${what} amount`} onChange={(e) => setPercent(Number(e.target.value))} />
-              <span className="w-8 tabular-nums">{percent}%</span>
-            </label>
-            <button type="button" onClick={() => play()} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><Play className="size-3" aria-hidden /> {only ? "Place" : "Fold"}</button>
-          </>
+          <button type="button" onClick={() => play()} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><Play className="size-3" aria-hidden /> {only ? "Place" : "Fold"}</button>
         ) : (
           <span className="text-muted-foreground">This dieline is flat.</span>
         )}
         <button type="button" onClick={() => view.current?.resetView()} className="flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"><RotateCcw className="size-3" aria-hidden /> Reset view</button>
-        <span className="ml-auto text-muted-foreground">Drag to turn · scroll to zoom</span>
+        {foldable ? (
+          <label className="mx-auto flex max-w-80 flex-1 basis-52 items-center gap-2">
+            {what}
+            <RangeSlider min={0} max={100} value={percent} aria-label={`${what} amount`} className="min-w-0 flex-1" onChange={(e) => setPercent(Number(e.target.value))} />
+            <span className="w-8 tabular-nums">{percent}%</span>
+          </label>
+        ) : null}
+        <span className={`text-muted-foreground ${foldable ? "max-sm:hidden" : "ml-auto"}`}>Drag to turn · scroll to zoom</span>
       </div>
     </div>
   );
