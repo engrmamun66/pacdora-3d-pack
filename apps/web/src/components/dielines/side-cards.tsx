@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Box, Check, DraftingCompass, FileText, PenTool, Play, RotateCcw, Spline, type LucideIcon } from "lucide-react";
 import type { DielineGeometry, WatermarkSpec } from "@packaging/dieline-engine";
 import { ILLUSTRATOR_PROFILES } from "@packaging/render-print/profiles";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { boardLookOf } from "@/lib/board-look";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
+import { playMs, playPace } from "@/components/viewer3d/play-time";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
@@ -124,21 +125,28 @@ export function FoldPreview({
   const paper = usePaperPattern(materialId, pattern);
   const anim = useRef<number | null>(null);
   const autoFocus = useAutoFocus();
-  const glide = (from: number, to: number, ms: number) => {
+  const stop = () => {
     if (anim.current) cancelAnimationFrame(anim.current);
+    anim.current = null;
+  };
+  useEffect(() => () => {
+    if (anim.current) cancelAnimationFrame(anim.current); // put away while it plays: the fold amount lives on in the page
+  }, []);
+  const glide = (from: number, to: number, ms: number, pace = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)) => {
+    stop();
     let start: number | null = null;
     const step = (now: number) => {
       start ??= now;
       const t = Math.min(1, (now - start) / ms);
-      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      onProgress(from + (to - from) * e);
+      onProgress(from + (to - from) * pace(t));
       anim.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     anim.current = requestAnimationFrame(step);
   };
-  // With named stops there is more to see on the way (walls up, tray in, cover closed), so it takes longer.
-  const full = stops ? 4200 : 1800;
-  const play = () => glide(progress >= 0.99 ? 0 : progress, 1, full);
+  const play = () => {
+    const from = progress >= 0.99 ? 0 : progress;
+    glide(from, 1, playMs(geo.foldTree, from), playPace);
+  };
   return (
     <section aria-label="3D preview" className={`relative overflow-hidden rounded-2xl border bg-muted/40 ${large ? "flex min-h-0 flex-1 flex-col" : "shrink-0"}`}>
       <CartonView ref={viewRef} {...(onPanelHover ? { onPanelHover } : {})} className={large ? "min-h-0 w-full flex-1" : "h-56 w-full"} geo={geo} texture={null} textureRect={null} progress={progress} outsideColor={color} insideColor={look.inside} thickness={thickness} watermark={watermark} paper={paper} boardEdge={{ color: look.edge, flute: look.flute, wrapped }} initialView={initialView} autoFocus={autoFocus} {...(onReady ? { onReady } : {})} />
@@ -146,7 +154,7 @@ export function FoldPreview({
         {stops ? (
           <span role="group" aria-label="Show the box" className="flex rounded-md border p-0.5">
             {stops.map((s) => (
-              <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => glide(progress, s.at, Math.max(500, full * Math.abs(s.at - progress)))} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">
+              <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => glide(progress, s.at, Math.max(500, 4200 * Math.abs(s.at - progress)))} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">
                 {s.label}
               </button>
             ))}
@@ -160,7 +168,10 @@ export function FoldPreview({
             value={Math.round(progress * 100)}
             aria-label="Fold amount: open to closed"
             className="min-w-0 flex-1"
-            onChange={(e) => onProgress(Number(e.target.value) / 100)}
+            onChange={(e) => {
+              stop(); // the person takes over from the animation
+              onProgress(Number(e.target.value) / 100);
+            }}
           />
           {stops ? null : "Close"}
         </label>

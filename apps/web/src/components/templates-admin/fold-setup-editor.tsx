@@ -28,6 +28,7 @@ import { QUICK_SLIDE_MS, QuickSortBar } from "./quick-sort-bar";
 import { addToStep, dropStep, foldNote, moveChip, openStepAfter, removeChip, swapSteps, type QueuedLine } from "@/lib/quick-sort";
 import type { ViewSettings } from "@/lib/view-settings";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
+import { MIN_PLAY_MS, STEP_MS } from "@/components/viewer3d/play-time";
 import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
 import { pathData } from "@/lib/template-import";
@@ -718,9 +719,9 @@ export function FoldSetupEditor({
   const play = () => {
     if (anim.current) cancelAnimationFrame(anim.current);
     let start: number | null = null;
-    // 1.2 s a step. While only the lines being sorted fold, their steps are all there is to show.
+    // While only the lines being sorted fold, their steps are all there is to show.
     const count = strictHinges ? new Set(queue.map((q) => q.step)).size : !fold ? 1 : oneList ? assemblySteps(fold).length : stepCount(fold);
-    const total = Math.max(1500, 1200 * count);
+    const total = Math.max(MIN_PLAY_MS, STEP_MS * count);
     const step = (now: number) => {
       start ??= now;
       const t = Math.min(1, (now - start) / total);
@@ -1317,7 +1318,10 @@ export function FoldSetupEditor({
               ) : null}
               <label className="flex flex-1 items-center gap-2">
                 {boards ? null : "Open"}
-                <RangeSlider min={0} max={100} value={Math.round(progress * 100)} className="flex-1" aria-label="Fold amount: open to closed" onChange={(e) => setProgress(Number(e.target.value) / 100)} />
+                <RangeSlider min={0} max={100} value={Math.round(progress * 100)} className="flex-1" aria-label="Fold amount: open to closed" onChange={(e) => {
+                  if (anim.current) cancelAnimationFrame(anim.current); // the person takes over from the animation
+                  setProgress(Number(e.target.value) / 100);
+                }} />
                 {boards ? null : "Closed"}
               </label>
               <button type="button" aria-label="Play the fold step by step" className="grid size-7 place-items-center rounded-md border hover:bg-muted" onClick={play}><Play className="size-3.5" /></button>

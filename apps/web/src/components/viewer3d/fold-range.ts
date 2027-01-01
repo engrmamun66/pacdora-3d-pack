@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { placingStart, type DielineGeometry } from "@packaging/dieline-engine";
-
-/** How long the box takes to fold when it is played, and its pieces to go together, ms. */
-const PLAY_MS = 1800;
-const PLACE_MS = 2400;
+import { MIN_PLAY_MS, playMs, playPace } from "./play-time";
 
 /** A fold amount as the slider shows it (0 to 100) when it starts at `from` instead of at the flat sheet, and back. */
 export const foldPercent = (progress: number, from: number): number => Math.round(Math.min(1, Math.max(0, (progress - from) / (1 - from))) * 100);
@@ -44,11 +41,10 @@ export function useFoldRange(geo: DielineGeometry | null, placementOnly: boolean
   const play = (at = from) => {
     stop();
     const begin = performance.now();
-    const ms = at > 0 ? PLACE_MS : PLAY_MS;
+    const ms = geo ? playMs(geo.foldTree, at) : MIN_PLAY_MS;
     const step = (now: number) => {
       const t = Math.min(1, Math.max(0, (now - begin) / ms));
-      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      setChosen(at + (1 - at) * e);
+      setChosen(at + (1 - at) * playPace(t));
       anim.current = t < 1 ? requestAnimationFrame(step) : null;
     };
     anim.current = requestAnimationFrame(step);
