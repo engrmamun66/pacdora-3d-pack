@@ -28,6 +28,7 @@ import { QUICK_SLIDE_MS, QuickSortBar } from "./quick-sort-bar";
 import { addToStep, dropStep, foldNote, moveChip, openStepAfter, removeChip, swapSteps, type QueuedLine } from "@/lib/quick-sort";
 import type { ViewSettings } from "@/lib/view-settings";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
+import { FOLD_STEP, foldPercent, isAtFold } from "@/components/viewer3d/fold-range";
 import { MIN_PLAY_MS, STEP_MS } from "@/components/viewer3d/play-time";
 import { SceneTools } from "@/components/viewer3d/scene-tools";
 import { pathData } from "@/lib/template-import";
@@ -1318,13 +1319,13 @@ export function FoldSetupEditor({
               {geo.stops ? (
                 <span role="group" aria-label="Show the box" className="flex rounded-md border p-0.5">
                   {geo.stops.map((s) => (
-                    <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => foldTo(s.at)} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">{s.label}</button>
+                    <button key={s.label} type="button" aria-pressed={isAtFold(progress, s.at)} onClick={() => foldTo(s.at)} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">{s.label}</button>
                   ))}
                 </span>
               ) : null}
               <label className="flex flex-1 items-center gap-2">
                 {boards ? null : "Open"}
-                <RangeSlider min={0} max={100} value={Math.round(progress * 100)} className="flex-1" aria-label="Fold amount: open to closed" onChange={(e) => {
+                <RangeSlider min={0} max={100} step={FOLD_STEP} value={foldPercent(progress)} className="flex-1" aria-label="Fold amount: open to closed" onChange={(e) => {
                   if (anim.current) cancelAnimationFrame(anim.current); // the person takes over from the animation
                   setProgress(Number(e.target.value) / 100);
                 }} />

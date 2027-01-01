@@ -17,7 +17,7 @@ import { CaptureBar } from "./capture-bar";
 
 import type { RigidBox } from "@/lib/rigid-box";
 import { rigidPictures } from "@/lib/rigid-art";
-import { useFoldRange } from "./fold-range";
+import { FOLD_STEP, useFoldRange } from "./fold-range";
 import { useAutoFocus } from "./auto-focus";
 
 export type ThreeDSettings = ProjectDoc["threeD"];
@@ -73,7 +73,7 @@ export function Preview3D({
 }) {
   const [raster, setRaster] = useState<{ canvas: HTMLCanvasElement; inside?: HTMLCanvasElement; rect: RasterRect } | null>(null);
   const range = useFoldRange(rigid?.geo ?? geo, settings.placementOnly === true, settings.foldProgress);
-  const { progress, percent, only, placing } = range;
+  const { progress, percent, label, only, placing } = range;
   const localRef = useRef<CartonViewHandle>(null);
   const inner = viewRef ?? localRef;
   const board = useMemo(() => (rigid ? wrapOf(material) : boardOf(geo, material)), [geo, material, rigid]);
@@ -145,6 +145,7 @@ export function Preview3D({
           <RangeSlider
             min={0}
             max={100}
+            step={FOLD_STEP}
             value={percent}
             aria-label={`${what} amount`}
             className="fold-range min-w-0 flex-1"
@@ -153,7 +154,7 @@ export function Preview3D({
             onPointerUp={() => onSettings({ ...settings, foldProgress: progress })}
             onKeyUp={() => onSettings({ ...settings, foldProgress: progress })}
           />
-          <span className="w-9 rounded-md bg-muted px-1.5 py-0.5 text-center font-medium tabular-nums">{percent}%</span>
+          <span className="w-14 rounded-md bg-muted px-1.5 py-0.5 text-center font-medium tabular-nums">{label}</span>
         </label>
         <div className="flex items-center gap-1">
           <button type="button" data-tip={only ? "Play how the pieces go together" : "Play the folding animation"} className="flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 font-medium text-primary-foreground transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => range.play()}>

@@ -98,7 +98,7 @@ export function cameraToView(position: V3, target: V3, base: V3, size: number, p
     panX: round(dot(delta, right) / size, 4),
     panY: round(dot(delta, up) / size, 4),
     panZ: round(-dot(delta, d) / size, 4),
-    progress: round(Math.max(0, Math.min(1, progress)), 3),
+    progress: round(Math.max(0, Math.min(1, progress)), 4), // the fold slider has steps of 0.0025
   };
 }
 

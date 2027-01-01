@@ -7,6 +7,7 @@ import { ILLUSTRATOR_PROFILES } from "@packaging/render-print/profiles";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { boardLookOf } from "@/lib/board-look";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
+import { FOLD_STEP, foldPercent, isAtFold } from "@/components/viewer3d/fold-range";
 import { playMs, playPace } from "@/components/viewer3d/play-time";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { SceneTools } from "@/components/viewer3d/scene-tools";
@@ -153,7 +154,7 @@ export function FoldPreview({
         {stops ? (
           <span role="group" aria-label="Show the box" className="flex rounded-md border p-0.5">
             {stops.map((s) => (
-              <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => glide(progress, s.at, Math.max(500, 4200 * Math.abs(s.at - progress)))} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">
+              <button key={s.label} type="button" aria-pressed={isAtFold(progress, s.at)} onClick={() => glide(progress, s.at, Math.max(500, 4200 * Math.abs(s.at - progress)))} className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-pressed:bg-muted aria-pressed:text-foreground">
                 {s.label}
               </button>
             ))}
@@ -164,7 +165,8 @@ export function FoldPreview({
           <RangeSlider
             min={0}
             max={100}
-            value={Math.round(progress * 100)}
+            step={FOLD_STEP}
+            value={foldPercent(progress)}
             aria-label="Fold amount: open to closed"
             className="min-w-0 flex-1"
             onChange={(e) => {

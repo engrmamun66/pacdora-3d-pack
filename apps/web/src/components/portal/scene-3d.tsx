@@ -13,7 +13,7 @@ import { boardColors, boardOf, wrapOf } from "@/lib/board-look";
 import { rigidPictures } from "@/lib/rigid-art";
 import { rigidBoxOf } from "@/lib/rigid-box";
 import { importedGenerator } from "@/lib/split-sheet";
-import { useFoldRange } from "@/components/viewer3d/fold-range";
+import { FOLD_STEP, useFoldRange } from "@/components/viewer3d/fold-range";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
 import { renderArtwork, type RasterRect } from "@/components/editor/artwork-raster";
 import { setAssetUrlBase } from "@/components/editor/fabric-map";
@@ -73,7 +73,7 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
   }, [geo, rigid, scene, sheetColor, insideColor, paper, thickness]);
 
   // The Client can leave the folding out (a checkbox of the online design page): then the slider shows only how the folded pieces go together.
-  const { progress, percent, setPercent, only, play } = useFoldRange(rigid?.geo ?? geo, scene.threeD.placementOnly === true, scene.initialView?.progress ?? scene.threeD.foldProgress);
+  const { progress, percent, label, setPercent, only, play } = useFoldRange(rigid?.geo ?? geo, scene.threeD.placementOnly === true, scene.initialView?.progress ?? scene.threeD.foldProgress);
   const what = only ? "Placement" : "Fold";
   const autoFocus = useAutoFocus();
 
@@ -115,8 +115,8 @@ export function Scene3D({ userHash, scene, foldable, onFoldable, layout = null, 
         {foldable ? (
           <label className="mx-auto flex max-w-80 flex-1 basis-52 items-center gap-2">
             {what}
-            <RangeSlider min={0} max={100} value={percent} aria-label={`${what} amount`} className="min-w-0 flex-1" onChange={(e) => setPercent(Number(e.target.value))} />
-            <span className="w-8 tabular-nums">{percent}%</span>
+            <RangeSlider min={0} max={100} step={FOLD_STEP} value={percent} aria-label={`${what} amount`} className="min-w-0 flex-1" onChange={(e) => setPercent(Number(e.target.value))} />
+            <span className="w-11 tabular-nums">{label}</span>
           </label>
         ) : null}
         <span className={`text-muted-foreground ${foldable ? "max-sm:hidden" : "ml-auto"}`}>Drag to turn · scroll to zoom</span>

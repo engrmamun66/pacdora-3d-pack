@@ -10,6 +10,7 @@ import { saveTemplateView, type TemplateViewData } from "@/app/doraadmin/templat
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
 import { useAutoFocus } from "@/components/viewer3d/auto-focus";
+import { FOLD_STEP, foldPercent, isAtFold } from "@/components/viewer3d/fold-range";
 import { SceneTools } from "@/components/viewer3d/scene-tools";
 import { paperUnder } from "@/components/viewer3d/paper";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
@@ -45,8 +46,9 @@ function boxForViewData(data: TemplateViewData, windows: readonly WindowSpec[]):
 /** Size of the picture saved for the template list: portrait, because it fills the narrow right side of a card. */
 const PRODUCT_IMAGE = { width: 900, height: 1200 } as const;
 
+/** The same view to the eye. One step of the fold slider (0.0025) is a change. */
 const same = (a: ViewSettings | null, b: ViewSettings | null) =>
-  a === b || (a !== null && b !== null && (Object.keys(a) as (keyof ViewSettings)[]).every((k) => Math.abs(Number(a[k]) - Number(b[k])) < 0.011));
+  a === b || (a !== null && b !== null && (Object.keys(a) as (keyof ViewSettings)[]).every((k) => Math.abs(Number(a[k]) - Number(b[k])) < (k === "progress" ? 0.001 : 0.011)));
 
 /** What one click changes: degrees, box sizes (pan) and the zoom factor. */
 const STEP = { angle: 15, move: 0.1, zoom: 1.15 } as const;
@@ -234,14 +236,14 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             {rigid ? (
               <span role="group" aria-label="Show the box" className="flex shrink-0 rounded-md border p-0.5 text-xs">
                 {rigidStops(rigid).map((s) => (
-                  <button key={s.label} type="button" aria-pressed={Math.abs(progress - s.at) < 0.005} onClick={() => move({ progress: s.at })} className="rounded px-1.5 py-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground">
+                  <button key={s.label} type="button" aria-pressed={isAtFold(progress, s.at)} onClick={() => move({ progress: s.at })} className="rounded px-1.5 py-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground">
                     {s.label}
                   </button>
                 ))}
               </span>
             ) : <span className="text-muted-foreground">Folded</span>}
-            <RangeSlider min={0} max={100} value={Math.round(progress * 100)} aria-label="How far the box is folded" className="min-w-0 flex-1" onChange={(e) => move({ progress: Number(e.target.value) / 100 })} />
-            <span className="w-10 text-right text-xs tabular-nums">{Math.round(progress * 100)}%</span>
+            <RangeSlider min={0} max={100} step={FOLD_STEP} value={foldPercent(progress)} aria-label="How far the box is folded" className="min-w-0 flex-1" onChange={(e) => move({ progress: Number(e.target.value) / 100 })} />
+            <span className="w-12 text-right text-xs tabular-nums">{foldPercent(progress)}%</span>
           </div>
         </div>
 
