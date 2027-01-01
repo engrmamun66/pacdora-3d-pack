@@ -79,8 +79,9 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
         total={byStatus.reduce((n, g) => n + g._count._all, 0)}
       />
 
-      <TemplateBulk ids={rows.filter((t) => t.source === "svg").map((t) => t.id)}>
-      <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
+      <TemplateBulk ids={rows.filter((t) => t.source === "svg").map((t) => t.id)} pages={<Pagination page={page} size={size} total={total} noun="templates" link={link} floating />}>
+      {/* scroll-mb: what gets the focus by Tab is scrolled clear of the bars at the bottom of the window. */}
+      <div className="overflow-x-auto rounded-xl border bg-card shadow-xs sm:[&_:is(a,button,input,select)]:scroll-mb-32">
         <table className="w-full text-left text-sm">
           <thead className="border-b bg-muted/50 text-xs text-muted-foreground">
             <tr>
@@ -137,8 +138,6 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
         </table>
       </div>
       </TemplateBulk>
-
-      <Pagination page={page} size={size} total={total} noun="templates" link={link} />
     </div>
   );
 }

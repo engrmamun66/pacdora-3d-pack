@@ -9,12 +9,19 @@ import { notify } from "@/lib/notify";
 import { TEMPLATE_STATUSES, type TemplateStatus } from "@/lib/template-status";
 import { BulkSelect, useBulk } from "./bulk-select";
 
-/** Selection for the template list, with a bar that changes the status of the picked templates or exports them. */
-export function TemplateBulk({ ids, children }: { ids: string[]; children: ReactNode }) {
+/**
+ * Selection for the template list, with a bar that changes the status of the picked templates or exports them. That bar and the page numbers
+ * (`pages`) stay at the bottom of the window while the list scrolls, one above the other; on phones only the bar does, for lack of room.
+ */
+export function TemplateBulk({ ids, pages, children }: { ids: string[]; pages: ReactNode; children: ReactNode }) {
   return (
     <BulkSelect ids={ids}>
       {children}
-      <BulkBar />
+      {/* The strip under the bars hides the rows that would show between them and the edge of the window. */}
+      <div className="pointer-events-none sticky bottom-3 z-20 flex flex-col gap-2 *:pointer-events-auto sm:after:absolute sm:after:inset-x-0 sm:after:top-full sm:after:h-3 sm:after:bg-background empty:hidden max-sm:contents">
+        <BulkBar />
+        {pages}
+      </div>
     </BulkSelect>
   );
 }
@@ -38,7 +45,7 @@ function BulkBar() {
       }
     });
   return (
-    <div role="region" aria-label="Bulk actions" className="sticky bottom-3 z-20 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-xl border border-t-[#444444] bg-card px-3 py-2 shadow-[0_-6px_20px_-4px_rgba(0,0,0,0.28)]">
+    <div role="region" aria-label="Bulk actions" className="mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-xl border border-t-[#444444] bg-card px-3 py-2 shadow-[0_-6px_20px_-4px_rgba(0,0,0,0.28)] max-sm:sticky max-sm:bottom-3 max-sm:z-20">
       <span className="text-sm font-medium tabular-nums" aria-live="polite">{selected.size} selected</span>
       <DropdownMenu>
         <DropdownMenuTrigger disabled={pending} className="flex h-8 items-center gap-1.5 rounded-lg border bg-background px-3 text-[0.8rem] font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50">
