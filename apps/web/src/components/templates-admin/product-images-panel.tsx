@@ -88,13 +88,13 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
     onArtwork(w.artwork);
     onArtworkFit(w.fit);
   };
-  /** Only on the box, not saved. Size and place belong to the picture: another one starts by covering the box (the server saves that too). */
-  const tryOn = (a: ArtworkChoice | null, before: Worn) => wear(a?.id === before.artwork?.id ? before : { artwork: a, fit: NORMAL_FIT });
+  /** Only on the box, not saved. A picture from the list starts by covering the box; the next and previous one lie as the one before did. */
+  const tryOn = (a: ArtworkChoice | null, before: Worn, fit: ArtworkFit = NORMAL_FIT) => wear(a?.id === before.artwork?.id ? before : { artwork: a, fit });
   /** Save what the box wears now; if that fails, what it wore before comes back. Says whether it is saved. */
-  const keep = async (a: ArtworkChoice | null, before: Worn): Promise<boolean> => {
+  const keep = async (a: ArtworkChoice | null, before: Worn, fit: ArtworkFit = NORMAL_FIT): Promise<boolean> => {
     if (a?.id === before.artwork?.id) return true;
-    savedFit.current = NORMAL_FIT;
-    const r = await saveProductArtwork(slug, a?.id ?? null).catch(() => ({ ok: false, message: "Could not save the artwork. Please try again." }));
+    savedFit.current = fit;
+    const r = await saveProductArtwork(slug, a?.id ?? null, fit).catch(() => ({ ok: false, message: "Could not save the artwork. Please try again." }));
     if (r.ok) return true;
     wear(before);
     savedFit.current = before.fit;
@@ -102,7 +102,7 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
     return false;
   };
   const library = useRef<Promise<ArtworkChoice[]> | null>(null); // asked for with the first step
-  /** The artwork after or before this one in the whole library, whatever its category; after the last one comes the first. */
+  /** The artwork after or before this one in the whole library, whatever its category; after the last one comes the first. Its size and place stay. */
   const step = async (by: 1 | -1) => {
     try {
       const all = await (library.current ??= loadArtworkChoices());
@@ -111,9 +111,9 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
       const at = (i: number) => all[(i + all.length) % all.length]!;
       const to = now < 0 ? (by === 1 ? 0 : all.length - 1) : now + by;
       const before: Worn = { artwork, fit: artworkFit };
-      tryOn(at(to), before);
+      tryOn(at(to), before, artworkFit);
       new Image().src = pictureUrl(at(to + by).id); // ready for the next click
-      if (!(await keep(at(to), before))) library.current = null; // it may have been deleted meanwhile
+      if (!(await keep(at(to), before, artworkFit))) library.current = null; // it may have been deleted meanwhile
     } catch {
       library.current = null;
       notify.error("Could not load the artworks. Please try again.");

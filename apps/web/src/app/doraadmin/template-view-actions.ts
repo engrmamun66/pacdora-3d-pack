@@ -55,14 +55,15 @@ export async function loadArtworkChoices(): Promise<ArtworkChoice[]> {
   return [...firstSetsFirst(covers, (r) => r.category), ...others];
 }
 
-/** Remember the artwork the product images of a template are made with (null = the plain board); it starts at its normal size, in the middle. Clients' projects are not touched. */
-export async function saveProductArtwork(slug: string, artworkId: string | null): Promise<ActionResult> {
+/** Remember the artwork the product images of a template are made with (null = the plain board), and how it lies on the box. Clients' projects are not touched. */
+export async function saveProductArtwork(slug: string, artworkId: string | null, fit: ArtworkFit): Promise<ActionResult> {
   await requireSuperAdmin();
   const s = slugParam.safeParse(slug);
   const a = z.string().min(1).max(60).nullable().safeParse(artworkId);
-  if (!s.success || !a.success) return { ok: false, message: "Invalid request." };
+  const f = artworkFitSchema.safeParse(fit);
+  if (!s.success || !a.success || !f.success) return { ok: false, message: "Invalid request." };
   if (a.data !== null && !(await db.artworkItem.findUnique({ where: { id: a.data }, select: { id: true } }))) return { ok: false, message: "That artwork is no longer in the library." };
-  const r = await db.template.updateMany({ where: { id: s.data }, data: { productArtworkId: a.data, productArtworkScale: 1, productArtworkX: 0, productArtworkY: 0 } });
+  const r = await db.template.updateMany({ where: { id: s.data }, data: { productArtworkId: a.data, productArtworkScale: f.data.scale, productArtworkX: f.data.x, productArtworkY: f.data.y } });
   if (r.count === 0) return { ok: false, message: "Template not found." };
   return { ok: true, message: a.data === null ? "Artwork removed from the box." : "Artwork saved for the product images." };
 }

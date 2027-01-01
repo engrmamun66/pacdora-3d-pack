@@ -24,6 +24,7 @@ import { notify } from "@/lib/notify";
 import { STANDARD_VIEW, type ViewSettings } from "@/lib/view-settings";
 import { RangeSlider } from "@/components/ui/range-slider";
 import type { ArtworkPicture } from "./artwork-texture";
+import { useLiveNumber } from "./live-number";
 import { ProductImagesPanel } from "./product-images-panel";
 
 /** The box of a template at its default size (what clients see first). `rigid`: it is made of separate hard boards, and `geo` is theirs. */
@@ -46,9 +47,9 @@ function boxForViewData(data: TemplateViewData, windows: readonly WindowSpec[]):
 /** Size of the picture saved for the template list: portrait, because it fills the narrow right side of a card. */
 const PRODUCT_IMAGE = { width: 900, height: 1200 } as const;
 
-/** The same view to the eye. One step of the fold slider (0.0025) is a change. */
+/** The same view to the eye. Every fold that can be typed (to 0.0001) is a change. */
 const same = (a: ViewSettings | null, b: ViewSettings | null) =>
-  a === b || (a !== null && b !== null && (Object.keys(a) as (keyof ViewSettings)[]).every((k) => Math.abs(Number(a[k]) - Number(b[k])) < (k === "progress" ? 0.001 : 0.011)));
+  a === b || (a !== null && b !== null && (Object.keys(a) as (keyof ViewSettings)[]).every((k) => Math.abs(Number(a[k]) - Number(b[k])) < (k === "progress" ? 0.00005 : 0.011)));
 
 /** What one click changes: degrees, box sizes (pan) and the zoom factor. */
 const STEP = { angle: 15, move: 0.1, zoom: 1.15 } as const;
@@ -71,6 +72,17 @@ function Strip({ title, children }: { title: string; children: React.ReactNode }
       <span aria-hidden className="text-xs text-muted-foreground">{title}</span>
       <div className="flex w-fit items-center divide-x rounded-lg border bg-background">{children}</div>
     </div>
+  );
+}
+
+/** How far the box is folded, in percent, to type it: as exact as a view is saved, so finer than the slider. */
+function FoldNumber({ progress, onChange }: { progress: number; onChange: (progress: number) => void }) {
+  const input = useLiveNumber({ value: Number((progress * 100).toFixed(2)), min: 0, max: 100, onValue: (n) => onChange(Number((n / 100).toFixed(4))) });
+  return (
+    <span className="flex shrink-0 items-center gap-1 text-xs">
+      <input {...input} step="any" inputMode="decimal" aria-label="Folded, in percent" title="Type how far the box is folded" className="h-7 w-13 rounded-md border border-input bg-background px-1.5 text-right tabular-nums outline-none [appearance:textfield] focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-inner-spin-button]:appearance-none" />
+      <span aria-hidden className="text-muted-foreground">%</span>
+    </span>
   );
 }
 
@@ -243,7 +255,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               </span>
             ) : <span className="text-muted-foreground">Folded</span>}
             <RangeSlider min={0} max={100} step={FOLD_STEP} value={foldPercent(progress)} aria-label="How far the box is folded" className="min-w-0 flex-1" onChange={(e) => move({ progress: Number(e.target.value) / 100 })} />
-            <span className="w-12 text-right text-xs tabular-nums">{foldPercent(progress)}%</span>
+            <FoldNumber progress={progress} onChange={(p) => move({ progress: p })} />
           </div>
         </div>
 
