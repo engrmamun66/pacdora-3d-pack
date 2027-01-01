@@ -19,6 +19,8 @@ import { MERGED_VIEW, withViewTab, type ViewTab } from "@/lib/view-tab";
 import { rigidBoxOf, rigidStops } from "@/lib/rigid-box";
 import { PIECE_LOOK, linesPath, sheetDrawings } from "@/lib/split-view";
 import { importedGenerator, splitSheet, splitSizes } from "@/lib/split-sheet";
+import type { ProjectMaterial } from "@/lib/material-choice";
+import { tellProjectMaterial, useSavedMaterial } from "@/lib/project-material";
 import { DielineInfo } from "./dieline-info";
 import { boxSizes, dielineStats, fmtSize } from "./info-math";
 import { DielineTopBar } from "./dieline-top-bar";
@@ -35,7 +37,7 @@ import { MaterialPicker, ParamField, ThicknessField } from "./settings-fields";
 import { DIELINE_TOGGLES, SheetCanvas, type ViewToggles } from "./sheet-canvas";
 import { DOWNLOAD_FORMATS, FormatCard, FoldPreview, type DownloadFormat } from "./side-cards";
 import { PatternPicker } from "./pattern-picker";
-import { materialsFor, openingMaterial, openingPaper, toDisplay, withUnitLabels, WRAP_PAPERS, type MaterialChoice, type Unit } from "./units";
+import { materialsFor, openingMaterial, openingPaper, readMaterial, toDisplay, withUnitLabels, WRAP_PAPERS, type MaterialChoice, type Unit } from "./units";
 
 type Values = Record<string, string>;
 type Mode = { kind: "create"; presetId: string } | { kind: "edit"; projectId: string };
@@ -89,6 +91,18 @@ function toInput(params: readonly ParamDescriptor[], values: Values): Record<str
   return out;
 }
 
+/** Save over a project, and tell its online design page (kept, or open in another tab) what it is made of now. */
+async function saveOver(prev: DesignState, fd: FormData): Promise<DesignState> {
+  const r = await updateProject(prev, fd);
+  const material = readMaterial(String(fd.get("material") ?? ""));
+  if (r.ok && material) {
+    const paper = WRAP_PAPERS.some((t) => t.grades.some((g) => g.id === material.gradeId));
+    const { thickness } = JSON.parse(String(fd.get("params"))) as { thickness?: unknown };
+    tellProjectMaterial(String(fd.get("projectId")), { typeId: material.typeId, gradeId: material.gradeId, pattern: String(fd.get("pattern") ?? "") || null, thickness: !paper && typeof thickness === "number" ? thickness : null });
+  }
+  return r;
+}
+
 type Result = { geo: DielineGeometry; issues: null; error: null } | { geo: null; issues: { path: string; message: string }[]; error: string | null };
 
 const fileBase = (name: string) => name.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 80) || "dieline";
@@ -139,6 +153,16 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   });
   /** The paper pattern picked for each board family, so going back to a material finds its pattern again. Only the one of the chosen material is saved. */
   const [patterns, setPatterns] = useState<Readonly<Record<string, string>>>(() => (initialMaterial?.pattern ? { [initialMaterial.typeId]: initialMaterial.pattern } : {}));
+  // The online design page can change the material too, also while this page is kept or open in another tab: go on with what was saved there.
+  const savedMaterial = useSavedMaterial(mode.kind === "edit" ? mode.projectId : null);
+  const [seenMaterial, setSeenMaterial] = useState<ProjectMaterial | null>(null);
+  if (savedMaterial && savedMaterial !== seenMaterial) {
+    setSeenMaterial(savedMaterial);
+    const { typeId, gradeId, pattern: paper, thickness: mm } = savedMaterial;
+    setMaterial({ typeId, gradeId });
+    if (paper) setPatterns((all) => ({ ...all, [typeId]: paper }));
+    if (mm !== null) setValues((v) => ({ ...v, thickness: String(mm) }));
+  }
   const [format, setFormat] = useState<DownloadFormat>("pdf");
   const [profile, setProfile] = useState("cc");
   const [busy, setBusy] = useState(false);
@@ -308,7 +332,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   useEffect(() => {
     viewRef.current?.focusPanel(blinkId);
   }, [blinkId, centre, boxGeo]);
-  const action = mode.kind === "create" ? createProject : updateProject;
+  const action = mode.kind === "create" ? createProject : saveOver;
   const [state, formAction, pending] = useActionState<DesignState, FormData>(action, IDLE);
 
   // Tell the user how Save went (the inline banner stays for screen readers and long messages).
@@ -395,7 +419,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
   const overwrite = async (p: SavedOfTemplate): Promise<{ ok: boolean; message: string | null }> => {
     const fd = formData(p.id);
     fd.set("name", p.name);
-    const r = await updateProject(IDLE, fd);
+    const r = await saveOver(IDLE, fd);
     if (!r.ok) return { ok: false, message: r.message };
     router.push(pageAfterSave(p.id));
     return { ok: true, message: null };
@@ -449,7 +473,7 @@ export function DielineWorkspace({ mode, generatorId, imported, initialView = nu
       // Server exports use the saved project, so save the current values first.
       let projectId: string;
       if (mode.kind === "edit") {
-        const r = await updateProject(IDLE, formData(mode.projectId));
+        const r = await saveOver(IDLE, formData(mode.projectId));
         if (!r.ok) throw new Error(r.message ?? "Could not save the project.");
         projectId = mode.projectId;
       } else {

@@ -7,6 +7,10 @@ import { LIMITS, takeToken } from "@/server/limits";
 import { getActionUser } from "@/server/session";
 import { SESSION_ENDED_MESSAGE } from "@/lib/session-ended";
 import { toggleHiddenLayouts } from "@/lib/scene-layout";
+import { IMPORTED_GENERATOR_ID, type WindowSpec } from "@packaging/dieline-engine";
+import { boardParam, materialsOf, tryDieline, withBoard } from "@/lib/material-choice";
+import { hasPattern } from "@/lib/paper-patterns";
+import { loadImportedSource, resolveGenerator } from "@/server/imported-templates";
 
 export type SaveResult = { ok: true; savedAt: string } | { ok: false; message: string };
 
@@ -70,6 +74,45 @@ export async function saveThreeD(projectId: string, settings: unknown): Promise<
   } catch {
     return { ok: false, message: "This project file could not be read." };
   }
+  const saved = await db.project.update({ where: { id: row.id }, data: { projectData: data }, select: { updatedAt: true } });
+  return { ok: true, savedAt: saved.updatedAt.toISOString() };
+}
+
+const materialSchema = z.object({ typeId: z.string().max(40), gradeId: z.string().max(40), pattern: z.string().max(40).nullable(), thickness: z.number().finite().positive().max(100).nullable() });
+
+/**
+ * Save what the box of a project the user owns is made of: the board (with its thickness, which is a parameter of the dieline) or the
+ * paper around the hard boards, and the paper pattern. The dieline must still work with it.
+ */
+export async function saveMaterial(projectId: string, material: unknown): Promise<SaveResult> {
+  const user = await getActionUser();
+  if (!user) return { ok: false, message: SESSION_ENDED_MESSAGE };
+  const m = materialSchema.safeParse(material).data;
+  if (!m || typeof projectId !== "string" || projectId.length > 40) return { ok: false, message: "Invalid material." };
+  if (!(await takeToken(user.id, "saveMaterial", LIMITS.saveMaterial.max, LIMITS.saveMaterial.windowSec))) return { ok: false, message: "Saving too fast. Please wait a moment." };
+  const row = await db.project.findFirst({ where: { id: projectId, userId: user.id } });
+  if (!row) return { ok: false, message: "Project not found." };
+  let doc: ProjectDoc;
+  try {
+    doc = parseProjectDoc(row.projectData);
+  } catch {
+    return { ok: false, message: "This project file could not be read." };
+  }
+  const { generatorId, presetId } = doc.template;
+  const gen = await resolveGenerator(generatorId, presetId);
+  if (!gen) return { ok: false, message: "The template of this project is no longer available." };
+  const split = generatorId === IMPORTED_GENERATOR_ID && Boolean((await loadImportedSource(presetId))?.pieces);
+  const grade = materialsOf(gen, split).find((t) => t.id === m.typeId)?.grades.find((g) => g.id === m.gradeId);
+  if (!grade) return { ok: false, message: "This material cannot be used for this box." };
+  const range = boardParam(gen);
+  const thickness = split ? null : grade.fixed ? grade.thickness : (m.thickness ?? grade.thickness);
+  if (thickness !== null && range && (thickness < range.min || thickness > range.max)) return { ok: false, message: `The board must be between ${range.min} and ${range.max} mm thick.` };
+  const params = withBoard(doc.template.params, { thickness });
+  const made = tryDieline(gen, params, (doc.windows ?? []) as readonly WindowSpec[]);
+  if ("problem" in made) return { ok: false, message: made.problem };
+  const pattern = m.pattern !== null && hasPattern(m.typeId, m.pattern) ? { pattern: m.pattern } : {};
+  const data = parseProjectDoc({ ...doc, template: { ...doc.template, params, material: { typeId: m.typeId, gradeId: m.gradeId, ...pattern } } });
+  // No revalidatePath, as for the artwork. An open dieline page is told by lib/project-material.ts.
   const saved = await db.project.update({ where: { id: row.id }, data: { projectData: data }, select: { updatedAt: true } });
   return { ok: true, savedAt: saved.updatedAt.toISOString() };
 }

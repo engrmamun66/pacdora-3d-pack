@@ -168,6 +168,9 @@ export function ParamField({
   );
 }
 
+/** Width (px) the list of items of the material menu can take. */
+const ITEMS_W = 320;
+
 /**
  * One field for the material. It opens a menu of board families; pointing at a family (or
  * pressing Right) opens its items in a submenu next to it, and picking an item closes both.
@@ -191,7 +194,8 @@ export function MaterialPicker({
   const grade = type.grades.find((g) => g.id === gradeId) ?? type.grades[0]!;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(type.id);
-  const [box, setBox] = useState<{ left: number; top: number; width: number } | null>(null);
+  /** Where the menu is, and where its list of items has room: beside it, or (phones) under it. */
+  const [box, setBox] = useState<{ left: number; top: number; width: number; items: "right" | "left" | "below" } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const uid = useId();
@@ -199,7 +203,7 @@ export function MaterialPicker({
   const show = () => {
     const r = trigger.current?.getBoundingClientRect();
     if (!r) return;
-    setBox({ left: r.left, top: r.bottom + 4, width: r.width });
+    setBox({ left: r.left, top: r.bottom + 4, width: r.width, items: r.right + ITEMS_W <= window.innerWidth ? "right" : r.left >= ITEMS_W ? "left" : "below" });
     setActive(type.id);
     setOpen(true);
   };
@@ -302,7 +306,7 @@ export function MaterialPicker({
               );
             })}
           </div>
-          <div role="menu" aria-label={`${activeType.label} items`} className="absolute top-0 left-full max-h-[70vh] w-max min-w-64 max-w-[22rem] pl-1">
+          <div role="menu" aria-label={`${activeType.label} items`} className={box.items === "below" ? "pt-1" : `absolute top-0 max-h-[70vh] w-max min-w-64 max-w-[22rem] ${box.items === "right" ? "left-full pl-1" : "right-full pr-1"}`}>
             <div className="overflow-y-auto rounded-xl border bg-popover py-1 text-popover-foreground shadow-lg">
               {activeType.grades.map((g) => {
                 const on = g.id === grade.id && activeType.id === type.id;

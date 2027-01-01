@@ -27,6 +27,7 @@ export const LIMITS = {
   saveArtwork: { max: 120, windowSec: 60 },
   favorite: { max: 120, windowSec: 60 },
   saveThreeD: { max: 60, windowSec: 60 },
+  saveMaterial: { max: 60, windowSec: 60 },
   saveLayouts: { max: 120, windowSec: 60 },
   checkStoreSlug: { max: 60, windowSec: 60 },
   // Every name stays with the Client who had it, so one Client cannot collect many.

@@ -35,14 +35,17 @@ import {
   Undo2,
   SlidersHorizontal,
 } from "lucide-react";
-import { applyWindows, generateDieline, type FoldSetup, type WatermarkSpec, type WindowSpec } from "@packaging/dieline-engine";
+import { applyWindows, getGenerator, type FoldSetup, type WatermarkSpec, type WindowSpec } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
 import { designSheetOf } from "@/lib/design-sheet";
 import { rigidBoxOf } from "@/lib/rigid-box";
 import { importedGenerator } from "@/lib/split-sheet";
+import { boardParam, materialsOf, sameSheet, tryDieline, withBoard, type ProjectMaterial } from "@/lib/material-choice";
+import { tellProjectMaterial, useSavedMaterial } from "@/lib/project-material";
+import { openingMaterial, openingPaper, type MaterialChoice } from "@/components/dielines/units";
 import type { ViewSettings } from "@/lib/view-settings";
 import { type Artwork, type ArtworkObject, type BoxBackground, MAX_BACKGROUNDS, backgroundsOf, facesOf } from "@packaging/schema";
-import { saveArtwork, saveThreeD, setFirstLayout, setLayoutsShown } from "@/app/editor/[id]/actions";
+import { saveArtwork, saveMaterial, saveThreeD, setFirstLayout, setLayoutsShown } from "@/app/editor/[id]/actions";
 import type { LayoutItem } from "@/lib/scene-layout";
 import { PreviewLinkButton, PreviewModalButton, PreviewOpenButton } from "./preview-link-button";
 import { confirmAction } from "@/lib/confirm";
@@ -67,6 +70,7 @@ import { PropertiesPanel } from "./properties-panel";
 import { LayoutPicker } from "./layout-picker";
 import { COMPACT_W, compactPref, RAIL_W, SIDE_TABS, sidePanelPref, useCompact, useSidePanelOpen, type SideTab } from "./compact-pref";
 import { CompactRail, sidePanelId, sideTabId, Still } from "./compact-rail";
+import { MaterialPanel } from "./material-panel";
 import { RULER_SIZE, Ruler } from "./rulers";
 
 type Asset = { id: string; fileName: string };
@@ -263,7 +267,6 @@ export function ArtworkEditor({
   favoriteIds = [],
   threeD: initialThreeD,
   material = null,
-  pattern = null,
   watermark = null,
   layouts = [],
   hiddenLayouts: initialHiddenLayouts = [],
@@ -296,10 +299,8 @@ export function ArtworkEditor({
   /** The customer's own categories and tags to choose from in "Save as". */
   saveOptions?: SaveAsOptions | null;
   threeD: ThreeDSettings;
-  /** The board family picked on the dieline page; null = read it from the thickness. */
-  material?: string | null;
-  /** The paper pattern picked there; null = the one of the site. */
-  pattern?: string | null;
+  /** The material saved with the project; null = read it from the thickness of the board. */
+  material?: MaterialChoice | null;
   /** Put into the PNG and 3D downloads (the server adds it to the other files); null = none. */
   watermark?: WatermarkSpec | null;
   /** The layouts customers' boxes can be shown in (Sample 1, Sample 2 ...), for the 3D pictures. */
@@ -311,20 +312,54 @@ export function ArtworkEditor({
   /** This template on the Client's shared pages (path, and whether the link is on), for the Link button; null = no button. */
   previewLink?: { path: string; active: boolean } | null;
 }) {
+  const gen = useMemo(() => {
+    try {
+      return imported ? importedGenerator(imported) : getGenerator(generatorId);
+    } catch {
+      return null;
+    }
+  }, [generatorId, imported]);
+  // ------------------------------------------------------------ material
+  /** A box of hard boards: its material is the paper around them. */
+  const hardBoards = Boolean(imported?.pieces);
+  const materialTypes = useMemo(() => (gen ? materialsOf(gen, hardBoards) : []), [gen, hardBoards]);
+  /** The material the page was opened with. */
+  const sentMaterial = (): ProjectMaterial => {
+    const t = Number(params.thickness);
+    const mm = Number.isFinite(t) && t > 0 ? t : null;
+    const m = hardBoards ? openingPaper(material) : openingMaterial(material, mm ?? 0.5, materialTypes.length ? materialTypes : undefined);
+    return { typeId: m.typeId, gradeId: m.gradeId, pattern: m.pattern ?? null, thickness: hardBoards ? null : mm };
+  };
+  const [made, setMade] = useState(sentMaterial);
+  // New props (the project was saved on the dieline page), and a save on that page while this one was kept: the newest counts.
+  const sentKey = JSON.stringify([material, params.thickness]);
+  const [seenSent, setSeenSent] = useState(sentKey);
+  if (seenSent !== sentKey) {
+    setSeenSent(sentKey);
+    setMade(sentMaterial());
+  }
+  const savedMaterial = useSavedMaterial(projectId);
+  const [seenSaved, setSeenSaved] = useState<ProjectMaterial | null>(null);
+  if (savedMaterial && savedMaterial !== seenSaved) {
+    setSeenSaved(savedMaterial);
+    setMade(savedMaterial);
+  }
   // Keyed by value: a props refresh with equal params must not rebuild the editor (and lose undo history).
-  const paramsKey = JSON.stringify(params);
+  const paramsKey = JSON.stringify(withBoard(params, made));
   // Background pictures have their own list in the Background panel; the Artwork Library tab shows the rest.
   const backgroundLibrary = useMemo(() => library.filter((l) => isBackgroundCategory(l.category)), [library]);
   const artworkLibrary = useMemo(() => library.filter((l) => !isBackgroundCategory(l.category)), [library]);
   const windowsKey = JSON.stringify(windows);
   const geo = useMemo(() => {
     try {
-      const base = imported ? importedGenerator(imported).generate(JSON.parse(paramsKey)) : generateDieline(generatorId, JSON.parse(paramsKey));
-      return applyWindows(base, JSON.parse(windowsKey) as WindowSpec[]).geo;
+      return gen && applyWindows(gen.generate(JSON.parse(paramsKey)), JSON.parse(windowsKey) as WindowSpec[]).geo;
     } catch {
       return null;
     }
-  }, [generatorId, imported, paramsKey, windowsKey]);
+  }, [gen, paramsKey, windowsKey]);
+  /** The dieline on the canvas. Another board that leaves the flat sheet as it is keeps the canvas, with its undo steps. */
+  const [sheetGeo, setSheetGeo] = useState(geo);
+  if (geo !== sheetGeo && !(geo && sheetGeo && sameSheet(geo, sheetGeo))) setSheetGeo(geo);
   /** The box a split template is put together to. */
   const rigid = useMemo(() => rigidBoxOf(imported, geo), [imported, geo]);
   /** Split template: only its papers are shown, with the hard boards laid on them. */
@@ -584,6 +619,55 @@ export function ArtworkEditor({
       ),
   );
   const saveNow = () => void saver.flush(ctl.current?.toArtwork());
+  /** Everything is stored: an export and a 3D picture are made from the saved project. */
+  const saveAll = async () => {
+    await layoutSave.current;
+    await saver.settle(ctl.current?.toArtwork());
+  };
+
+  /** The pattern of each board family, so going back to a material finds its pattern again. */
+  const patterns = useRef<Record<string, string | null>>({});
+  /** The material to save next, and the one to go back to when that fails. */
+  const materialSave = useRef<{ next: ProjectMaterial; saved: ProjectMaterial } | null>(null);
+  /** Show the box in another material and save that. */
+  const changeMaterial = (next: ProjectMaterial) => {
+    if (!gen) return;
+    const box = tryDieline(gen, withBoard(params, next), windows);
+    if ("problem" in box) return notify.error(box.problem, { id: "editor-material" });
+    notify.dismiss("editor-material");
+    materialSave.current = { next, saved: materialSave.current?.saved ?? made };
+    setMade(next);
+    const newest = () => materialSave.current?.next === next; // else another one was picked meanwhile (the thickness changes at every key)
+    saveLayouts(
+      async () => {
+        if (!newest()) return { ok: true };
+        if (saver.unsaved) await saver.settle(undefined, 5_000).catch(() => {}); // each save writes the whole project: not two at a time
+        const r = await saveMaterial(projectId, next);
+        if (!r.ok) return r;
+        if (newest()) {
+          materialSave.current = null;
+          tellProjectMaterial(projectId, next);
+        } else if (materialSave.current) materialSave.current.saved = next;
+        return r;
+      },
+      () => {
+        if (!newest()) return;
+        setMade(materialSave.current!.saved);
+        materialSave.current = null;
+      },
+    );
+  };
+  const pickMaterial = (typeId: string, gradeId: string) => {
+    const g = materialTypes.find((t) => t.id === typeId)?.grades.find((x) => x.id === gradeId);
+    if (!g) return;
+    patterns.current[made.typeId] = made.pattern;
+    changeMaterial({ typeId, gradeId, pattern: patterns.current[typeId] ?? null, thickness: hardBoards ? null : g.thickness });
+  };
+  const board = gen ? boardParam(gen) : undefined;
+  const setThickness = (text: string) => {
+    const mm = Number(text);
+    if (board && text.trim() !== "" && mm >= board.min && mm <= board.max) changeMaterial({ ...made, thickness: mm });
+  };
 
   // ------------------------------------------------------------ the menu: name, Save as, leaving
   const router = useRouter();
@@ -640,8 +724,8 @@ export function ArtworkEditor({
   }, []);
 
   useEffect(() => {
-    if (!geo || !canvasEl.current || !hostEl.current) return;
-    const c = new EditorController(canvasEl.current, geo, {
+    if (!sheetGeo || !canvasEl.current || !hostEl.current) return;
+    const c = new EditorController(canvasEl.current, sheetGeo, {
       onChange: (art) => {
         setObjects(art.objects);
         setBackgrounds(backgroundsOf(art));
@@ -698,11 +782,12 @@ export function ArtworkEditor({
       if (drawn) lastArtwork.current = c.toArtwork();
       c.dispose();
       ctl.current = null;
+      refreshSelection([]);
     };
     // initialArtwork is only the starting state.
-  }, [geo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sheetGeo]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => ctl.current?.setOverlay(overlay), [overlay]);
+  useEffect(() => ctl.current?.setOverlay(overlay), [overlay, sheetGeo]);
 
   // The right-click menus close on any press outside them, and on Escape.
   useEffect(() => {
@@ -1019,6 +1104,8 @@ export function ArtworkEditor({
   /** The layouts of the boxes in the 3D view: under the properties, or a tab of its own in the compact layout. */
   const layoutList = (onPick: (id: string | null) => void) => <LayoutPicker layouts={layouts} layoutId={layoutId} onPick={onPick} hidden={hiddenLayouts} first={firstLayout} onShown={embedded ? undefined : showLayouts} onFirst={makeFirst} />;
   const hasLayouts = foldable && layouts.length > 0;
+  /** What the box is made of: under the properties, or a tab of its own in the compact layout. */
+  const materialPanel = materialTypes.length > 0 ? <MaterialPanel types={materialTypes} value={made} board={board} split={hardBoards} onPick={pickMaterial} onThickness={setThickness} onPattern={(pattern) => changeMaterial({ ...made, pattern })} /> : null;
   /** What is selected and its settings, and the box background: the right bar, or a tab on the left in the compact layout. */
   const properties = (
     <PropertiesPanel
@@ -1206,7 +1293,7 @@ export function ArtworkEditor({
       >
         {/* Left: layers + uploads; in the compact layout the properties too, one at a time */}
         <aside className={`grid min-h-0 grid-rows-[minmax(0,1fr)] border-r ${compact ? "overflow-hidden" : ""}`} style={{ gridTemplateColumns: compact ? `${RAIL_W - 1}px minmax(0,1fr)` : "minmax(0,1fr)" }}>
-          {compact ? <CompactRail tabs={SIDE_TABS.filter((t) => t !== "layouts" || hasLayouts)} tab={sideTab} open={sideOpen} selected={selected.length} onPick={pickSide} onOpen={openSide} /> : null}
+          {compact ? <CompactRail tabs={SIDE_TABS.filter((t) => (t !== "layouts" || hasLayouts) && (t !== "material" || materialPanel !== null))} tab={sideTab} open={sideOpen} selected={selected.length} onPick={pickSide} onOpen={openSide} /> : null}
           {/* Compact: always as wide as when it is open and held at the right edge, so it slides out under the tabs instead of being squeezed. */}
           <div ref={leftEl} className={`flex min-h-0 min-w-0 flex-col ${compact ? "justify-self-end border-l" : ""} ${compact && !sideOpen && !sliding ? "invisible" : ""}`} style={{ "--artwork-h": `${splitPct}%`, width: compact ? COMPACT_W - RAIL_W : undefined } as React.CSSProperties}>
             <div className={sideClass("layers")} {...sideRole("layers")}>
@@ -1294,6 +1381,11 @@ export function ArtworkEditor({
             {compact ? (
               <div className={sideTab === "properties" ? "min-h-0 flex-1 overflow-auto" : "hidden"} {...sideRole("properties")}>
                 <Still still={sliding}>{properties}</Still>
+              </div>
+            ) : null}
+            {compact && materialPanel ? (
+              <div className={sideTab === "material" ? "min-h-0 flex-1 overflow-auto [&>section]:border-t-0" : "hidden"} {...sideRole("material")}>
+                <Still still={sliding}>{materialPanel}</Still>
               </div>
             ) : null}
             {compact && hasLayouts ? (
@@ -1444,7 +1536,7 @@ export function ArtworkEditor({
             {/* Clipped drawer: the preview keeps its full width while the column grows, so it slides in instead of being squeezed (no re-layout of the 3D canvas per frame). */}
             <div className={`absolute inset-0 overflow-hidden border-l transition-opacity motion-reduce:transition-none ${animating ? "duration-300" : "duration-0"} ${show3d && expanded ? "opacity-100" : "opacity-0"}`}>
               <div className="absolute inset-y-0 right-0" style={{ width: openW }}>
-                <Preview3D initialView={initialView} geo={geo} rigid={rigid} artwork={artworkForPreview} material={material} pattern={pattern} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} hasSharedPage={!embedded} beforeCapture={() => saver.settle(ctl.current?.toArtwork()).catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
+                <Preview3D initialView={initialView} geo={geo} rigid={rigid} artwork={artworkForPreview} material={made.typeId} pattern={made.pattern} settings={threeD} onSettings={updateThreeD} viewRef={view3d} watermark={watermark} projectId={projectId} layouts={layouts} layoutId={layoutId} onLayoutId={setLayoutId} hasSharedPage={!embedded} beforeCapture={() => saveAll().catch(() => undefined)} onPanelHover={(id) => ctl.current?.setHighlight(id)} />
               </div>
             </div>
           </section>
@@ -1454,6 +1546,7 @@ export function ArtworkEditor({
         {compact ? null : (
           <aside aria-label="Artwork and background" className="min-h-0 overflow-auto border-l">
             {properties}
+            {materialPanel}
             {threeVisible && hasLayouts ? layoutList(setLayoutId) : null}
           </aside>
         )}
@@ -1466,7 +1559,7 @@ export function ArtworkEditor({
           geo={geo}
           getArtwork={() => ctl.current?.toArtwork() ?? { objects, backgrounds }}
           boardColor={threeD.outsideColor ?? "#ffffff"}
-          flushSave={() => saver.settle(ctl.current?.toArtwork())}
+          flushSave={saveAll}
           watermark={watermark}
           getGlb={async () => {
             if (!view3d.current) {

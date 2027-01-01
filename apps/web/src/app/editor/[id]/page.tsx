@@ -72,8 +72,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
       library={firstSetsFirst(library, (l) => l.category)}
       favoriteIds={favorites.map((f) => f.artworkId)}
       threeD={project.doc.threeD}
-      material={project.doc.template.material?.typeId ?? null}
-      pattern={project.doc.template.material?.pattern ?? null}
+      material={project.doc.template.material ?? null}
       watermark={await getWatermark(user)}
       layouts={await listLayouts(true)}
       hiddenLayouts={project.doc.hiddenLayouts ?? []}

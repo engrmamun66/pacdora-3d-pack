@@ -4,7 +4,7 @@ import { memo, useRef, type ReactNode } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { TAB_H, type SideTab } from "./compact-pref";
 
-const LABEL: Record<SideTab, string> = { uploads: "Uploads", properties: "Artwork & Background", layouts: "Layouts", layers: "Layers" };
+const LABEL: Record<SideTab, string> = { uploads: "Uploads", properties: "Artwork & Background", material: "Material", layouts: "Layouts", layers: "Layers" };
 
 /** Ids that tie a tab to its panel (the panels are in artwork-editor.tsx). */
 export const sideTabId = (t: SideTab) => `side-tab-${t}`;
