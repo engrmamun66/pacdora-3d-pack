@@ -3,6 +3,7 @@ import { detectFoldSetup, type FlatDieline } from "@packaging/dieline-engine";
 import { findPieces, importSvg, suggestRoles, toFlatDieline } from "@packaging/svg-import";
 import { placeItem, setSeat } from "./assembly-edit";
 import { applyFoldSteps } from "./fold-edit";
+import { importedStartParams } from "./imported-start";
 import { drawnBoxOf } from "./rigid-box";
 import { splitSource } from "./split-sheet";
 import { buildStoredGeometry, OTHER_BOARDS } from "./template-geometry";
@@ -61,6 +62,29 @@ describe("the 3D setup of a saved split template", () => {
       const r = save(none);
       expect(r.ok && "assembly" in r.geometry).toBe(false);
     }
+  });
+
+  it("keeps the paper and the board it starts with next to the 3D setup", () => {
+    const paper = { typeId: "kraft-paperboard", gradeId: "wrap-kp-120" };
+    const kept = (boxMaterial: unknown, kinds: typeof pieces | null = pieces) => {
+      const r = buildStoredGeometry(d, { options, excluded: [], roles, referenceStyles: [], pieces: kinds, boxMaterial });
+      if (!r.ok) throw new Error(r.message);
+      return r.geometry;
+    };
+    expect(kept({ paper, board: 3 })).toMatchObject({ boxMaterial: { paper, board: 3 } });
+    expect(kept({ paper, board: 3 }).assembly).toBeUndefined(); // the 3D stays the automatic one
+    expect(kept({ board: 1.5 }).boxMaterial).toEqual({ board: 1.5 });
+    // The usual ones, a paper that does not exist, a board nobody can choose, and an ordinary template: nothing is stored.
+    for (const none of [null, undefined, {}, "x", { paper: { ...paper, gradeId: "gone" } }, { board: 9 }]) expect("boxMaterial" in kept(none)).toBe(false);
+    expect("boxMaterial" in kept({ paper }, null)).toBe(false);
+    // A template opens with them, and they go along to another server.
+    const geometry = kept({ paper, board: 3 });
+    const src = splitSource(d, d, roles, pieces);
+    expect(importedStartParams(src.flat, null, geometry.boxMaterial)).toMatchObject({ board: 3 });
+    expect(importedStartParams(src.flat, null, { paper })).not.toHaveProperty("board");
+    const row = { id: "lid-box", name: "Lid box", description: "", sourceUrl: null, status: "draft", sortOrder: 1, updatedAt: new Date("2026-12-30T10:00:00Z"), geometry, viewSettings: null, windows: null, productArtworkId: null, productArtworkScale: 1, productArtworkX: 0, productArtworkY: 0, categories: [] };
+    const there = readTransferItem(JSON.parse(JSON.stringify(transferItem(row, { background: null, productImage: null, moreImages: [] }))));
+    expect(there.ok && there.item.geometry.boxMaterial).toEqual({ paper, board: 3 });
   });
 
   it("is refused for other boards and for a place that is not known", () => {

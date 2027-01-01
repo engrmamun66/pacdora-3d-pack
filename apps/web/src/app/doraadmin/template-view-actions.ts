@@ -7,6 +7,7 @@ import type { FoldSetup, WindowSpec } from "@packaging/dieline-engine";
 import { getPreset } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
 import { firstSetsFirst, isBackgroundCategory } from "@/lib/artwork-meta";
+import type { BoxMaterial } from "@/lib/box-material";
 import { readViewSettings, viewSettingsSchema, type ViewSettings } from "@/lib/view-settings";
 import { artworkFitSchema, productImages, type ArtworkFit, type ProductImage } from "@/lib/product-images";
 import { readTemplateWindows } from "@/lib/template-windows";
@@ -88,7 +89,7 @@ interface ViewDataBase {
   /** How large it is, and how far it is moved. */
   artworkFit: ArtworkFit;
 }
-export type TemplateViewData = ViewDataBase & ({ kind: "builtin"; generatorId: string; params: Record<string, unknown> } | { kind: "imported"; templateId: string; flat: FlatDielineData; fold: FoldSetup } | { kind: "split"; /** As the dieline page gets it. */ imported: { templateId: string; flat: FlatDielineData; fold: null; pieces: SheetPiece[]; assembly: FoldSetup | null } });
+export type TemplateViewData = ViewDataBase & ({ kind: "builtin"; generatorId: string; params: Record<string, unknown> } | { kind: "imported"; templateId: string; flat: FlatDielineData; fold: FoldSetup } | { kind: "split"; /** As the dieline page gets it. */ imported: { templateId: string; flat: FlatDielineData; fold: null; pieces: SheetPiece[]; assembly: FoldSetup | null; boxMaterial: BoxMaterial | null } });
 
 /** What the 3D view editor needs for one template (loaded when the editor opens). */
 export async function loadTemplateViewData(slug: string): Promise<{ ok: true; data: TemplateViewData } | { ok: false; message: string }> {
@@ -101,7 +102,7 @@ export async function loadTemplateViewData(slug: string): Promise<{ ok: true; da
   if (row.source === "svg") {
     const src = await loadImportedSource(s.data);
     if (!src) return { ok: false, message: "Template not found." };
-    if (src.pieces?.length) return { ok: true, data: { ...base, kind: "split", imported: { templateId: src.templateId, flat: src.flat, fold: null, pieces: src.pieces, assembly: src.assembly } } };
+    if (src.pieces?.length) return { ok: true, data: { ...base, kind: "split", imported: { templateId: src.templateId, flat: src.flat, fold: null, pieces: src.pieces, assembly: src.assembly, boxMaterial: src.boxMaterial } } };
     if (!src.fold) return { ok: false, message: "This template has no 3D fold yet. Set it up first." };
     return { ok: true, data: { ...base, kind: "imported", templateId: src.templateId, flat: src.flat, fold: src.fold } };
   }

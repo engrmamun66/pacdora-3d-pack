@@ -213,6 +213,8 @@ const saveSchema = z.object({
   pieces: piecesSchema.nullable().default(null),
   /** Split template: how its boards go together in 3D, set up by the admin; null = worked out by the system. Checked there too. */
   assembly: z.unknown().optional(),
+  /** Split template: the paper and the board it starts with; null = the usual ones. */
+  boxMaterial: z.unknown().optional(),
   /** Built-in templates: board thickness (mm) new projects start with. null = the template's own default. */
   defaultThickness: z.number().finite().positive().max(100).nullable().optional(),
   /** Window holes new projects start with. Absent = keep what the template has; [] = none. */
@@ -297,7 +299,7 @@ export async function saveTemplate(input: unknown): Promise<SaveTemplateResult> 
   } else {
     return { ok: false, message: "Upload an SVG file first." };
   }
-  const built = buildStoredGeometry(base, { options, lineEdits: v.lineEdits, excluded: v.excluded, roles: v.roles, fold: v.fold, referenceStyles: v.referenceStyles, pieces: v.pieces, assembly: v.assembly });
+  const built = buildStoredGeometry(base, { options, lineEdits: v.lineEdits, excluded: v.excluded, roles: v.roles, fold: v.fold, referenceStyles: v.referenceStyles, pieces: v.pieces, assembly: v.assembly, boxMaterial: v.boxMaterial });
   if (!built.ok) return built;
   const { geometry, thumbnail } = built;
   const { dieline, roles, fold } = geometry;

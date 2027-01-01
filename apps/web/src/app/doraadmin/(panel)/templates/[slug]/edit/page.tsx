@@ -5,6 +5,7 @@ import type { DielinePiece, ImportedDieline, Role } from "@packaging/svg-import"
 import { TemplateEditor } from "@/components/templates-admin/template-wizard";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
+import { readBoxMaterial } from "@/lib/box-material";
 import { readViewSettings } from "@/lib/view-settings";
 import { readTemplateWindows } from "@/lib/template-windows";
 import { templateStatus } from "@/lib/template-status";
@@ -21,7 +22,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
     db.templateCategory.findMany({ orderBy: [{ kind: "asc" }, { sortOrder: "asc" }, { name: "asc" }], select: { id: true, kind: true, slug: true, name: true } }),
   ]);
   if (!t) notFound();
-  const g = t.source === "svg" ? (t.geometry as unknown as { dieline: ImportedDieline; full?: ImportedDieline; excluded?: number[]; roles: Record<string, Role>; options: { unit: "auto" | "mm" | "cm" | "in" | "pt" | "px"; scale: number; pxPerInch: number }; fold?: FoldSetup | null; referenceStyles?: string[]; pieces?: DielinePiece[]; assembly?: FoldSetup } | null) : null;
+  const g = t.source === "svg" ? (t.geometry as unknown as { dieline: ImportedDieline; full?: ImportedDieline; excluded?: number[]; roles: Record<string, Role>; options: { unit: "auto" | "mm" | "cm" | "in" | "pt" | "px"; scale: number; pxPerInch: number }; fold?: FoldSetup | null; referenceStyles?: string[]; pieces?: DielinePiece[]; assembly?: FoldSetup; boxMaterial?: unknown } | null) : null;
   // Built-in templates whose generator has a board thickness get a "Default material" field.
   const thicknessParam = t.source === "builtin" ? getGenerator(t.generatorId).params.find((q) => q.key === "thickness") : undefined;
   const material = thicknessParam && thicknessParam.kind === "number" ? { min: thicknessParam.min, max: thicknessParam.max, value: t.defaultThickness } : null;
@@ -58,6 +59,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/doraadmin
           referenceStyles: g?.referenceStyles ?? [],
           pieces: g?.pieces ?? null,
           assembly: g?.assembly ?? null,
+          boxMaterial: readBoxMaterial(g?.boxMaterial),
           material,
           view: readViewSettings(t.viewSettings),
           windows: readTemplateWindows(t.windows),

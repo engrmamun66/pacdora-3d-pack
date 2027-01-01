@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ImportedDielineError, MAX_FOLDS_PER_LINE, MAX_FOLD_PARTS, MAX_LID_OPEN, SEAT_ALIGNS, SEAT_EDGES, SEAT_LEVELS, SEAT_POSES, SEAT_SIDES, SEAT_TURNS, assertImportable, createImportedGenerator, importedDefaults, validateFoldSetup, type FlatDieline, type FoldSetup } from "@packaging/dieline-engine";
 import { MAX_PIECES, PIECE_KINDS, SvgImportError, applyLineEdits, excludePaths, pieceDrawings, sheetPieces, toFlatDieline, type DielinePiece, type ImportedDieline, type LineEdit, type Role } from "@packaging/svg-import";
 import { drawnBoxOf, rigidBox } from "@/lib/rigid-box";
+import { readBoxMaterial, type BoxMaterial } from "@/lib/box-material";
 import { placedSheet } from "@/lib/piece-drag";
 import { splitSource } from "@/lib/split-sheet";
 import { thumbnailSvg } from "@/lib/template-import";
@@ -24,6 +25,8 @@ export interface StoredGeometry {
   pieces?: DielinePiece[];
   /** Split template: how its boards fold and go together in 3D, set up by the admin at the size of the drawing. Absent = the system works it out. */
   assembly?: FoldSetup;
+  /** Split template: the paper and the board it starts with. Absent = the usual ones. */
+  boxMaterial?: BoxMaterial;
 }
 
 /** The pieces of a split template as they come from the browser or an export file. */
@@ -159,6 +162,8 @@ export interface GeometryInput {
   pieces?: readonly DielinePiece[] | null | undefined;
   /** Split template: the admin's 3D setup of its boards, unchecked. Null or absent = the system works it out. */
   assembly?: unknown;
+  /** Split template: the paper and the board it starts with, unchecked. Null or absent = the usual ones. */
+  boxMaterial?: unknown;
 }
 
 /**
@@ -234,10 +239,12 @@ export function buildStoredGeometry(imported: ImportedDieline, input: GeometryIn
     assembly = a.data;
   }
 
+  const boxMaterial = pieces ? readBoxMaterial(input.boxMaterial) : null;
+
   // Only styles that really are ignored can be kept as reference.
   const referenceStyles = [...new Set(input.referenceStyles)].filter((k) => roles[k] === "ignore");
 
-  const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options: input.options, fold, referenceStyles, ...(pieces ? { pieces } : {}), ...(assembly ? { assembly } : {}) };
+  const geometry: StoredGeometry = { v: 1, dieline, ...(excluded.length ? { full: base, excluded } : {}), roles, options: input.options, fold, referenceStyles, ...(pieces ? { pieces } : {}), ...(assembly ? { assembly } : {}), ...(boxMaterial ? { boxMaterial } : {}) };
   if (JSON.stringify(geometry).length > MAX_GEOMETRY_JSON) return { ok: false, message: "This dieline is too detailed to store. Simplify the SVG and try again." };
   return { ok: true, geometry, thumbnail: thumbnailSvg(placedSheet(dieline, fold), roles) };
 }

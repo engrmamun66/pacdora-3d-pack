@@ -15,7 +15,7 @@ export default async function NewTemplatePage() {
         svgColors={svgColors}
         watermark={watermark}
         categories={categories.map((c) => ({ id: c.id, kind: c.kind as "use" | "model", slug: c.slug, name: c.name }))}
-        initial={{ slug: "", name: "", description: "", sourceUrl: "", status: "draft", sortOrder: 0, backgroundUrl: null, categoryIds: [], source: null, dieline: null, excluded: [], roles: {}, options: { unit: "px", scale: 1, pxPerInch: 96 }, fold: null, referenceStyles: [], pieces: null, assembly: null, material: null, view: null, windows: [] }}
+        initial={{ slug: "", name: "", description: "", sourceUrl: "", status: "draft", sortOrder: 0, backgroundUrl: null, categoryIds: [], source: null, dieline: null, excluded: [], roles: {}, options: { unit: "px", scale: 1, pxPerInch: 96 }, fold: null, referenceStyles: [], pieces: null, assembly: null, boxMaterial: null, material: null, view: null, windows: [] }}
       />
     </div>
   );

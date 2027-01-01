@@ -6,8 +6,12 @@ import { unmovePieces, type FoldSetup, type WatermarkSpec } from "@packaging/die
 import { pieceDrawings, type FlatDielineData, type SheetPiece } from "@packaging/svg-import";
 import { Button } from "@/components/ui/button";
 import { boardLines } from "@/lib/assembly-edit";
-import { drawnBoxOf, rigidBox, setupFits } from "@/lib/rigid-box";
+import { wrapOf } from "@/lib/board-look";
+import type { BoxMaterial } from "@/lib/box-material";
+import { drawnBoxOf, rigidBox, rigidBoxOf, setupFits } from "@/lib/rigid-box";
+import { importedGenerator, splitPlanOf } from "@/lib/split-sheet";
 import type { ViewSettings } from "@/lib/view-settings";
+import { BoxMaterialEditor } from "./box-material-editor";
 import { FoldSetupEditor, type BoardsMode } from "./fold-setup-editor";
 
 /**
@@ -15,12 +19,15 @@ import { FoldSetupEditor, type BoardsMode } from "./fold-setup-editor";
  * to the folds. The system works the setup out for the kinds of box it knows; the first change makes it the admin's own, which is saved
  * with the template. It holds for every size of the box.
  */
-export function SplitFoldEditor({ source: given, assembly, onChange, onQuickChange, watermark, startView = null, memoryKey }: {
+export function SplitFoldEditor({ source: given, assembly, onChange, material, onMaterial, onQuickChange, watermark, startView = null, memoryKey }: {
   /** The lines of the template (with its size arrows) and the pieces on them. */
   source: { flat: FlatDielineData; pieces: SheetPiece[] };
   /** The admin's setup; null = worked out by the system. */
   assembly: FoldSetup | null;
   onChange: (next: FoldSetup | null) => void;
+  /** The paper and the board the template starts with (tab "Material & Paper"); null = the usual ones. */
+  material: BoxMaterial | null;
+  onMaterial: (next: BoxMaterial | null) => void;
   /** Told when Quick sort opens or closes, so the page can clear the bottom of the window for it. */
   onQuickChange?: (open: boolean) => void;
   watermark: WatermarkSpec | null;
@@ -31,13 +38,20 @@ export function SplitFoldEditor({ source: given, assembly, onChange, onQuickChan
 }) {
   // Reading the boards takes a moment, so it waits until the typing of a part's name is over.
   const source = useDeferredValue(given);
-  const boards = useMemo<BoardsMode | null>(() => {
+  const made = useMemo<BoardsMode | null>(() => {
     const drawings = pieceDrawings(source.flat, source.pieces);
     const drawn = drawnBoxOf(source);
     const build = (setup: FoldSetup | null) => rigidBox(drawings, drawn.thickness, { setup, drawn: { box: drawn } });
     const box = build(null);
     return box ? { build, automatic: box.setup } : null;
   }, [source]);
+  // The 3D has the board that is chosen. The setup itself stays at the size of the file, so it does not change with the board.
+  const drawnBoard = splitPlanOf(source)?.size.thickness ?? null;
+  const board = drawnBoard === null || material?.board === drawnBoard ? undefined : material?.board;
+  const boards = useMemo<BoardsMode | null>(() => {
+    if (!made || board === undefined) return made;
+    return { ...made, build: (setup) => rigidBoxOf({ ...source, assembly: setup }, importedGenerator(source).generate({ board })) };
+  }, [made, source, board]);
   // The automatic setup is only passed on, never stored: a better recogniser then reaches every template that was not set up by hand.
   const fits = assembly === null || (boards !== null && setupFits(assembly, boards.automatic));
   const fold = boards && (assembly && fits ? assembly : boards.automatic);
@@ -55,6 +69,8 @@ export function SplitFoldEditor({ source: given, assembly, onChange, onQuickChan
   return (
     <FoldSetupEditor
       boards={boards}
+      boxPaper={wrapOf(material?.paper?.typeId)}
+      materialTab={<BoxMaterialEditor value={material} drawnBoard={drawnBoard} onChange={onMaterial} />}
       flat={flat}
       fold={fold}
       stale={false}

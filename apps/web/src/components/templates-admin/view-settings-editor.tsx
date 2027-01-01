@@ -29,7 +29,7 @@ import { ProductImagesPanel } from "./product-images-panel";
 /** The box of a template at its default size (what clients see first). `rigid`: it is made of separate hard boards, and `geo` is theirs. */
 function boxForViewData(data: TemplateViewData, windows: readonly WindowSpec[]): { geo: DielineGeometry; rigid: RigidBox | null } {
   if (data.kind === "split") {
-    const rigid = rigidBoxOf(data.imported, importedGenerator(data.imported).generate(importedStartParams(data.imported.flat)));
+    const rigid = rigidBoxOf(data.imported, importedGenerator(data.imported).generate(importedStartParams(data.imported.flat, null, data.imported.boxMaterial)));
     if (!rigid) throw new Error("No hard board could be read in this drawing, so there is no 3D box to show.");
     return { geo: rigid.geo, rigid };
   }
@@ -160,7 +160,8 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
     }
   }
 
-  const board = useMemo(() => (built.rigid ? { ...wrapOf(), thickness: built.rigid.thickness } : built.geo ? boardOf(built.geo) : null), [built]);
+  const boxPaper = data.kind === "split" ? data.imported.boxMaterial?.paper?.typeId : undefined;
+  const board = useMemo(() => (built.rigid ? { ...wrapOf(boxPaper), thickness: built.rigid.thickness } : built.geo ? boardOf(built.geo) : null), [built, boxPaper]);
   const paper = usePaperPattern(board?.family);
 
   const { geo, rigid } = built;

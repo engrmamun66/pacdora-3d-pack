@@ -52,7 +52,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
   if (row.source === "svg") {
     const imported = await loadImportedSource(row.id);
     if (!imported) notFound();
-    const startParams = importedStartParams(imported.flat, imported.fold);
+    const startParams = importedStartParams(imported.flat, imported.fold, imported.boxMaterial);
     return (
       <>
       {user ? <SessionGuardHost email={user.email} /> : null}
@@ -70,6 +70,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
         initialName={row.name}
         initialParams={startParams}
         initialSizeDefaults={startParams}
+        initialMaterial={imported.boxMaterial?.paper ?? null}
         watermark={watermark}
         viewer={viewer}
         saveOptions={saveOptions}

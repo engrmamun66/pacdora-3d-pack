@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppWindow, ArrowDownToLine, Check, ListOrdered, Menu, Merge, Minus, Move, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
 import { applyWindows, canMovePieces, createImportedGenerator, detectFoldSetup, hasPieceMoves, movePiece, pieceBoxes, placeLines, unmovePieces, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type PieceMove, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
@@ -33,8 +33,8 @@ import { GridToggle } from "@/components/viewer3d/grid-toggle";
 import { RotationControls } from "@/components/viewer3d/rotation-controls";
 import { pathData } from "@/lib/template-import";
 import { importedStartParams } from "@/lib/imported-start";
-import { materialFor, materialsFor, MATERIAL_TYPES, WRAP_PAPERS, type Unit } from "@/components/dielines/units";
-import { boardLookOf } from "@/lib/board-look";
+import { materialFor, materialsFor, MATERIAL_TYPES, type Unit } from "@/components/dielines/units";
+import { boardLookOf, wrapOf, type Board } from "@/lib/board-look";
 import { usePaperPattern } from "@/components/viewer3d/paper-pattern-provider";
 import { WindowEditorModal } from "./window-editor-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -147,9 +147,15 @@ export function FoldSetupEditor({
   onWindows,
   watermark = null,
   boards = null,
+  boxPaper = null,
+  materialTab = null,
 }: {
   /** Given, this is a split template: `fold` is the setup of its boards, and `flat` their outlines, before any was moved. Keep it the same while the drawing is. */
   boards?: BoardsMode | null;
+  /** Split template: the paper around its boards, for the 3D view. */
+  boxPaper?: Board | null;
+  /** Split template: what its tab "Material & Paper" shows (an ordinary template has the box settings there). */
+  materialTab?: ReactNode;
   /** The watermark of the admin settings, shown on the 3D box; null = switched off. */
   watermark?: WatermarkSpec | null;
   /** Window holes new projects start with. They are cut into the 3D preview here. */
@@ -517,11 +523,12 @@ export function FoldSetupEditor({
   const shownGeo = windowResult ? windowResult.geo : geo.geo;
   // The board in the 3D preview: the picked family (or the one that fits the thickness), with its look and the real thickness.
   const boardThickness = geo.thickness ?? 0;
-  const boardTypeId = boards ? WRAP_PAPERS[0]!.id : pickedMaterial ?? materialFor(boardThickness || 0.5, materialsFor(THICKNESS_RANGE.min, THICKNESS_RANGE.max)).typeId;
+  const around = boards ? boxPaper ?? wrapOf() : null;
+  const boardTypeId = around?.family ?? pickedMaterial ?? materialFor(boardThickness || 0.5, materialsFor(THICKNESS_RANGE.min, THICKNESS_RANGE.max)).typeId;
   const paper = usePaperPattern(boardTypeId);
-  const boardColor = [...MATERIAL_TYPES, ...WRAP_PAPERS].find((t) => t.id === boardTypeId)?.color ?? "#c9a574";
+  const boardColor = around?.color ?? MATERIAL_TYPES.find((t) => t.id === boardTypeId)?.color ?? "#c9a574";
   // Hard boards are wrapped in paper: no bare board is seen, not on the cut edges and not inside.
-  const boardLook = boards ? { inside: boardColor, edge: boardColor, flute: false } : boardLookOf(boardTypeId);
+  const boardLook = around?.look ?? boardLookOf(boardTypeId);
   // Blink Mode: the panel under the mouse on the flat sheet blinks on the 3D box (the box keeps it across rebuilds).
   const sortLine = quick && sortHover ? queue.find((q) => q.key === sortHover)?.id : undefined;
   const sortHinge = sortLine ? fold?.hinges.find((h) => h.id === sortLine) ?? null : null;
@@ -781,9 +788,9 @@ export function FoldSetupEditor({
   /** Move tool: the piece with the frame and the distance around it. */
   const shownPiece = !moving ? null : drag ? drag.piece : ((hoverId ? pieceMap(fold).get(hoverId) : undefined) ?? held);
   const pieceCount = (fold.parts?.length ?? 0) + 1;
-  // The tabs under the pictures: one per piece, "Piece placement" and "Piece links" when there is more than one piece, then "Material & Paper".
+  // The tabs under the pictures: one per piece, "Piece placement" and "Piece links" when there is more than one piece (the parts of a split template have no need for them), then "Material & Paper", always.
   type TabKind = { k: "piece"; i: number } | { k: "placement" } | { k: "links" } | { k: "material" };
-  const tabKinds: TabKind[] = [...Array.from({ length: pieceCount }, (_, i): TabKind => ({ k: "piece", i })), ...(boards ? [] : [...(pieceCount > 1 ? [{ k: "placement" } as TabKind, { k: "links" } as TabKind] : []), { k: "material" } as TabKind])];
+  const tabKinds: TabKind[] = [...Array.from({ length: pieceCount }, (_, i): TabKind => ({ k: "piece", i })), ...(boards || pieceCount < 2 ? [] : [{ k: "placement" } as TabKind, { k: "links" } as TabKind]), { k: "material" }];
   const tabNow = Math.min(tab, tabKinds.length - 1);
   const curTab = tabKinds[tabNow]!;
   if (pick?.at === "tab" && curTab.k !== "placement") setPick(null);
@@ -1539,7 +1546,7 @@ export function FoldSetupEditor({
           ) : curTab.k === "links" ? (
             stale ? <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">Detect the panels again first: the lines changed after the fold was set up.</p> : <PieceLinksEditor fold={fold} onChange={onChange} />
           ) : curTab.k === "material" ? (
-            stale ? <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">Detect the panels again first: the lines changed after the fold was set up.</p> : <ConstructionEditor fold={fold} onChange={onChange} onMaterial={setPickedMaterial} />
+            boards ? materialTab : stale ? <p className="rounded-lg border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">Detect the panels again first: the lines changed after the fold was set up.</p> : <ConstructionEditor fold={fold} onChange={onChange} onMaterial={setPickedMaterial} />
           ) : (
             <>
               {boards ? (() => {

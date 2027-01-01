@@ -156,10 +156,12 @@ export async function addSystemTemplate(templateId: string, categoryId: string |
   if (!row) return { ok: false, message: "This template is not available." };
 
   let params: Record<string, unknown>;
+  let paper: { typeId: string; gradeId: string } | undefined;
   if (row.source === "svg") {
     const imported = await loadImportedSource(row.id);
     if (!imported) return { ok: false, message: "This template is not available." };
-    params = { ...importedStartParams(imported.flat, imported.fold) };
+    params = { ...importedStartParams(imported.flat, imported.fold, imported.boxMaterial) };
+    paper = imported.boxMaterial?.paper;
   } else {
     const preset = getPreset(row.id);
     if (!preset) return { ok: false, message: "This template is not available." };
@@ -169,6 +171,7 @@ export async function addSystemTemplate(templateId: string, categoryId: string |
   fd.set("presetId", row.id);
   fd.set("name", row.name);
   fd.set("params", JSON.stringify(params));
+  if (paper) fd.set("material", `${paper.typeId}/${paper.gradeId}`);
   const r = await createProjectDraft(fd);
   if (!r.ok || !r.id) return { ok: false, message: r.message ?? "Could not add this template." };
   if (categoryId) await db.project.updateMany({ where: { id: r.id, userId: user.id }, data: { categoryId } });

@@ -28,6 +28,7 @@ import { SplitPiecesEditor } from "./split-pieces-editor";
 import { FoldLinesDialog } from "./fold-lines-dialog";
 import { ViewSettingsInline } from "./view-settings-dialog";
 import { TemplateWindowsField } from "./template-windows-field";
+import type { BoxMaterial } from "@/lib/box-material";
 import { importedStartParams } from "@/lib/imported-start";
 import { PageHeader } from "@/components/admin/page-header";
 import { CleanupEditor } from "./cleanup-editor";
@@ -76,6 +77,8 @@ export interface WizardInitial {
   pieces: DielinePiece[] | null;
   /** Split template: how its boards go together in 3D, set up by the admin; null = worked out by the system. */
   assembly: FoldSetup | null;
+  /** Split template: the paper and the board it starts with; null = the usual ones. */
+  boxMaterial: BoxMaterial | null;
   /** Built-in templates with a board thickness: the generator's limits (mm) and the saved default (null = the template's own). */
   material: { min: number; max: number; value: number | null } | null;
   /** The saved starting 3D view (null = standard). The fold preview starts from it and follows it when it is saved. */
@@ -247,6 +250,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const piecesOk = !pieces || pieces.every((p) => p.group.trim() !== "");
   // The 3D of a split template. What the admin set up must still be for the boards of this drawing.
   const [assembly, setAssembly] = useState<FoldSetup | null>(initial.assembly);
+  const [boxMaterial, setBoxMaterial] = useState<BoxMaterial | null>(initial.boxMaterial);
   const splitParts = useMemo(() => {
     if (!split || !dieline || !full) return null;
     const s = splitSource(dieline, full, roles, namedPieces, refStyles);
@@ -284,16 +288,17 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
   const sortedRoles = (r: Record<string, Role>) => Object.fromEntries(Object.entries(r).sort(([a], [b]) => a.localeCompare(b)));
   // The database gives the fields of a stored piece back in another order.
   const plainPieces = (list: readonly DielinePiece[] | null) => list?.map((p) => [p.name, p.kind, p.group, p.from, p.to]) ?? null;
+  const plainMaterial = (m: BoxMaterial | null) => [m?.paper?.typeId, m?.paper?.gradeId, m?.board];
   const snapshot = JSON.stringify({
     name: name.trim(), slug, description: description.trim(), src: sourceUrl.trim(), status, sortOrder,
     cats: [...categoryIds].sort(), roles: sortedRoles(roles), opts, dt: defaultThickness, win: windows,
-    newSvg: text !== null, ex: [...excluded].sort((a, b) => a - b), bg: bgFile ? "new" : bgRemoved ? "removed" : "same", fold, refs: [...refStyles].sort(), le: lineEdits, pcs: plainPieces(pieces), asm: split ? assembly : null,
+    newSvg: text !== null, ex: [...excluded].sort((a, b) => a - b), bg: bgFile ? "new" : bgRemoved ? "removed" : "same", fold, refs: [...refStyles].sort(), le: lineEdits, pcs: plainPieces(pieces), asm: split ? assembly : null, box: plainMaterial(split ? boxMaterial : null),
   });
   const [baseline] = useState(() =>
     JSON.stringify({
       name: initial.name.trim(), slug: initial.slug, description: initial.description.trim(), src: initial.sourceUrl.trim(), status: initial.status, sortOrder: initial.sortOrder,
       cats: [...initial.categoryIds].sort(), roles: sortedRoles(initial.roles), opts: initial.options, dt: initial.material?.value ?? null, win: initial.windows,
-      newSvg: false, ex: [...initial.excluded].sort((a, b) => a - b), bg: "same", fold: initial.fold, refs: [...initial.referenceStyles].sort(), le: {}, pcs: plainPieces(initial.pieces), asm: initial.assembly,
+      newSvg: false, ex: [...initial.excluded].sort((a, b) => a - b), bg: "same", fold: initial.fold, refs: [...initial.referenceStyles].sort(), le: {}, pcs: plainPieces(initial.pieces), asm: initial.assembly, box: plainMaterial(initial.boxMaterial),
     }),
   );
   const dirty = mode === "create" || snapshot !== baseline;
@@ -420,6 +425,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         fold: foldOk && !split ? fold : null,
         pieces,
         assembly: split ? assembly : null,
+        boxMaterial: split ? boxMaterial : null,
         referenceStyles: refStyles,
         // Without a usable dieline (no 3D fold yet) there is nothing to send: the server keeps or clears them itself.
         ...(windowGeo.geo || windows.length === 0 ? { windows } : {}),
@@ -708,7 +714,7 @@ export function TemplateWizard({ mode, categories, initial, svgColors, watermark
         <h2 id="s-3d" className="text-lg font-semibold">3D setup</h2>
         <InfoTip label="3D setup">How the boards of this box fold and go together, step by step. Clients see it in 3D at every size of the box.</InfoTip>
       </div>
-      <SplitFoldEditor source={splitParts} assembly={assembly} onChange={setAssembly} onQuickChange={setQuickOpen} startView={startView} watermark={watermark} {...(mode === "edit" ? { memoryKey: initial.slug } : {})} />
+      <SplitFoldEditor source={splitParts} assembly={assembly} onChange={setAssembly} material={boxMaterial} onMaterial={setBoxMaterial} onQuickChange={setQuickOpen} startView={startView} watermark={watermark} {...(mode === "edit" ? { memoryKey: initial.slug } : {})} />
     </section>
   ) : null;
   const foldSection = flat && !split ? (
