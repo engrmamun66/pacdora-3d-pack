@@ -3,8 +3,8 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { FlipVertical2, MousePointerClick, RotateCw, X } from "lucide-react";
-import { AUTO_HOP, MAX_LID_OPEN, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign } from "@packaging/dieline-engine";
-import { changePlace, goes, howOf, isHidden, partsOn, seatOf, setHow, setLevel, type How, type setSeat } from "@/lib/assembly-edit";
+import { AUTO_HOP, MAX_LID_OPEN, MAX_PART_SHIFT_MM, SEAT_TURNS, type FoldSetup, type PartSeat, type SeatAlign } from "@packaging/dieline-engine";
+import { awayOf, changePlace, goes, howOf, isHidden, partsOn, seatOf, setHow, setLevel, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
 import { useLiveNumber } from "./live-number";
@@ -127,6 +127,17 @@ export const ComesFrom = ({ seat, onChange }: { seat: PartSeat; onChange: (patch
   <Choice<NonNullable<PartSeat["from"]>> label="The side it comes from" value={seat.from ?? "above"} options={FROM} onChange={(from) => onChange({ from })} />
 );
 
+/** How far from its place a part starts its way in from that side. Until it is set, the number the system takes is shown. `setup` = the setup in which it has that place. */
+export function StartsAway({ setup, rootId, onChange }: { setup: FoldSetup; rootId: string; onChange: (patch: { away: number | undefined }) => void }) {
+  const auto = seatOf(setup, setup.parts!.find((p) => p.rootId === rootId)!).away === undefined;
+  return (
+    <span className="flex items-center gap-1">
+      <Shift label="How far from its place it starts, in millimetres" min={1} max={MAX_PART_SHIFT_MM} value={awayOf(setup, rootId)} onChange={(away) => onChange({ away })} />
+      <button type="button" aria-pressed={auto} title="Far enough to be clear of the box" className={`${placeButton} h-8 px-2`} onClick={() => onChange({ away: undefined })}>Automatic</button>
+    </span>
+  );
+}
+
 const JUMPS = [
   { value: "auto", label: "Automatic" },
   { value: "none", label: "No jump, it slides there" },
@@ -244,6 +255,7 @@ export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking
               <>
                 <PlaceDetails setup={setup} rootId={rootId} onChange={change} />
                 <Field label="Comes"><ComesFrom seat={seat} onChange={change} /></Field>
+                <Field label="From how far"><StartsAway setup={setup} rootId={rootId} onChange={change} /></Field>
                 <Field label="Jump on the way"><Jump setup={setup} rootId={rootId} onChange={change} /></Field>
               </>
             ) : null}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { foldTree, partFits, pieceRoots, restOf, transformPoint, validateFoldSetup, type FoldSetup, type FoldTree, type Mat4, type PartPlacement } from "@packaging/dieline-engine";
-import { assemblySteps, autoPlace, choosePlace, howOf, makeMainPiece, oneList, setHow, setSeat, setSide, setTarget, sideOf, takePlace } from "./assembly-edit";
+import { assemblySteps, autoPlace, awayOf, choosePlace, howOf, makeMainPiece, oneList, setHow, setSeat, setSide, setTarget, sideOf, takePlace } from "./assembly-edit";
 import { compactOrders } from "./fold-edit";
 import { mergePanels } from "./panel-edit";
 
@@ -106,6 +106,21 @@ describe("the exact place of a piece of an ordinary template", () => {
     expect(validateFoldSetup(setSeat(next, "t", { hop: 9000 }))[0]).toContain("The jump of");
     // What the simple placement had goes along.
     expect(seat(takePlace(sleeve({ mode: "inside", hop: 0 }), "t")).hop).toBe(0);
+  });
+
+  it("starts its way in as far from its place as was chosen, from any side, and ends in the same place", () => {
+    const next = choosePlace(sleeve(), "t", "floor");
+    const from = (s: FoldSetup) => { const { from, exact } = tree(s).parts![0]!.rest!; return { from, exact }; };
+    expect(from(next)).toEqual({ from: { x: awayOf(next, "t") }, exact: undefined });
+    const near = setSeat(next, "t", { away: 40 });
+    expect([awayOf(near, "t"), from(near)]).toEqual([40, { from: { x: 40 }, exact: true }]);
+    expect(from(setSeat(near, "t", { from: "up" }))).toEqual({ from: { y: -40 }, exact: true });
+    expect(from(setSeat(near, "t", { from: "above" }))).toEqual({ from: { z: 40 }, exact: true });
+    expect(closed(near, "t")).toEqual(closed(next, "t"));
+    expect(validateFoldSetup(near)).toEqual([]);
+    expect(validateFoldSetup(setSeat(next, "t", { away: 0 }))).toHaveLength(1);
+    // Automatic again.
+    expect(setSeat(near, "t", { away: undefined })).toEqual(next);
   });
 
   it("starts from the place the piece has when only a detail is changed", () => {

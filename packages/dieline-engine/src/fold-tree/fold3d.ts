@@ -431,7 +431,7 @@ function restMove(rest: PartRest, middle: Vec2, on: Mat4, size: number, t: numbe
   const f = rest.from ?? { z: size };
   // From nowhere: no way in, it only turns to its place.
   if (!f.x && !f.y && !f.z) return poseBetween(IDENTITY, end, c, t, Z_AXIS, 0);
-  if (rest.hop) return hopMove(rest.hop, up, (s) => place((f.x ?? 0) * s, (f.y ?? 0) * s, (f.z ?? 0) * s), c, t);
+  if (rest.hop) return hopMove(rest.hop, up, (s) => place((f.x ?? 0) * s, (f.y ?? 0) * s, (f.z ?? 0) * s), c, t, rest.exact);
   const near = place(f.x ?? 0, f.y ?? 0, f.z ?? 0);
   if (t < APPROACH_SHARE) {
     const k = t / APPROACH_SHARE;
@@ -444,9 +444,9 @@ function restMove(rest: PartRest, middle: Vec2, on: Mat4, size: number, t: numbe
 /**
  * The same way with a jump that was chosen (or none). `way(s)` = its pose on the straight way in: 0 = in place, 1 = at the point it comes
  * from. A part that already waits closer to the box does not go back to that point first, and one that lies in line with its place and
- * does not jump slides there in one go. The time is shared out by the length of the way, so its speed stays about the same.
+ * does not jump slides there in one go. `exact` = that point was chosen, so it does go there. The time is shared out by the length of the way, so its speed stays about the same.
  */
-function hopMove(hop: NonNullable<PartRest["hop"]>, up: Vec3, way: (s: number) => Mat4, p: Vec3, t: number): Mat4 {
+function hopMove(hop: NonNullable<PartRest["hop"]>, up: Vec3, way: (s: number) => Mat4, p: Vec3, t: number, exact = false): Mat4 {
   const minus = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
   const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
   const long = (a: Vec3) => Math.sqrt(dot(a, a));
@@ -455,7 +455,7 @@ function hopMove(hop: NonNullable<PartRest["hop"]>, up: Vec3, way: (s: number) =
   const line = minus(transformPoint(way(1), p), target);
   const far = long(line) || 1;
   const start = minus(p, target);
-  const s = Math.min(1, Math.max(0, 1 - ENTRY_ROOM / far, dot(start, line) / (far * far)));
+  const s = exact ? 1 : Math.min(1, Math.max(0, 1 - ENTRY_ROOM / far, dot(start, line) / (far * far)));
   const near = way(s);
   const entry = minus(transformPoint(near, p), target);
 
@@ -463,7 +463,7 @@ function hopMove(hop: NonNullable<PartRest["hop"]>, up: Vec3, way: (s: number) =
   const jump: Vec3 = { x: (hop.x ?? 0) + up.x * height, y: (hop.y ?? 0) + up.y * height, z: up.z * height };
   const turned = Math.abs(turnOf(end)[3]) < 0.9999;
   const aside = long(minus(start, { x: (entry.x * dot(start, entry)) / (dot(entry, entry) || 1), y: (entry.y * dot(start, entry)) / (dot(entry, entry) || 1), z: (entry.z * dot(start, entry)) / (dot(entry, entry) || 1) }));
-  if (long(jump) === 0 && !turned && aside < 2 && dot(start, entry) > 0) return poseBetween(IDENTITY, end, p, t, up, 0);
+  if (long(jump) === 0 && !turned && aside < 2 && dot(start, entry) > 0 && (!exact || long(start) >= far)) return poseBetween(IDENTITY, end, p, t, up, 0);
 
   const [there, inside] = [Math.hypot(long(minus(start, entry)), 2 * long(jump)), long(entry)];
   const share = Math.min(0.85, Math.max(turned ? 0.35 : 0.1, there / (there + inside || 1)));

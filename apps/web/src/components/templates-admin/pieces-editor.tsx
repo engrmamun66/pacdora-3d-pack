@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { autoPlace, changePlace, choosePlace, goes, howOf, lastStep, makeMainPiece, partsOn, seatOf, setSeatStep, setSide, sideOf, takePlace, type How, type setSeat } from "@/lib/assembly-edit";
 import { pieceMap, pieceNameOf, rootsOf, setMainName, updatePart, updatePartMeta } from "@/lib/fold-edit";
 import { LiveNumber } from "./fold-row-panel";
-import { Choice, ComesFrom, Field as Labelled, GoesTo, HowPictures, Jump, PickButton, placeButton, PlaceDetails, TurnButtons } from "./part-place-panel";
+import { Choice, ComesFrom, Field as Labelled, GoesTo, HowPictures, Jump, PickButton, placeButton, PlaceDetails, StartsAway, TurnButtons } from "./part-place-panel";
 
 const field = "h-8 rounded-lg border border-input bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 const MAX_SHIFT = 5000;
@@ -156,6 +156,7 @@ function PieceCard({ fold, rootId, fit, label, picking, onPicking, onChange }: {
         {how === "open" ? <div className="w-20"><LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} emptyIs={0} value={exact ? (seat.open ?? 0) : (pl.openDeg ?? 30)} onValue={(n) => (exact ? change({ open: n }) : setSimple({ openDeg: n }))} /></div> : null}
         {how === "beside" ? <div className="w-44"><Labelled label="Side"><Choice<PartSide> label={`Which side ${who} stands on`} value={exact ? sideOf(seat) : (pl.side ?? "right")} options={SIDES} onChange={(side) => (exact ? onChange(setSide(fold, rootId, side)) : setSimple({ side }))} /></Labelled></div> : null}
         <div className="w-44"><Labelled label="Comes"><ComesFrom seat={seat} onChange={change} /></Labelled></div>
+        {exact ? <div><Labelled label="From how far"><StartsAway setup={fold} rootId={rootId} onChange={change} /></Labelled></div> : null}
         {/* A simple place can jump up or not at all; to a side only a piece with an exact place can. */}
         <div className="w-56"><Labelled label="Jump on the way"><Jump setup={ready} rootId={rootId} onChange={(j) => (exact || (j.hop && j.hopTo && j.hopTo !== "above") ? change(j) : setSimple({ hop: j.hop }))} /></Labelled></div>
         <div className="w-20">

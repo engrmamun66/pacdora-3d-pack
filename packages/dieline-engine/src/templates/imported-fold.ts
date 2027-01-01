@@ -110,6 +110,8 @@ export interface PartSeat {
   readonly shift?: { readonly x?: number; readonly y?: number; readonly z?: number };
   /** The side it comes from. Absent = above (from the inside of the panel). */
   readonly from?: (typeof SEAT_SIDES)[number];
+  /** How far from its place it starts its way in from that side, in mm. Absent = automatic: clear of the piece it goes to. */
+  readonly away?: number;
   /** How far it jumps on its way there, in mm. 0 = it slides there without a jump. Absent = automatic. */
   readonly hop?: number;
   /** Which way it jumps: up from the floor (above, the default), or to a side of the sheet. */
@@ -233,6 +235,7 @@ function seatProblems(seat: PartSeat, who: string): string[] {
   }
   if (seat.open !== undefined && !(Number.isFinite(seat.open) && seat.open >= 0 && seat.open <= MAX_LID_OPEN)) out.push(`The opening angle of ${who.toLowerCase()} must be between 0 and ${MAX_LID_OPEN} degrees.`);
   if (seat.hop !== undefined && !(Number.isFinite(seat.hop) && seat.hop >= 0 && seat.hop <= MAX_PART_SHIFT_MM)) out.push(`The jump of ${who.toLowerCase()} must be between 0 and ${MAX_PART_SHIFT_MM} mm.`);
+  if (seat.away !== undefined && !(Number.isFinite(seat.away) && seat.away > 0 && seat.away <= MAX_PART_SHIFT_MM)) out.push(`The distance ${who.toLowerCase()} comes from must be more than 0 and at most ${MAX_PART_SHIFT_MM} mm.`);
   if (!Number.isInteger(seat.step) || seat.step < 1) out.push(`${who} needs a step that is a whole number of 1 or more.`);
   if ([seat.shift?.x, seat.shift?.y, seat.shift?.z].some((v) => v !== undefined && !(Number.isFinite(v) && Math.abs(v) <= MAX_PART_SHIFT_MM))) out.push(`The shift of ${who.toLowerCase()} must be within ${MAX_PART_SHIFT_MM} mm on each axis.`);
   return out;

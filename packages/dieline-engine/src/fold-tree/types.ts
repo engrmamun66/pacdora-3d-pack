@@ -120,6 +120,8 @@ export interface PartRest {
   readonly step: number;
   /** It comes straight to its place from this far (mm, same frame as `at`). Absent = from above; all 0 = it has no way to go. */
   readonly from?: { readonly x?: number; readonly y?: number; readonly z?: number };
+  /** `from` was chosen: it goes to that very point first, also when it waits closer to the box. Absent = from as near as it can. */
+  readonly exact?: true;
   /**
    * How far out of the straight line it jumps on its way there, at the middle of the way (mm): x to the right and y to the bottom of the
    * sheet, up from the floor. Absent = automatic, up by a part of its own size. All 0 = no jump: it slides there.

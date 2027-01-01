@@ -1,4 +1,4 @@
-import { foldTree, transformDirection, type FoldPartSpec, type FoldSetup, type PartFit, type PartSeat, type PartSide, type SeatAlign, type SeatLevel, type Vec3 } from "@packaging/dieline-engine";
+import { foldTree, pieceRoots, restOf, transformDirection, type FoldPartSpec, type FoldSetup, type FoldTree, type PartFit, type PartSeat, type PartSide, type SeatAlign, type SeatLevel, type Vec3 } from "@packaging/dieline-engine";
 import { makeMain, mapFolds, pieceMap, rootAt, rootsOf, shiftSteps, sortedFolds, withFolds, type FoldRow } from "./fold-edit";
 import type { QueuedLine } from "./quick-sort";
 
@@ -313,9 +313,9 @@ export const sideOf = (seat: PartSeat): PartSide => (seat.x === "before" ? "left
 export const setSide = (setup: FoldSetup, rootId: string, side: PartSide): FoldSetup => setSeat(setup, rootId, SIDES[side]);
 
 /** Change the place of a part. Words that say nothing new (the middle, no shift, from above...) are not kept. */
-export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string; pose?: PartSeat["pose"]; turn?: PartSeat["turn"]; face?: PartSeat["face"]; x?: SeatAlign; y?: SeatAlign; from?: PartSeat["from"]; hop?: number | undefined; hopTo?: PartSeat["hopTo"]; shift?: { x?: number; y?: number; z?: number }; open?: number | undefined; edge?: PartSeat["edge"] }): FoldSetup {
+export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string; pose?: PartSeat["pose"]; turn?: PartSeat["turn"]; face?: PartSeat["face"]; x?: SeatAlign; y?: SeatAlign; from?: PartSeat["from"]; away?: number | undefined; hop?: number | undefined; hopTo?: PartSeat["hopTo"]; shift?: { x?: number; y?: number; z?: number }; open?: number | undefined; edge?: PartSeat["edge"] }): FoldSetup {
   return changeSeat(setup, rootId, (seat) => {
-    const { onId, level, step, shift: old, pose, turn, face, x, y, from, hop, hopTo, open, edge } = { ...seat, ...patch, shift: { ...seat.shift, ...patch.shift } };
+    const { onId, level, step, shift: old, pose, turn, face, x, y, from, away, hop, hopTo, open, edge } = { ...seat, ...patch, shift: { ...seat.shift, ...patch.shift } };
     const shift = Object.fromEntries(Object.entries(old).filter(([, v]) => v !== undefined && v !== 0));
     // Only a lid that lies on the rim can stand open.
     const lid = open !== undefined && level === "rim" && pose === "down";
@@ -327,6 +327,7 @@ export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string
       ...(x && x !== "middle" ? { x } : {}),
       ...(y && y !== "middle" ? { y } : {}),
       ...(from && from !== "above" ? { from } : {}),
+      ...(away !== undefined ? { away } : {}),
       ...(hop !== undefined ? { hop } : {}),
       ...(hop && hopTo && hopTo !== "above" ? { hopTo } : {}),
       ...(lid ? { open } : {}),
@@ -336,17 +337,29 @@ export function setSeat(setup: FoldSetup, rootId: string, patch: { onId?: string
   });
 }
 
+/** The panels and fold lines of a setup as the 3D box takes them, at the size of the setup. */
+const treeOf = (setup: FoldSetup): Pick<FoldTree, "panels" | "hinges"> => ({
+  panels: setup.panels.map(({ polygon, ...p }) => ({ ...p, polygon: polygon.flatMap((x, i) => (i % 2 === 0 ? [{ x, y: polygon[i + 1]! }] : [])) })),
+  hinges: setup.hinges.map((h) => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg, foldOrder: h.order, ...(h.earlier ? { earlier: h.earlier } : {}) })),
+});
+
+/** How far from its place a part starts its way in, in mm: what was chosen, or else what the system takes (but for the thickness of the boards). */
+export function awayOf(setup: FoldSetup, rootId: string): number {
+  const seat = seatOf(setup, setup.parts!.find((p) => p.rootId === rootId)!);
+  if (seat.away !== undefined) return seat.away;
+  const tree = treeOf(setup);
+  const { x = 0, y = 0, z = 0 } = restOf(tree, pieceRoots(tree), rootId, seat, { thickness: 0, clear: 0 }).from ?? {};
+  return Math.max(1, Math.round(Math.hypot(x, y, z)));
+}
+
 /** The parts that go to a panel of the part that lies still, the first one first, with the x, y and z of that panel in the closed box as the base of the still part sees them. */
 function onStill(setup: FoldSetup): { part: FoldPartSpec; axes: Vec3[] }[] {
   const map = pieceMap(setup);
   const own = (id: string) => map.get(id) === 0;
   const parts = (setup.parts ?? []).filter((p) => goes(p) && own(p.seat!.onId));
   if (parts.length === 0) return [];
-  const world = foldTree({
-    rootId: setup.rootId,
-    panels: setup.panels.filter((p) => own(p.id)).map(({ polygon, ...p }) => ({ ...p, polygon: polygon.flatMap((x, i) => (i % 2 === 0 ? [{ x, y: polygon[i + 1]! }] : [])) })),
-    hinges: setup.hinges.filter((h) => own(h.childId)).map((h) => ({ id: h.id, parentId: h.parentId, childId: h.childId, a: { x: h.line[0], y: h.line[1] }, b: { x: h.line[2], y: h.line[3] }, foldAngleDeg: h.angleDeg })),
-  });
+  const { panels, hinges } = treeOf(setup);
+  const world = foldTree({ rootId: setup.rootId, panels: panels.filter((p) => own(p.id)), hinges: hinges.filter((h) => own(h.childId)).map(({ foldOrder: _o, earlier: _e, ...h }) => (void _o, void _e, h)) });
   const axes = (id: string) => [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }].map((d) => transformDirection(world.get(id)!, d));
   return parts.sort((a, b) => a.seat!.step - b.seat!.step).map((part) => ({ part, axes: axes(part.seat!.onId) }));
 }

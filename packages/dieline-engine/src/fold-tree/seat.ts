@@ -115,10 +115,10 @@ export function restOf(tree: Pick<FoldTree, "panels" | "hinges">, roots: Readonl
   }
 
   const waiting = heldBy(final)(folded(tree, roots, rootId, seat.step).points);
-  const far = (k: "x" | "y") => (length(on[k]) + length(waiting[k])) / 2 + Math.abs(at[k] - (on[k][0] + on[k][1]) / 2) + ENTRY_ROOM;
+  const far = (k: "x" | "y") => seat.away ?? (length(on[k]) + length(waiting[k])) / 2 + Math.abs(at[k] - (on[k][0] + on[k][1]) / 2) + ENTRY_ROOM;
   const from: PartRest["from"] =
-    seat.from === "left" ? { x: -far("x") } : seat.from === "right" ? { x: far("x") } : seat.from === "up" ? { y: -far("y") } : seat.from === "down" ? { y: far("y") } : { z: length(waiting.z) + there(seat.step) + ENTRY_ROOM };
+    seat.from === "left" ? { x: -far("x") } : seat.from === "right" ? { x: far("x") } : seat.from === "up" ? { y: -far("y") } : seat.from === "down" ? { y: far("y") } : { z: seat.away ?? length(waiting.z) + there(seat.step) + ENTRY_ROOM };
   const to = seat.hopTo ?? "above";
   const hop: PartRest["hop"] = seat.hop === undefined ? undefined : to === "above" ? { up: seat.hop } : to === "left" ? { x: -seat.hop } : to === "right" ? { x: seat.hop } : { y: to === "up" ? -seat.hop : seat.hop };
-  return { onId: seat.onId, at, turn: final, step: seat.step, from, ...(hop ? { hop } : {}) };
+  return { onId: seat.onId, at, turn: final, step: seat.step, from, ...(seat.away !== undefined ? { exact: true as const } : {}), ...(hop ? { hop } : {}) };
 }

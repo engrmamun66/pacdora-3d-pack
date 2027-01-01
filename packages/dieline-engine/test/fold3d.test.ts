@@ -228,6 +228,22 @@ describe("a part with an exact place", () => {
       }
     });
 
+    it("goes to the very point it comes from when that was chosen", () => {
+      /** How far to the right of its place it gets before it goes straight in. */
+      const turnsAt = (rest: Parameters<typeof beside>[0]) => top(way(beside({ hop: {}, ...rest }, 200)).filter((p) => Math.abs(p.y - 30) < 1e-6), "x") - 50;
+      // By itself it takes the nearest point that is clear of the box.
+      expect(turnsAt({ from: { x: 250 } })).toBeLessThan(231);
+      expect(turnsAt({ from: { x: 250 }, exact: true })).toBeGreaterThan(200);
+      expect(Math.max(...way(beside({ hop: {}, from: { x: 250 }, exact: true }, 200)).map((p) => p.x))).toBeGreaterThan(285);
+      // Farther than where it lies, also when it lies in line with its place.
+      expect(top(way(beside({ hop: {}, from: { x: 400 }, exact: true })), "x")).toBeGreaterThan(400);
+      expect(top(way(beside({ hop: {}, from: { x: 400 } })), "x")).toBeCloseTo(220, 6);
+      // Near: it does not go out further than it was told to.
+      const near = way(beside({ hop: {}, from: { x: 30 }, exact: true }, 200));
+      expect(top(near.filter((p) => Math.abs(p.y - 30) < 1e-6), "x")).toBeLessThanOrEqual(80.001);
+      close(near.at(-1)!, { x: 50, y: 30, z: 1 });
+    });
+
     it("up is away from the ground panel", () => {
       // The cover folded all the way over lies on the ground: the box stands upside down.
       const t = beside({ hop: { up: 40 }, step: 3 });

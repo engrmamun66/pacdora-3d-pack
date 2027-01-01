@@ -61,6 +61,7 @@ const seatSchema = z.object({
   y: z.enum(SEAT_ALIGNS).optional(),
   shift: z.object({ x: partShift.optional(), y: partShift.optional(), z: partShift.optional() }).optional(),
   from: z.enum(SEAT_SIDES).optional(),
+  away: z.number().finite().positive().max(5000).optional(),
   hop: z.number().finite().min(0).max(5000).optional(),
   hopTo: z.enum(SEAT_SIDES).optional(),
   open: z.number().finite().min(0).max(MAX_LID_OPEN).optional(),
