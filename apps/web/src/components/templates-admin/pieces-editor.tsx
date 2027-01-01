@@ -153,7 +153,7 @@ function PieceCard({ fold, rootId, fit, label, picking, onPicking, onChange }: {
             <TurnButtons seat={seat} onChange={change} />
           </div>
         </div>
-        {how === "open" ? <div className="w-20"><LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} value={exact ? (seat.open ?? 0) : (pl.openDeg ?? 30)} onValue={(n) => (exact ? change({ open: n }) : setSimple({ openDeg: n }))} /></div> : null}
+        {how === "open" ? <div className="w-20"><LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} emptyIs={0} value={exact ? (seat.open ?? 0) : (pl.openDeg ?? 30)} onValue={(n) => (exact ? change({ open: n }) : setSimple({ openDeg: n }))} /></div> : null}
         {how === "beside" ? <div className="w-44"><Labelled label="Side"><Choice<PartSide> label={`Which side ${who} stands on`} value={exact ? sideOf(seat) : (pl.side ?? "right")} options={SIDES} onChange={(side) => (exact ? onChange(setSide(fold, rootId, side)) : setSimple({ side }))} /></Labelled></div> : null}
         <div className="w-44"><Labelled label="Comes"><ComesFrom seat={seat} onChange={change} /></Labelled></div>
         {/* A simple place can jump up or not at all; to a side only a piece with an exact place can. */}

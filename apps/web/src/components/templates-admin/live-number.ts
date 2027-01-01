@@ -19,10 +19,11 @@ export function wheelSteps(rest: number, delta: number, mode: number): { steps: 
 
 /**
  * For a number field that applies every change at once: what is typed, the arrows (keys and buttons), and the wheel while the field has the
- * focus (without it the wheel scrolls the page, as always). While the field is empty or half typed ("-") the text stays and nothing is
- * applied; leaving the field shows the real value again. `whole` = no decimals.
+ * focus (without it the wheel scrolls the page, as always). `emptyIs` = the number an emptied field stands for (shown pale until the field is
+ * left); without it nothing is applied while the field is empty, as with a half typed "-". Leaving the field shows the real value again.
+ * `whole` = no decimals.
  */
-export function useLiveNumber({ value, min, max, whole = false, onValue }: { value: number; min: number; max: number; whole?: boolean; onValue: (n: number) => void }) {
+export function useLiveNumber({ value, min, max, whole = false, emptyIs, onValue }: { value: number; min: number; max: number; whole?: boolean; emptyIs?: number; onValue: (n: number) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   /** The last number sent, and when: the wheel turns on before the page has drawn the one before, and no turn may get lost. */
@@ -60,10 +61,12 @@ export function useLiveNumber({ value, min, max, whole = false, onValue }: { val
     max,
     step: 1,
     value: draft ?? String(value),
+    placeholder: emptyIs === undefined ? undefined : String(emptyIs),
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
       setDraft(e.target.value);
-      const n = Number(e.target.value);
-      if (e.target.value.trim() !== "" && Number.isFinite(n)) apply(n);
+      // A half typed number ("-") also reads as "", but it is not an emptied field.
+      const n = e.target.value.trim() !== "" ? Number(e.target.value) : e.target.validity.badInput ? undefined : emptyIs;
+      if (n !== undefined && Number.isFinite(n)) apply(n);
     },
     onBlur: () => {
       sent.current.at = -Infinity;

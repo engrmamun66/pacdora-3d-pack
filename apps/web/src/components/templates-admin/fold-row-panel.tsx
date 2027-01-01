@@ -18,9 +18,9 @@ export interface FoldRowPatch {
 }
 
 /** A whole number with its label. Every change is applied at once: typed, with the arrows, or with the wheel (see `useLiveNumber`). */
-export function LiveNumber({ value, min, max, label, hint, action, onValue }: { value: number; min: number; max: number; label: string; hint?: string; /** A small button right of the label. */ action?: ReactNode; onValue: (n: number) => void }) {
+export function LiveNumber({ value, min, max, emptyIs, label, hint, action, onValue }: { value: number; min: number; max: number; /** What an emptied field stands for; none = it keeps its number. */ emptyIs?: number; label: string; hint?: string; /** A small button right of the label. */ action?: ReactNode; onValue: (n: number) => void }) {
   const id = useId();
-  const input = useLiveNumber({ value, min, max, whole: true, onValue });
+  const input = useLiveNumber({ value, min, max, whole: true, emptyIs, onValue });
   return (
     <div className="flex flex-col gap-0.5 text-xs font-medium">
       <span className="flex items-center gap-1.5">

@@ -63,9 +63,9 @@ const ACROSS = places("left", "right");
 const DOWN = places("top", "bottom");
 const MAX_STEP = 100;
 
-/** A number of mm. Every change is applied at once: typed, with the arrows, or with the wheel (see `useLiveNumber`). */
+/** A number of mm. Every change is applied at once: typed, with the arrows, or with the wheel (see `useLiveNumber`). Emptied = 0, where 0 is allowed. */
 export function Shift({ value, label, min = -1000, max = 1000, onChange }: { value: number; label: string; min?: number; max?: number; onChange: (n: number) => void }) {
-  const input = useLiveNumber({ value, min, max, onValue: onChange });
+  const input = useLiveNumber({ value, min, max, emptyIs: min <= 0 ? 0 : undefined, onValue: onChange });
   return (
     <span className="flex shrink-0 items-center gap-1">
       <input {...input} aria-label={label} title={label} className={`${placeField} !w-16 tabular-nums`} />
@@ -234,7 +234,7 @@ export function PartPlacePanel({ setup, rootId, boards, step, picking, onPicking
         </div>
         <Field label="How"><HowPictures value={goes(part) ? howOf(seat) : null} onPick={(how) => onChange(setHow(setup, rootId, how))} className="grid grid-cols-3 gap-1" /></Field>
         <div className="flex gap-1"><TurnButtons seat={seat} onChange={change} /></div>
-        {goes(part) && howOf(seat) === "open" ? <LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} value={seat.open ?? 0} onValue={(open) => change({ open })} /> : null}
+        {goes(part) && howOf(seat) === "open" ? <LiveNumber label="Opened by °" min={0} max={MAX_LID_OPEN} emptyIs={0} value={seat.open ?? 0} onValue={(open) => change({ open })} /> : null}
         {goes(part) ? <LiveNumber label="Step" min={1} max={MAX_STEP} value={step} hint="Everything in one step happens together." onValue={onStep} /> : null}
         <details open className="rounded-md border">
           <summary className="cursor-pointer px-2 py-1.5 font-medium select-none">More</summary>
