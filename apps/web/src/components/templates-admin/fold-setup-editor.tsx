@@ -1466,7 +1466,7 @@ export function FoldSetupEditor({
           />
         );
       })() : null}
-      {stillMoves && editHinge?.id === moveKey(fold.rootId) ? <StillPlacePanel setup={fold} onChange={onChange} onClose={() => setEditHinge(null)} /> : null}
+      {stillMoves && editHinge?.id === moveKey(fold.rootId) ? <StillPlacePanel setup={fold} onChange={onChange} onOpen={(id) => { setTab(roots.indexOf(id)); openPlace(id); }} onClose={() => setEditHinge(null)} /> : null}
 
       <div className="flex flex-col gap-2">
         <div role="tablist" aria-label="Fold lines, piece placement and material" className="flex flex-wrap gap-1 border-b">
