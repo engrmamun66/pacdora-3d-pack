@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, CopyPlus, Download, ExternalLink, Link2, Save, Share2 } from "lucide-react";
+import { ChevronDown, CopyPlus, Download, ExternalLink, Link2, Pencil, Save, Share2 } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { site } from "@/config/site";
 import { CameFromCrumbs } from "@/components/app/came-from";
 import type { CameFrom } from "@/lib/came-from";
 import { ProjectMenu, SaveAsDialog, copyName, type SaveAs } from "@/components/app/project-menu";
 import { UserMenuClient } from "@/components/app/user-menu-client";
+import type { AdminTemplateLinks } from "@/server/admin";
 import type { SaveAsOptions } from "@/server/projects";
 
 /** Where the breadcrumb goes when the page was not opened from a list (a shared link, a bookmark). */
@@ -98,7 +99,7 @@ export function DielineTopBar({
   onDesignNewTab,
   saveOptions = null,
   viewer = null,
-  sourceUrl = null,
+  adminLinks = null,
   centre,
 }: {
   title: string;
@@ -120,8 +121,8 @@ export function DielineTopBar({
   saveOptions?: SaveAsOptions | null;
   /** Signed-in visitor: shown as a profile icon with an account menu. */
   viewer?: { name: string; email: string; image: string | null } | null;
-  /** The page the template came from (super admins only, null for everyone else): a button that opens it to compare. */
-  sourceUrl?: string | null;
+  /** Super admins only, null for everyone else: a button to the page the template came from, to compare, and one to its edit page. Both open in a new tab. */
+  adminLinks?: AdminTemplateLinks | null;
   /** Shown in the middle of the header on wide screens (e.g. the Dieline | 3D tabs). */
   centre?: React.ReactNode;
 }) {
@@ -150,13 +151,18 @@ export function DielineTopBar({
       <Link href="/" aria-label={`${site.name} home`} className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
         <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Z" /><path d="M3 7.5 12 12l9-4.5M12 12v9" /></svg>
       </Link>
-      {/* On wide screens it grows up to the tabs in the middle: half the window minus what stands between them. */}
-      <CameFromCrumbs title={title} fallback={mode === "edit" ? MY_TEMPLATES : TEMPLATES} className="mr-1 hidden min-w-0 max-w-[17rem] sm:block xl:max-w-[min(calc(50vw-19rem),36rem)]" />
+      {/* On wide screens it grows up to the tabs in the middle: half the window minus what stands between them (two more buttons for a super admin). */}
+      <CameFromCrumbs title={title} fallback={mode === "edit" ? MY_TEMPLATES : TEMPLATES} className={`mr-1 hidden min-w-0 max-w-[17rem] sm:block ${adminLinks ? "lg:max-w-[12.5rem] xl:max-w-[calc(50vw-22rem)] 2xl:max-w-[min(calc(50vw-25.5rem),36rem)]" : "xl:max-w-[min(calc(50vw-19rem),36rem)]"}`} />
       <ProjectMenu name={name} onName={onName} projectId={projectId} canSave={mayHere} saveHint={whyNot} saving={saving} save={{ form: "project-form" }} onSaveAs={openSaveAs} />
-      {sourceUrl ? (
-        <a href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label="Open the source page in a new tab" title={`Source (only super admins see this): ${sourceUrl}`} className={`${ghost} shrink-0 border-dashed max-sm:hidden max-xl:w-8 max-xl:justify-center max-xl:px-0`}>
-          <Link2 className="size-3.5" aria-hidden /> <span className="max-xl:hidden">Source</span>
+      {adminLinks?.source ? (
+        <a href={adminLinks.source} target="_blank" rel="noopener noreferrer" aria-label="Open the source page in a new tab" title={`Source (only super admins see this): ${adminLinks.source}`} className={`${ghost} shrink-0 border-dashed max-sm:hidden max-2xl:w-8 max-2xl:justify-center max-2xl:px-0`}>
+          <Link2 className="size-3.5" aria-hidden /> <span className="max-2xl:hidden">Source</span>
         </a>
+      ) : null}
+      {adminLinks ? (
+        <Link href={adminLinks.edit} target="_blank" rel="noopener" prefetch={false} aria-label="Edit this template (opens in a new tab)" title="Edit template (only super admins see this)" className={`${ghost} shrink-0 border-dashed max-sm:hidden max-xl:w-8 max-xl:justify-center max-xl:px-0`}>
+          <Pencil className="size-3.5" aria-hidden /> <span className="max-xl:hidden">Edit</span>
+        </Link>
       ) : null}
 
       {centre ? <div className="pointer-events-none absolute inset-x-0 top-1/2 hidden -translate-y-1/2 justify-center lg:flex"><div className="pointer-events-auto">{centre}</div></div> : null}

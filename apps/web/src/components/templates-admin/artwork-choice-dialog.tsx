@@ -1,16 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Ban, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { loadArtworkChoices, type ArtworkChoice } from "@/app/doraadmin/template-view-actions";
+import { Button } from "@/components/ui/button";
 
 const artworkUrl = (id: string) => `/api/artworks/${encodeURIComponent(id)}/image`;
 
 const stepButton = "grid size-9 shrink-0 place-items-center rounded-lg border border-input bg-background outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
 
-/** Pick one picture of the artwork library (or none). Mount it to open it: the list is loaded then. */
-export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: ArtworkChoice | null; onPick: (a: ArtworkChoice | null) => void; onClose: () => void }) {
+/** Space between the 3D view and the dialog, and from the dialog to the edge of the window, px. */
+const GAP = 16;
+/** Less room than this beside the 3D view: the dialog goes to the bottom of the window. */
+const NARROW = 368;
+
+/**
+ * Pick one picture of the artwork library (or none). Mount it to open it: the list is loaded then. A click shows the picture on the box
+ * (`onPick`) and the dialog stays open; it stands beside the 3D view (`stage`), so the box can be seen. Apply closes it and keeps the
+ * picture, and so does a double click on one; everything else that closes it does not: `onClose` says which.
+ */
+export function ArtworkChoiceDialog({ current, stage, onPick, onClose }: { current: ArtworkChoice | null; stage: RefObject<HTMLElement | null>; onPick: (a: ArtworkChoice | null) => void; onClose: (apply: boolean) => void }) {
   const ref = useRef<HTMLDialogElement | null>(null);
+  const [room, setRoom] = useState<{ left: number; width: number } | null>(null); // beside the 3D view; null = below it
   const [items, setItems] = useState<ArtworkChoice[] | "error" | null>(null);
   const [category, setCategory] = useState(current?.category ?? "");
   const [q, setQ] = useState("");
@@ -24,6 +35,18 @@ export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: Art
       live = false;
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const left = (stage.current?.getBoundingClientRect().right ?? Infinity) + GAP;
+      const width = window.innerWidth - left - GAP;
+      setRoom(width >= NARROW ? { left, width } : null);
+      stage.current?.scrollIntoView({ block: width >= NARROW ? "nearest" : "start" });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [stage]);
 
   const all = useMemo(() => (Array.isArray(items) ? items : []), [items]);
   const counts = useMemo(() => {
@@ -48,10 +71,7 @@ export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: Art
     return all.filter((a) => (!group || a.category === group) && words.every((w) => `${a.name} ${a.category}`.toLowerCase().includes(w)));
   }, [all, group, q]);
 
-  const pick = (a: ArtworkChoice | null) => {
-    onPick(a);
-    ref.current?.close();
-  };
+  const apply = () => ref.current?.close("apply");
   const tile = (on: boolean) => `block aspect-square w-full overflow-hidden rounded-lg border bg-muted outline-none transition-shadow hover:ring-2 hover:ring-ring focus-visible:ring-3 focus-visible:ring-ring ${on ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""}`;
 
   return (
@@ -62,13 +82,13 @@ export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: Art
       }}
       onClose={(e) => {
         e.stopPropagation(); // React passes "close" on to the dialog this one may be opened from, which would close too
-        onClose();
+        onClose(e.currentTarget.returnValue === "apply");
       }}
-      onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
       aria-labelledby="artwork-choice-title"
-      className="m-auto w-[min(46rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/40"
+      style={room ? { marginLeft: room.left, width: `min(46rem, ${room.width}px)` } : undefined}
+      className={`${room ? "my-auto mr-0" : "mx-auto mt-auto mb-3 w-[min(46rem,calc(100vw-1.5rem))]"} overflow-hidden rounded-xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-transparent`}
     >
-      <div className="flex max-h-[min(44rem,calc(100dvh-1.5rem))] flex-col">
+      <div className={`flex flex-col ${room ? "max-h-[min(44rem,calc(100dvh-1.5rem))]" : "max-h-[50dvh]"}`}>
         <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
           <h2 id="artwork-choice-title" className="font-semibold">Artwork on the box</h2>
           <button type="button" aria-label="Close" className="rounded p-1 hover:bg-muted" onClick={() => ref.current?.close()}><X className="size-4" /></button>
@@ -87,18 +107,18 @@ export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: Art
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search artwork" className="h-9 w-full rounded-lg border border-input bg-background pr-2.5 pl-8 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
           </span>
         </div>
-        <div ref={list} className="min-h-64 overflow-y-auto p-5">
+        <div ref={list} className={`overflow-y-auto p-5 ${room ? "min-h-64" : "min-h-0"}`}>
           {items === null ? <p className="py-16 text-center text-sm text-muted-foreground">Loading…</p> : null}
           {items === "error" ? <p role="alert" className="py-16 text-center text-sm text-destructive">Could not load the artwork. Close this and try again.</p> : null}
           {Array.isArray(items) ? (
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(6rem,1fr))] gap-3">
               <li>
-                <button type="button" aria-pressed={current === null} onClick={() => pick(null)} className={`${tile(current === null)} grid place-items-center text-muted-foreground`}><Ban className="size-6" aria-hidden /><span className="sr-only">No artwork</span></button>
+                <button type="button" aria-pressed={current === null} onClick={() => onPick(null)} onDoubleClick={apply} className={`${tile(current === null)} grid place-items-center text-muted-foreground`}><Ban className="size-6" aria-hidden /><span className="sr-only">No artwork</span></button>
                 <span aria-hidden className="mt-1 block truncate text-center text-xs">No artwork</span>
               </li>
               {shown.map((a) => (
                 <li key={a.id} className="min-w-0">
-                  <button type="button" aria-label={a.name} aria-pressed={a.id === current?.id} title={a.name} onClick={() => pick(a)} className={tile(a.id === current?.id)}>
+                  <button type="button" aria-label={a.name} aria-pressed={a.id === current?.id} title={a.name} onClick={() => onPick(a)} onDoubleClick={apply} className={tile(a.id === current?.id)}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- signed-in route, cached by address */}
                     <img src={artworkUrl(a.id)} alt="" loading="lazy" className="size-full object-cover" />
                   </button>
@@ -108,6 +128,11 @@ export function ArtworkChoiceDialog({ current, onPick, onClose }: { current: Art
             </ul>
           ) : null}
           {Array.isArray(items) && shown.length === 0 ? <p className="pt-6 text-center text-sm text-muted-foreground">No artwork matches.</p> : null}
+        </div>
+        <div className="flex items-center gap-2 border-t px-5 py-3">
+          <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground" aria-live="polite">On the box: <span className="font-medium text-foreground">{current?.name ?? "No artwork"}</span></p>
+          <Button type="button" variant="cancel" onClick={() => ref.current?.close()}>Cancel</Button>
+          <Button type="button" onClick={apply}>Apply</Button>
         </div>
       </div>
     </dialog>

@@ -7,6 +7,7 @@ import { isTyping } from "@/lib/shortcut-target";
 import { STANDARD_VIEW } from "@/lib/view-settings";
 import type { CartonViewHandle } from "./carton-view";
 import { stripFrame, stripItem, useCanvasBottom, useStrip } from "./strip";
+import { stripButton, toolButton, toolIcon, toolPlace } from "./tool-look";
 import { viewKeys, type KeyView } from "./view-keys";
 
 /**
@@ -74,7 +75,7 @@ export function CameraViewIcon({ view, className = "size-6" }: { view: CameraVie
 export function CameraViewTool({ viewRef, onPick, glide = true }: { viewRef: RefObject<CartonViewHandle | null>; /** Called with the view picked (for a page that keeps the camera in its own settings). */ onPick?: (v: CameraViewPreset) => void; /** false: the page moves the camera itself (from `onPick`); the tool only reports the pick. */ glide?: boolean }) {
   const { box, open, shown, toggle } = useStrip(CAMERA_VIEWS.length);
   const [current, setCurrent] = useState<string | null>(null);
-  const bottom = useCanvasBottom(box);
+  const bottom = useCanvasBottom(box, 0);
 
   const go = (v: CameraViewPreset) => {
     setCurrent(v.id);
@@ -94,10 +95,10 @@ export function CameraViewTool({ viewRef, onPick, glide = true }: { viewRef: Ref
         aria-expanded={open}
         data-tip="Camera: (keys F, T, L, R, B, FL, FR, TL, TR, BO)"
         onClick={() => toggle(!open)}
-        style={{ bottom }}
-        className={`absolute left-2 z-10 grid size-8 place-items-center rounded-lg border shadow-xs backdrop-blur transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${open ? "bg-black text-white" : "bg-background/80 text-muted-foreground hover:text-foreground"}`}
+        style={{ bottom, left: toolPlace(0) }}
+        className={`absolute z-10 ${toolButton(open)}`}
       >
-        <Video className="size-4" aria-hidden />
+        <Video className={toolIcon} aria-hidden />
       </button>
       {shown ? (
         <div role="group" aria-label="Camera views" aria-hidden={!open} inert={!open} style={{ bottom }} className={stripFrame(open)}>
@@ -113,9 +114,9 @@ export function CameraViewTool({ viewRef, onPick, glide = true }: { viewRef: Ref
                 data-tip={`${v.label}(${v.keys})`}
                 style={m.style}
                 onClick={() => go(v)}
-                className={`${m.className} grid size-7 shrink-0 place-items-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${current === v.id ? "bg-black text-white" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                className={`${m.className} ${stripButton(current === v.id)}`}
               >
-                <CameraViewIcon view={v} className="size-5" />
+                <CameraViewIcon view={v} className="size-[calc(var(--tool)*0.625)]" />
               </button>
             );
           })}

@@ -6,7 +6,7 @@ import { IMPORTED_GENERATOR_ID, getGenerator, getPreset } from "@packaging/dieli
 import { SessionGuardHost } from "@/components/auth/session-guard-host";
 import { DielineWorkspace } from "@/components/dielines/workspace";
 import { getWatermark } from "@/server/site-settings";
-import { getSourceUrlForAdmin } from "@/server/admin";
+import { getAdminTemplateLinks } from "@/server/admin";
 import { getSession } from "@/server/session";
 import { db } from "@/server/db";
 import { importedStartParams, loadImportedSource } from "@/server/imported-templates";
@@ -46,7 +46,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
   const viewer = user ? { name: user.name, email: user.email, image: user.image ?? null } : null;
   const watermark = await getWatermark(user);
   const saveOptions = user ? await getSaveAsOptions(user.id) : null;
-  const sourceUrl = user ? await getSourceUrlForAdmin(row.id) : null;
+  const adminLinks = user ? await getAdminTemplateLinks(row.id) : null;
 
   // Imported SVG template: a fixed shape you can resize, add artwork to and export (no 3D fold).
   if (row.source === "svg") {
@@ -73,7 +73,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
         watermark={watermark}
         viewer={viewer}
         saveOptions={saveOptions}
-        sourceUrl={sourceUrl}
+        adminLinks={adminLinks}
       />
       </>
     );
@@ -101,7 +101,7 @@ async function TemplateView({ params, searchParams }: { params: PageProps<"/temp
       watermark={watermark}
       viewer={viewer}
       saveOptions={saveOptions}
-      sourceUrl={sourceUrl}
+      adminLinks={adminLinks}
     />
     </>
   );

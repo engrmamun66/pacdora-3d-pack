@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { getSourceUrlForAdmin } from "@/server/admin";
+import { getAdminTemplateLinks } from "@/server/admin";
 import { requireUser } from "@/server/session";
 import { getProject, getSaveAsOptions } from "@/server/projects";
 import { SessionGuardHost } from "@/components/auth/session-guard-host";
@@ -45,7 +45,7 @@ async function ProjectView({ params, searchParams }: { params: PageProps<"/proje
       watermark={watermark}
       viewer={{ name: user.name, email: user.email, image: user.image ?? null }}
       saveOptions={await getSaveAsOptions(user.id, project.id)}
-      sourceUrl={await getSourceUrlForAdmin(project.doc.template.presetId)}
+      adminLinks={await getAdminTemplateLinks(project.doc.template.presetId)}
     />
     </>
   );

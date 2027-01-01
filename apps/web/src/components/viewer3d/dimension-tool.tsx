@@ -5,6 +5,7 @@ import { Ruler } from "lucide-react";
 import type { CartonViewHandle } from "./carton-view";
 import { SceneThemeToggle } from "./scene-theme-toggle";
 import { useCanvasBottom } from "./strip";
+import { toolButton, toolIcon } from "./tool-look";
 
 type Unit = "mm" | "in";
 
@@ -22,7 +23,7 @@ export function DimensionTool({ viewRef, unit, background = true }: { viewRef: R
   const shownUnit = unit ?? own;
   // Sits at the bottom of the 3D picture itself, above the view's own control bar (Fold slider and so on) when it has one.
   const box = useRef<HTMLDivElement>(null);
-  const bottom = useCanvasBottom(box);
+  const bottom = useCanvasBottom(box, 0);
 
   // Pick up a view that already shows the sizes (a longer-lived view).
   useEffect(() => {
@@ -39,13 +40,13 @@ export function DimensionTool({ viewRef, unit, background = true }: { viewRef: R
     return () => cancelAnimationFrame(id);
   }, [viewRef, on, shownUnit, showBox, panels]);
 
-  const seg = (u: Unit) => `h-6 rounded-md px-2 text-[11px] font-medium transition-colors ${own === u ? "bg-black text-white" : "text-muted-foreground hover:text-foreground"}`;
+  const seg = (u: Unit) => `h-[calc(var(--tool)-0.5rem)] rounded-md px-2 text-[11px] leading-none font-medium transition-colors ${own === u ? "bg-black text-white" : "text-muted-foreground hover:text-foreground"}`;
   return (
-    <div ref={box} style={{ bottom }} className="pointer-events-none absolute right-2 z-10 flex flex-col items-end gap-1.5 *:pointer-events-auto">
+    <div ref={box} style={{ bottom }} className="pointer-events-none absolute right-(--tool-gap) z-10 flex flex-col items-end gap-(--tool-gap) *:pointer-events-auto">
       {background ? <SceneThemeToggle /> : null}
       <div className="flex items-center gap-1.5">
         {on ? (
-          <div role="group" aria-label="What sizes to show" className="flex items-center gap-2.5 rounded-lg border bg-background/90 px-2.5 py-1 shadow-xs backdrop-blur">
+          <div role="group" aria-label="What sizes to show" className="flex max-h-(--tool) items-center gap-2.5 rounded-(--tool-round) border bg-background/90 px-2.5 py-1 shadow-xs backdrop-blur">
             <label data-tip="Sizes of each part of the box" className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium">
               <input type="checkbox" className="size-3.5 cursor-pointer accent-foreground" checked={showBox} onChange={() => setShowBox((v) => !v)} /> Box
             </label>
@@ -55,7 +56,7 @@ export function DimensionTool({ viewRef, unit, background = true }: { viewRef: R
           </div>
         ) : null}
         {on && unit === undefined ? (
-          <div role="group" aria-label="Unit of the sizes" className="flex items-center gap-0.5 rounded-lg border bg-background/90 p-0.5 shadow-xs backdrop-blur">
+          <div role="group" aria-label="Unit of the sizes" className="flex max-h-(--tool) items-center gap-0.5 rounded-(--tool-round) border bg-background/90 p-0.5 shadow-xs backdrop-blur">
             <button type="button" aria-pressed={own === "mm"} className={seg("mm")} onClick={() => setOwn("mm")}>mm</button>
             <button type="button" aria-pressed={own === "in"} className={seg("in")} onClick={() => setOwn("in")}>in</button>
           </div>
@@ -66,9 +67,9 @@ export function DimensionTool({ viewRef, unit, background = true }: { viewRef: R
           aria-pressed={on}
           data-tip={on ? "Hide sizes" : `Show the size of each part (${shownUnit})`}
           onClick={() => setOn((v) => !v)}
-          className={`grid size-8 place-items-center rounded-lg border shadow-xs backdrop-blur transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${on ? "bg-black text-white" : "bg-background/80 text-muted-foreground hover:text-foreground"}`}
+          className={toolButton(on)}
         >
-          <Ruler className="size-4" aria-hidden />
+          <Ruler className={toolIcon} aria-hidden />
         </button>
       </div>
     </div>

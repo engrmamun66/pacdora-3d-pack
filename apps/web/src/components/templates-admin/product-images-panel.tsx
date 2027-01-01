@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { ChevronDown, ImagePlus, Images, Palette, RefreshCw, RotateCcw, Star, Trash2, X } from "lucide-react";
 import { saveProductArtwork, saveProductArtworkScale, type ArtworkChoice } from "@/app/doraadmin/template-view-actions";
 import { Button } from "@/components/ui/button";
@@ -21,14 +21,20 @@ async function call(url: string, init: RequestInit): Promise<ProductImage[]> {
   return out.images;
 }
 
+/** What the box wears for its product images. */
+interface Worn {
+  artwork: ArtworkChoice | null;
+  scale: number;
+}
+
 /**
  * The product images of a template: the artwork the box wears for them, and the pictures taken of it. `shoot` takes a picture of the
  * 3D view as it is on screen (a PNG data URL, null when it is not ready). The template list shows the main one first.
  */
-export function ProductImagesPanel({ slug, initial, onChanged, background, artwork, artworkState, onArtwork, artworkScale, onArtworkScale, shoot, disabled }: { slug: string; initial: ProductImage[]; /** Called after every saved change of the pictures. */ onChanged?: () => void; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; /** How large the artwork is: 1 = it covers the sheet once, smaller = it repeats. */ artworkScale: number; onArtworkScale: (scale: number) => void; shoot: () => string | null; disabled: boolean }) {
+export function ProductImagesPanel({ slug, initial, onChanged, background, artwork, artworkState, onArtwork, artworkScale, onArtworkScale, stage, shoot, disabled }: { slug: string; initial: ProductImage[]; /** Called after every saved change of the pictures. */ onChanged?: () => void; /** The colour behind the pictures on the site. */ background: string; artwork: ArtworkChoice | null; /** Whether the artwork is on the box yet: no picture is taken before it is. */ artworkState: "ready" | "loading" | "failed"; onArtwork: (a: ArtworkChoice | null) => void; /** How large the artwork is: 1 = it covers the sheet once, smaller = it repeats. */ artworkScale: number; onArtworkScale: (scale: number) => void; /** The 3D view on the page. */ stage: RefObject<HTMLElement | null>; shoot: () => string | null; disabled: boolean }) {
   const [images, setImages] = useState(initial);
   const [busy, setBusy] = useState(false);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<Worn | null>(null); // the list is open: what the box wore before
   const full = images.length >= MAX_PRODUCT_IMAGES;
   const waiting = disabled || busy || artworkState !== "ready";
 
@@ -66,20 +72,26 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
   };
 
   const savedScale = useRef(artworkScale);
-  /** The box changes at once; if it cannot be saved the old artwork comes back. */
-  const wear = async (a: ArtworkChoice | null) => {
-    if (a?.id === artwork?.id) return;
-    const before = artwork;
-    const beforeScale = artworkScale;
-    onArtwork(a);
-    onArtworkScale(1); // the size belongs to the picture: another one starts by covering the box (the server saves that too)
+  const wear = (w: Worn) => {
+    onArtwork(w.artwork);
+    onArtworkScale(w.scale);
+  };
+  /** Only on the box, not saved. The size belongs to the picture: another one starts by covering the box (the server saves that too). */
+  const tryOn = (a: ArtworkChoice | null, before: Worn) => wear(a?.id === before.artwork?.id ? before : { artwork: a, scale: 1 });
+  /** Save what the box wears now; if that fails, what it wore before comes back. */
+  const keep = async (a: ArtworkChoice | null, before: Worn) => {
+    if (a?.id === before.artwork?.id) return;
     savedScale.current = 1;
     const r = await saveProductArtwork(slug, a?.id ?? null).catch(() => ({ ok: false, message: "Could not save the artwork. Please try again." }));
     if (r.ok) return;
-    onArtwork(before);
-    onArtworkScale(beforeScale);
-    savedScale.current = beforeScale;
+    wear(before);
+    savedScale.current = before.scale;
     notify.error(r.message);
+  };
+  const takeOff = () => {
+    const before: Worn = { artwork, scale: artworkScale };
+    tryOn(null, before);
+    void keep(null, before);
   };
 
   /** The box follows the slider at once; the size is saved when it is let go. */
@@ -104,7 +116,7 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex h-10 min-w-0 flex-1 basis-56 items-center rounded-lg border bg-background">
-          <button type="button" onClick={() => setPicking(true)} title={artwork ? "Choose another artwork" : "Choose an artwork"} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pr-2 pl-1 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
+          <button type="button" onClick={() => setPicking({ artwork, scale: artworkScale })} title={artwork ? "Choose another artwork" : "Choose an artwork"} className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg pr-2 pl-1 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
             {artwork ? (
               // eslint-disable-next-line @next/next/no-img-element -- signed-in route, cached by address
               <img src={`/api/artworks/${encodeURIComponent(artwork.id)}/image`} alt="" className="size-7.5 shrink-0 rounded-md border bg-background object-cover" />
@@ -115,7 +127,7 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
             <span className="min-w-0 flex-1 truncate font-medium" aria-live="polite">{artwork ? (artworkState === "loading" ? "Loading…" : artwork.name) : "None"}</span>
             <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>
-          {artwork ? <Button type="button" variant="ghost" size="icon-sm" className="mr-1" aria-label="Remove the artwork" title="Remove the artwork" onClick={() => void wear(null)}><X aria-hidden /></Button> : null}
+          {artwork ? <Button type="button" variant="ghost" size="icon-sm" className="mr-1" aria-label="Remove the artwork" title="Remove the artwork" onClick={takeOff}><X aria-hidden /></Button> : null}
         </div>
         <Button type="button" className="h-10 px-3" disabled={waiting || full} onClick={() => void take()}><ImagePlus className="size-4" aria-hidden /> Add as product image</Button>
       </div>
@@ -163,7 +175,18 @@ export function ProductImagesPanel({ slug, initial, onChanged, background, artwo
           ))}
         </ul>
       )}
-      {picking ? <ArtworkChoiceDialog current={artwork} onPick={(a) => void wear(a)} onClose={() => setPicking(false)} /> : null}
+      {picking ? (
+        <ArtworkChoiceDialog
+          current={artwork}
+          stage={stage}
+          onPick={(a) => tryOn(a, picking)}
+          onClose={(apply) => {
+            setPicking(null);
+            if (apply) void keep(artwork, picking);
+            else wear(picking);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

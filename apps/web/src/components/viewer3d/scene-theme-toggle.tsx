@@ -2,6 +2,7 @@
 
 import { Moon, Sun } from "lucide-react";
 import { setSceneTheme, useSceneTheme } from "./scene-theme";
+import { toolButton, toolIcon } from "./tool-look";
 
 /** Sun = light background, moon = dark; a click goes to the other one, in every 3D view. */
 export function SceneThemeToggle() {
@@ -14,9 +15,9 @@ export function SceneThemeToggle() {
       aria-label={label}
       data-tip={label}
       onClick={() => setSceneTheme(dark ? "light" : "dark")}
-      className="grid size-8 place-items-center rounded-lg border bg-background/80 text-muted-foreground shadow-xs backdrop-blur transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className={toolButton()}
     >
-      <Icon className="size-4" aria-hidden />
+      <Icon className={toolIcon} aria-hidden />
     </button>
   );
 }

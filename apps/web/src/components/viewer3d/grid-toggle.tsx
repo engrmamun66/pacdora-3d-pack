@@ -6,6 +6,7 @@ import type { CartonViewHandle } from "./carton-view";
 import { CameraViewTool } from "./camera-view-menu";
 import { ShadowTool } from "./shadow-menu";
 import { DimensionTool } from "./dimension-tool";
+import { toolButton, toolIcon, toolPlace } from "./tool-look";
 
 /**
  * Icon button in the top left corner of a 3D view: shows or hides a floor grid behind the carton. Under it: keep the view. The camera views tool sits in the bottom left corner.
@@ -38,9 +39,10 @@ export function GridToggle({ viewRef, defaultOn = true, keepViewByDefault = fals
         setOn(next);
         viewRef.current?.setGridVisible(next);
       }}
-      className={`absolute top-2 left-2 z-10 grid size-8 place-items-center rounded-lg border shadow-xs backdrop-blur transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${on ? "bg-black text-white" : "bg-background/80 text-muted-foreground hover:text-foreground"}`}
+      style={{ top: toolPlace(0), left: toolPlace(0) }}
+      className={`absolute z-10 ${toolButton(on)}`}
     >
-      <Grid3x3 className="size-4" aria-hidden />
+      <Grid3x3 className={toolIcon} aria-hidden />
     </button>
     <KeepViewToggle viewRef={viewRef} defaultOn={keepViewByDefault} />
     <ShadowTool viewRef={viewRef} />
@@ -87,9 +89,10 @@ function KeepViewToggle({ viewRef, defaultOn }: { viewRef: RefObject<CartonViewH
         setOn(next);
         viewRef.current?.setKeepView(next);
       }}
-      className={`absolute top-12 left-2 z-10 grid size-8 place-items-center rounded-lg border shadow-xs backdrop-blur transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${on ? "bg-black text-white" : "bg-background/80 text-muted-foreground hover:text-foreground"}`}
+      style={{ top: toolPlace(1), left: toolPlace(0) }}
+      className={`absolute z-10 ${toolButton(on)}`}
     >
-      {on ? <Lock className="size-4" aria-hidden /> : <LockOpen className="size-4" aria-hidden />}
+      {on ? <Lock className={toolIcon} aria-hidden /> : <LockOpen className={toolIcon} aria-hidden />}
     </button>
   );
 }

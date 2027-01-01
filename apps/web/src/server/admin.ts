@@ -28,9 +28,17 @@ export async function requireSuperAdmin() {
   return user;
 }
 
-/** The page a template's drawing came from, for the public pages: null for everyone who is not a super admin, so it never reaches a Client's browser. */
-export async function getSourceUrlForAdmin(templateId: string): Promise<string | null> {
+/** What only a super admin gets beside a template on the public pages. */
+export interface AdminTemplateLinks {
+  /** The edit page of the template. */
+  edit: string;
+  /** The page its drawing came from, to compare the two. */
+  source: string | null;
+}
+
+/** Null for everyone who is not a super admin, so none of it reaches a Client's browser. */
+export async function getAdminTemplateLinks(templateId: string): Promise<AdminTemplateLinks | null> {
   if (!(await getSuperAdmin())) return null;
-  const row = await db.template.findUnique({ where: { id: templateId }, select: { sourceUrl: true } });
-  return row?.sourceUrl && isHttpUrl(row.sourceUrl) ? row.sourceUrl : null;
+  const row = await db.template.findUnique({ where: { id: templateId }, select: { id: true, sourceUrl: true } });
+  return row && { edit: `/doraadmin/templates/${row.id}/edit`, source: row.sourceUrl && isHttpUrl(row.sourceUrl) ? row.sourceUrl : null };
 }
