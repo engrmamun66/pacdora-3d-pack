@@ -1,4 +1,4 @@
-import { Control, FabricObject, Textbox, type FabricObject as FabricObjectType } from "fabric";
+import { type Canvas, Control, FabricObject, Textbox, type FabricObject as FabricObjectType } from "fabric";
 
 /**
  * The look of a selected artwork: the same as a selected window hole in the window editor
@@ -106,7 +106,14 @@ export function installSelectionStyle() {
   }
 }
 
-/** Frame of the selection (apply to the active object when it is selected). */
-export function styleFrame(o: FabricObjectType | undefined) {
+/**
+ * Frame of the selection (apply to the active object when it is selected). `picture` = a picture is selected, alone or among others: it only
+ * gets larger or smaller as a whole, so it has no grips on the sides, and Shift does not free the corners. (A selection of several is one
+ * object that fabric uses again and again, so the grips also have to come back.)
+ */
+export function styleFrame(canvas: Canvas, picture: boolean) {
+  const o = canvas.getActiveObject();
   o?.set({ borderColor: BLUE, borderScaleFactor: 2.2, borderOpacityWhenMoving: 1, padding: 0 });
+  o?.setControlsVisibility({ ml: !picture, mr: !picture, mt: !picture, mb: !picture });
+  canvas.uniScaleKey = picture ? null : "shiftKey";
 }

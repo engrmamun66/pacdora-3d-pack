@@ -182,7 +182,7 @@ export class EditorController {
     this.canvas.on("text:editing:exited", () => this.commit());
     const sel = () => {
       if (!this.expanding && this.expandToGroups()) return;
-      styleFrame(this.canvas.getActiveObject());
+      styleFrame(this.canvas, this.canvas.getActiveObjects().some((o) => metaOf(o)?.type === "image"));
       this.cb.onSelection(this.selectedIds());
     };
     this.canvas.on("selection:created", sel);
