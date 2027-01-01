@@ -8,7 +8,7 @@ import { getPreset } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
 import { isBackgroundCategory } from "@/lib/artwork-meta";
 import { readViewSettings, viewSettingsSchema, type ViewSettings } from "@/lib/view-settings";
-import { isArtworkScale, productImages, type ProductImage } from "@/lib/product-images";
+import { artworkFitSchema, productImages, type ArtworkFit, type ProductImage } from "@/lib/product-images";
 import { readTemplateWindows } from "@/lib/template-windows";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
@@ -54,25 +54,26 @@ export async function loadArtworkChoices(): Promise<ArtworkChoice[]> {
   return [...covers, ...others];
 }
 
-/** Remember the artwork the product images of a template are made with (null = the plain board); it starts at its normal size. Clients' projects are not touched. */
+/** Remember the artwork the product images of a template are made with (null = the plain board); it starts at its normal size, in the middle. Clients' projects are not touched. */
 export async function saveProductArtwork(slug: string, artworkId: string | null): Promise<ActionResult> {
   await requireSuperAdmin();
   const s = slugParam.safeParse(slug);
   const a = z.string().min(1).max(60).nullable().safeParse(artworkId);
   if (!s.success || !a.success) return { ok: false, message: "Invalid request." };
   if (a.data !== null && !(await db.artworkItem.findUnique({ where: { id: a.data }, select: { id: true } }))) return { ok: false, message: "That artwork is no longer in the library." };
-  const r = await db.template.updateMany({ where: { id: s.data }, data: { productArtworkId: a.data, productArtworkScale: 1 } });
+  const r = await db.template.updateMany({ where: { id: s.data }, data: { productArtworkId: a.data, productArtworkScale: 1, productArtworkX: 0, productArtworkY: 0 } });
   if (r.count === 0) return { ok: false, message: "Template not found." };
   return { ok: true, message: a.data === null ? "Artwork removed from the box." : "Artwork saved for the product images." };
 }
 
-/** Remember how large that artwork is on the box. */
-export async function saveProductArtworkScale(slug: string, scale: number): Promise<ActionResult> {
+/** Remember how large that artwork is on the box, and how far it is moved. */
+export async function saveProductArtworkFit(slug: string, fit: ArtworkFit): Promise<ActionResult> {
   await requireSuperAdmin();
   const s = slugParam.safeParse(slug);
-  if (!s.success || !isArtworkScale(scale)) return { ok: false, message: "Invalid request." };
-  const r = await db.template.updateMany({ where: { id: s.data }, data: { productArtworkScale: scale } });
-  return r.count === 0 ? { ok: false, message: "Template not found." } : { ok: true, message: "Artwork size saved for the product images." };
+  const f = artworkFitSchema.safeParse(fit);
+  if (!s.success || !f.success) return { ok: false, message: "Invalid request." };
+  const r = await db.template.updateMany({ where: { id: s.data }, data: { productArtworkScale: f.data.scale, productArtworkX: f.data.x, productArtworkY: f.data.y } });
+  return r.count === 0 ? { ok: false, message: "Template not found." } : { ok: true, message: "Artwork saved for the product images." };
 }
 
 interface ViewDataBase {
@@ -84,8 +85,8 @@ interface ViewDataBase {
   productImageBackground: string;
   /** What is on the box in the product images, null = nothing. */
   artwork: ArtworkChoice | null;
-  /** How large it is: 1 = it covers the sheet once. */
-  artworkScale: number;
+  /** How large it is, and how far it is moved. */
+  artworkFit: ArtworkFit;
 }
 export type TemplateViewData = ViewDataBase & ({ kind: "builtin"; generatorId: string; params: Record<string, unknown> } | { kind: "imported"; templateId: string; flat: FlatDielineData; fold: FoldSetup } | { kind: "split"; /** As the dieline page gets it. */ imported: { templateId: string; flat: FlatDielineData; fold: null; pieces: SheetPiece[]; assembly: FoldSetup | null } });
 
@@ -94,9 +95,9 @@ export async function loadTemplateViewData(slug: string): Promise<{ ok: true; da
   await requireSuperAdmin();
   const s = slugParam.safeParse(slug);
   if (!s.success) return { ok: false, message: "Invalid request." };
-  const row = await db.template.findUnique({ where: { id: s.data }, select: { source: true, viewSettings: true, productImageKey: true, productImageKeys: true, productArtwork: { select: { id: true, name: true, category: true } }, productArtworkScale: true, defaultThickness: true, windows: true } });
+  const row = await db.template.findUnique({ where: { id: s.data }, select: { source: true, viewSettings: true, productImageKey: true, productImageKeys: true, productArtwork: { select: { id: true, name: true, category: true } }, productArtworkScale: true, productArtworkX: true, productArtworkY: true, defaultThickness: true, windows: true } });
   if (!row) return { ok: false, message: "Template not found." };
-  const base: ViewDataBase = { view: readViewSettings(row.viewSettings), windows: readTemplateWindows(row.windows), productImages: productImages(s.data, row), productImageBackground: (await readSiteContent()).content.templatesPage.cards.imageBackground, artwork: row.productArtwork, artworkScale: row.productArtworkScale };
+  const base: ViewDataBase = { view: readViewSettings(row.viewSettings), windows: readTemplateWindows(row.windows), productImages: productImages(s.data, row), productImageBackground: (await readSiteContent()).content.templatesPage.cards.imageBackground, artwork: row.productArtwork, artworkFit: { scale: row.productArtworkScale, x: row.productArtworkX, y: row.productArtworkY } };
   if (row.source === "svg") {
     const src = await loadImportedSource(s.data);
     if (!src) return { ok: false, message: "Template not found." };

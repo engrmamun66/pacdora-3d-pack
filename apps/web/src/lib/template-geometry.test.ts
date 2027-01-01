@@ -74,7 +74,7 @@ describe("the 3D setup of a saved split template", () => {
   it("travels to another server", () => {
     const r = save(own);
     if (!r.ok) throw new Error(r.message);
-    const row = { id: "lid-box", name: "Lid box", description: "", sourceUrl: null, status: "draft", sortOrder: 1, updatedAt: new Date("2026-12-30T10:00:00Z"), geometry: r.geometry, viewSettings: null, windows: null, productArtworkId: null, productArtworkScale: 0.4, categories: [] };
+    const row = { id: "lid-box", name: "Lid box", description: "", sourceUrl: null, status: "draft", sortOrder: 1, updatedAt: new Date("2026-12-30T10:00:00Z"), geometry: r.geometry, viewSettings: null, windows: null, productArtworkId: null, productArtworkScale: 0.4, productArtworkX: 0, productArtworkY: 0, categories: [] };
     const there = readTransferItem(JSON.parse(JSON.stringify(transferItem(row, { background: null, productImage: null, moreImages: [] }))));
     if (!there.ok) throw new Error(there.message);
     expect(there.item.geometry.assembly).toEqual(own);

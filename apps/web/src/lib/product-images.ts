@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /** The product images of a template: pictures of the folded box, kept as "templates/<id>.png" files. One of them is the main one. */
 
 /** At most this many per template. They all travel in one request when templates are exported and imported (see MAX_ITEM_BYTES). */
@@ -8,7 +10,23 @@ export const MAX_PRODUCT_IMAGES = 8;
  * smaller = it repeats, larger = less of it is seen.
  */
 export const ARTWORK_SCALE = { min: 0.2, max: 2, step: 0.05 } as const;
-export const isArtworkScale = (v: unknown): v is number => typeof v === "number" && v >= ARTWORK_SCALE.min && v <= ARTWORK_SCALE.max;
+/** How far it can be moved over the box (`productArtworkX`, `productArtworkY`), in shares of its own size there: every part of it can come to every place. */
+export const ARTWORK_MOVE = { min: -1, max: 1, step: 0.005 } as const;
+
+/** How the artwork lies on the box: its size, and how far it is moved to the right and down of the flat sheet. */
+export interface ArtworkFit {
+  scale: number;
+  x: number;
+  y: number;
+}
+/** As a picture starts: once over the whole sheet, in the middle. */
+export const NORMAL_FIT: Readonly<ArtworkFit> = { scale: 1, x: 0, y: 0 };
+export const sameFit = (a: Readonly<ArtworkFit>, b: Readonly<ArtworkFit>): boolean => a.scale === b.scale && a.x === b.x && a.y === b.y;
+export const artworkFitSchema = z.object({
+  scale: z.number().min(ARTWORK_SCALE.min).max(ARTWORK_SCALE.max),
+  x: z.number().min(ARTWORK_MOVE.min).max(ARTWORK_MOVE.max),
+  y: z.number().min(ARTWORK_MOVE.min).max(ARTWORK_MOVE.max),
+});
 
 /** The columns of a template row that hold them. */
 export interface ProductImageColumns {

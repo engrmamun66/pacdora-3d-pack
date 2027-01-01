@@ -154,6 +154,9 @@ model Template {
   productArtwork      ArtworkItem?       @relation(fields: [productArtworkId], references: [id], onDelete: SetNull)
   /// How large that picture is on the box: 1 = it covers the whole sheet once, smaller = it repeats (0.2 to 2, see lib/product-images.ts).
   productArtworkScale Float              @default(1)
+  /// How far it is moved over the box, to the right and down, in shares of its own size there: 0 = in the middle (-1 to 1).
+  productArtworkX     Float              @default(0)
+  productArtworkY     Float              @default(0)
   /// Built-in templates: board thickness (mm) new projects start with, set by an admin (see docs/thickness.md). Null = the template's own default.
   defaultThickness    Float?
   /// Camera and fold amount the 3D preview starts with (set by an admin). Null = standard view.

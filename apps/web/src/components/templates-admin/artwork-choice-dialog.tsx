@@ -21,6 +21,7 @@ const NARROW = 368;
  */
 export function ArtworkChoiceDialog({ current, stage, onPick, onClose }: { current: ArtworkChoice | null; stage: RefObject<HTMLElement | null>; onPick: (a: ArtworkChoice | null) => void; onClose: (apply: boolean) => void }) {
   const ref = useRef<HTMLDialogElement | null>(null);
+  const pressedOutside = useRef(false);
   const [room, setRoom] = useState<{ left: number; width: number } | null>(null); // beside the 3D view; null = below it
   const [items, setItems] = useState<ArtworkChoice[] | "error" | null>(null);
   const [category, setCategory] = useState(current?.category ?? "");
@@ -83,6 +84,13 @@ export function ArtworkChoiceDialog({ current, stage, onPick, onClose }: { curre
       onClose={(e) => {
         e.stopPropagation(); // React passes "close" on to the dialog this one may be opened from, which would close too
         onClose(e.currentTarget.returnValue === "apply");
+      }}
+      // A click outside closes it, only if it was pressed there too: marking the search text may end outside.
+      onPointerDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (pressedOutside.current && e.target === e.currentTarget) e.currentTarget.close();
       }}
       aria-labelledby="artwork-choice-title"
       style={room ? { marginLeft: room.left, width: `min(46rem, ${room.width}px)` } : undefined}

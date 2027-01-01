@@ -158,6 +158,8 @@ export async function cloneTemplate(slug: string): Promise<SaveTemplateResult> {
         productImageKeys: imageKeys,
         productArtworkId: t.productArtworkId,
         productArtworkScale: t.productArtworkScale,
+        productArtworkX: t.productArtworkX,
+        productArtworkY: t.productArtworkY,
         defaultThickness: t.defaultThickness,
         viewSettings: t.viewSettings === null ? Prisma.DbNull : (t.viewSettings as Prisma.InputJsonValue),
         windows: t.windows === null ? Prisma.DbNull : (t.windows as Prisma.InputJsonValue),

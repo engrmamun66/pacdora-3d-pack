@@ -90,7 +90,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   const [busy, setBusy] = useState(false);
   const [clean, setClean] = useState(false); // true only while the product image is taken: the box without its watermark
   const [artwork, setArtwork] = useState(data.artwork); // on the box for the product images
-  const [artworkScale, setArtworkScale] = useState(data.artworkScale);
+  const [artworkFit, setArtworkFit] = useState(data.artworkFit);
   const [picture, setPicture] = useState<{ id: string; loaded: ArtworkPicture | null } | null>(null); // `loaded` null = it could not be loaded
   const built = useMemo(() => {
     try {
@@ -179,18 +179,22 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
   }, [artworkId]);
   const worn = picture?.id === artworkId ? picture : null; // this artwork, not the one before
   const loaded = worn?.loaded ?? null;
-  // Drawn at once, not in an effect: a picture taken right after a change always has the size that the slider shows.
+  // Drawn at once, not in an effect: a picture taken right after a change always has the artwork where the sliders put it.
   const texture = useMemo(() => {
     if (!geo || !boardColor || !loaded) return null;
-    if (!rigid) return loaded.wrap(geo, boardColor, artworkScale);
+    if (!rigid) return loaded.wrap(geo, boardColor, artworkFit);
     const box = outsideOnly(rigid);
-    const art = loaded.wrap(box.geo, boardColor, artworkScale);
+    const art = loaded.wrap(box.geo, boardColor, artworkFit);
     if (!art) return null;
     const plain = paperUnder(paper, boardColor, 0);
     const { outside, inside, rect } = rigidPictures(box, art.canvas, art.rect, { outside: boardColor, inside: boardColor }, { outside: plain, inside: plain });
     return { canvas: outside, inside, rect };
-  }, [geo, rigid, boardColor, loaded, artworkScale, paper]);
+  }, [geo, rigid, boardColor, loaded, artworkFit, paper]);
   const artworkState = !artworkId || loaded ? "ready" : worn ? "failed" : "loading";
+  // The artwork before stays on the box until the next one is there, so the plain board does not flash in between.
+  const [last, setLast] = useState(texture);
+  if (texture && texture !== last) setLast(texture);
+  const shown = artworkState === "loading" ? last : texture;
 
   if (!built.geo || !board) return <p role="alert" className="text-sm text-destructive">{built.error}</p>;
   return (
@@ -204,9 +208,9 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
               transparent
               className="aspect-[3/4] w-full"
               geo={built.geo}
-              texture={texture?.canvas ?? null}
-              textureRect={texture?.rect ?? null}
-              insideArt={texture?.inside ?? null}
+              texture={shown?.canvas ?? null}
+              textureRect={shown?.rect ?? null}
+              insideArt={shown?.inside ?? null}
               progress={progress}
               outsideColor={board.color}
               insideColor={board.look.inside}
@@ -282,7 +286,7 @@ export function ViewSettingsEditor({ slug, data, windows, watermark = null, onSa
             </div>
           </section>
 
-          <ProductImagesPanel slug={slug} initial={data.productImages} {...(onImages ? { onChanged: onImages } : {})} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} artworkScale={artworkScale} onArtworkScale={setArtworkScale} stage={stage} shoot={shoot} disabled={busy} />
+          <ProductImagesPanel slug={slug} initial={data.productImages} {...(onImages ? { onChanged: onImages } : {})} background={data.productImageBackground} artwork={artwork} artworkState={artworkState} onArtwork={setArtwork} artworkFit={artworkFit} onArtworkFit={setArtworkFit} stage={stage} shoot={shoot} disabled={busy} />
         </div>
       </div>
     </div>

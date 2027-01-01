@@ -3,7 +3,7 @@ import { createImportedGenerator, type FlatDieline, type WindowSpec } from "@pac
 import { toFlatDieline, type ImportedDieline } from "@packaging/svg-import";
 import { isHttpUrl } from "@/lib/http-url";
 import { importedStartParams } from "@/lib/imported-start";
-import { ARTWORK_SCALE, MAX_PRODUCT_IMAGES } from "@/lib/product-images";
+import { artworkFitSchema, MAX_PRODUCT_IMAGES } from "@/lib/product-images";
 import { isValidSlug } from "@/lib/slug";
 import { buildStoredGeometry, piecesSchema, type StoredGeometry } from "@/lib/template-geometry";
 import { TEMPLATE_STATUS_VALUES, withoutRetired } from "@/lib/template-status";
@@ -58,8 +58,10 @@ const itemSchema = z.object({
   moreImages: z.array(z.object({ data: z.base64() })).max(MAX_PRODUCT_IMAGES - 1).optional(),
   /** Id of the library picture the product images are made with. The ready-made library has the same ids on every site; an unknown one is left out. */
   productArtworkId: z.string().min(1).max(60).nullable().optional(),
-  /** How large it is on the box. Absent in older files. */
-  productArtworkScale: z.number().min(ARTWORK_SCALE.min).max(ARTWORK_SCALE.max).optional(),
+  /** How large it is on the box, and how far it is moved. Absent in older files. */
+  productArtworkScale: artworkFitSchema.shape.scale.optional(),
+  productArtworkX: artworkFitSchema.shape.x.optional(),
+  productArtworkY: artworkFitSchema.shape.y.optional(),
 });
 
 export type TransferItem = z.input<typeof itemSchema>;
@@ -84,6 +86,8 @@ export interface TransferRow {
   windows: unknown;
   productArtworkId: string | null;
   productArtworkScale: number;
+  productArtworkX: number;
+  productArtworkY: number;
   categories: { kind: string; slug: string; name: string }[];
 }
 
@@ -104,6 +108,8 @@ export function transferItem(row: TransferRow, pictures: TransferPictures): Tran
     windows: readTemplateWindows(row.windows) as TransferItem["windows"],
     productArtworkId: row.productArtworkId,
     productArtworkScale: row.productArtworkScale,
+    productArtworkX: row.productArtworkX,
+    productArtworkY: row.productArtworkY,
     ...pictures,
   };
 }
