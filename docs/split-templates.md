@@ -112,11 +112,13 @@ The setup is stored in `StoredGeometry.assembly`, at the size of the file. Absen
 
 The design comes from the papers (`rigidPictures`, `apps/web/src/lib/rigid-art.ts`): outside papers on the outside and around the edges, what sticks out folded over to the inside, inside papers on the inside, mirrored, because they are drawn as their printed side is seen. It shows in Design Online, on the shared pages of a Client and in the .glb file.
 
+Some boxes have a paper that joins the box to its lid from outside ("Back - Connection paper"): folded once, one half on a wall of each. The papers of the two boxes end short on those walls, and this one covers them (`joinsOn` in `rigid-box.ts`, `joins` in `prints`). It is found by its size: one level fold, and two halves as big as two walls that are not covered, one of a part called top or lid. The half below the fold lies upside down on the sheet of the box.
+
 ### Starting 3D view and product images (admin)
 The section "Starting 3D view" of the edit page, and the camera button in the Templates list, work as for an ordinary template (`view-settings-editor.tsx`): the camera, how far the box is closed (with the buttons Flat, Open and Closed) and up to 8 product images, shown next to the dieline in the template list.
 
 - The camera steps back by itself while the boards lie apart (auto focus). What is saved is the view as it is on screen at that fold amount (`getStartView` of `CartonView`, `lib/fold-focus.ts`).
-- The artwork of the product images is one picture over all the outside papers as they lie on the boards (`outsideOnly`, `lib/rigid-art.ts`): it goes around the edges, the inside papers stay plain. A panel that no paper lies on gets the picture too.
+- The artwork of the product images is one picture over all the outside papers as they lie on the boards (`outsideOnly`, `lib/rigid-art.ts`): it goes around the edges, the inside papers stay plain. A panel that no paper covers as a whole gets the picture too, so no part of a wall stays white.
 - Another front in the 3D setup turns the saved view with the box (`lib/front-view.ts`).
 
 ## Design Online
@@ -145,6 +147,7 @@ The online design page shows the merged dieline: the papers, with the outline of
 
 ## Not there yet
 - 3D for papers around the walls that lie on no board, and for a frame whose two papers are one piece in the file (`ehbbaabbc`, `ehbbaab`, `ehbbaac`): the frame is in the 3D box, but without the artwork of its paper.
+- In the same three the closed lid stands the wrong way round: its wall with the connection paper is opposite the one of the box, not above it. Half a turn of the lid (its place, `turn` 180) puts it right.
 - Artwork in Design Online is not kept to the papers: it can be put beside them, where it is not printed.
 - Downloads hold all the pieces on one sheet, without the bleed of the papers.
 - Sizes for the 2 files without a plan (see "Sizes").

@@ -235,7 +235,57 @@ describe("rigidBox", () => {
     const bare = rigidBox([board])!;
     const boards = outsideOnly(bare); // no paper: the picture goes on the board, panel by panel
     expect(boards.prints).toHaveLength(bare.geo.foldTree.panels.length);
-    expect(boards.geo.bleedBounds).toEqual(bare.geo.cutBounds);
+    const [cut, all] = [bare.geo.cutBounds, boards.geo.bleedBounds]; // and a little over its edges
+    expect([cut.min.x - all.min.x, cut.min.y - all.min.y, all.max.x - cut.max.x, all.max.y - cut.max.y]).toEqual([1, 1, 1, 1].map((v) => expect.closeTo(v, 6)));
+  });
+
+  describe("a paper that joins the box to its lid", () => {
+    /** The paper of a tray, which ends short (30 mm) on the wall at the bottom of the drawing. */
+    const short = (group: string, z: number) => {
+      const [x1, x2, y1, y2] = [15 + z, 199 + z, 15 + z, 119 + z];
+      return piece("outside", group, x2 + z + 15, y2 + 30, [rect(0, 0, x2 + z + 15, y2 + 30)], [line(x1, 0, x1, y2 + 30), line(x2, 0, x2, y2 + 30), line(15, 0, 15, y2 + 30), line(x2 + z, 0, x2 + z, y2 + 30), line(0, y1, x2 + z + 15, y1), line(0, y2, x2 + z + 15, y2), line(0, 15, x2 + z + 15, 15)]);
+    };
+    const joining = (w = 183.6) => piece("outside", "Interior frame", w, 91.4, [rect(0, 0, w, 91.4)], [line(0, 39.7, w, 39.7)]);
+    const make = (paper: PieceDrawing) => [tray("Bottom box", 184, 104, 52), short("Bottom box", 52), tray("Top box", 184, 104, 40), short("Top box", 40), paper];
+
+    it("lies with its upper half on the lid and with the other one, upside down, on the box", () => {
+      const paper = joining();
+      const box = rigidBox(make(paper))!;
+      const [lid, base, ...more] = box.prints.filter((p) => p.joins);
+      expect(more).toEqual([]);
+      expect([lid!.joins, base!.joins]).toEqual(["upright", "turned"]);
+      // Each half is as big as the wall it covers, and both begin at the fold; 1 mm goes over the cut edges, none onto the floor.
+      expect([lid!.w, lid!.h, lid!.y + lid!.h]).toEqual([186, 41, 40.7].map((v) => expect.closeTo(v, 1)));
+      expect([base!.w, base!.h, base!.y]).toEqual([186, 53, 38.7].map((v) => expect.closeTo(v, 1)));
+      for (const p of [lid!, base!]) expect([p.toX - p.board.x0, p.toY - p.board.y0]).toEqual([expect.closeTo(-1, 6), expect.closeTo(0, 6)]);
+      expect(lid!.x + lid!.w / 2).toBeCloseTo(paper.x + paper.w / 2, 3);
+      expect(box.geo.foldTree.panels.find((p) => p.id === box.panelOf.get(4))!.label).toBe("Top box");
+      expect(box.left).toEqual([]);
+    });
+
+    it("stays on its walls when the admin moved the lid", () => {
+      const pieces = make(joining());
+      const plain = rigidBox(pieces)!;
+      const now = rigidBox(pieces, 2, { setup: movePiece(plain.setup, 1, { x: 30, y: 400 }) })!;
+      const [before, after] = [plain, now].map((b) => b.prints.filter((p) => p.joins)) as [typeof now.prints, typeof now.prints];
+      expect(after.map((p) => p.joins)).toEqual(["upright", "turned"]);
+      expect([after[0]!.toX - before[0]!.toX, after[0]!.toY - before[0]!.toY]).toEqual([expect.closeTo(30, 3), expect.closeTo(400, 3)]);
+    });
+
+    it("is left alone when it is not as big as the walls", () => {
+      const box = rigidBox(make(joining(150)))!;
+      expect(box.prints.some((p) => p.joins)).toBe(false);
+      expect(box.left).toEqual([4]);
+    });
+
+    it("leaves no part of a wall without the one picture of the product images", () => {
+      const only = outsideOnly(rigidBox(make(joining()))!);
+      expect(only.prints.some((p) => p.joins)).toBe(false); // one picture over everything, not the halves of a design
+      for (const { polygon } of only.geo.foldTree.panels) {
+        const [xs, ys] = [polygon.map((v) => v.x), polygon.map((v) => v.y)];
+        expect(only.prints.some((p) => p.x <= Math.min(...xs) + 0.05 && p.x + p.w >= Math.max(...xs) - 0.05 && p.y <= Math.min(...ys) + 0.05 && p.y + p.h >= Math.max(...ys) - 0.05)).toBe(true);
+      }
+    });
   });
 
   it("lays a part where the admin moved it while the box is open, with its paper, and closes as before", () => {

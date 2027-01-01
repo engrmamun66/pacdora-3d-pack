@@ -16,7 +16,7 @@ export const boxOf = (pts: readonly Vec2[]): Box => {
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
 };
-const points = (pts: readonly number[], x = 0, y = 0): Vec2[] => Array.from({ length: pts.length / 2 }, (_, i) => ({ x: pts[2 * i]! + x, y: pts[2 * i + 1]! + y }));
+export const points = (pts: readonly number[], x = 0, y = 0): Vec2[] => Array.from({ length: pts.length / 2 }, (_, i) => ({ x: pts[2 * i]! + x, y: pts[2 * i + 1]! + y }));
 
 type Lines = PieceDrawing["cut"];
 

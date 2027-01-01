@@ -1,7 +1,7 @@
 import { hasPieceMoves, pieceBoxes, pieceRoots, restOf, validateFoldSetup, type DielineGeometry, type FoldPart, type FoldPartSpec, type FoldSetup, type Hinge, type Panel, type PieceMove, type Vec2 } from "@packaging/dieline-engine";
 import { pieceDrawings, type FlatDielineData, type PieceDrawing } from "@packaging/svg-import";
 import { spreadPieces } from "./piece-drag";
-import { boardAt, boardBox, boxOf, layBoards, readBoards, type Board, type BoardLayout, type PieceBoards } from "./rigid-boards";
+import { boardAt, boardBox, boxOf, foldsOf, layBoards, panelIn, points, readBoards, type Board, type BoardLayout, type PieceBoards } from "./rigid-boards";
 import { closeCorners, foldDepth } from "./rigid-corners";
 import { biggest, PAPERS, planBox, rowOf, type RigidPlan } from "./rigid-plan";
 import { splitPlanOf, splitSheet, type ImportedLike } from "./split-sheet";
@@ -27,7 +27,7 @@ export interface RigidBox {
   /** The panel to point at for a piece (by its number in the file, from 0): the biggest one of its board, or of the board a paper lies on. */
   panelOf: ReadonlyMap<number, string>;
   /** Where the papers go: the part of the sheet (mm) each one is, and its place on the boards of `geo`. */
-  prints: { side: "outside" | "inside"; x: number; y: number; w: number; h: number; toX: number; toY: number; mirror: "x" | "y" | null; /** The board it lies on. */ board: { x0: number; y0: number; x1: number; y1: number }; /** The board was moved and can lie close to another one: nothing of the paper is painted beside it. */ alone?: true }[];
+  prints: { side: "outside" | "inside"; x: number; y: number; w: number; h: number; toX: number; toY: number; mirror: "x" | "y" | null; /** The board it lies on. */ board: { x0: number; y0: number; x1: number; y1: number }; /** The board was moved and can lie close to another one: nothing of the paper is painted beside it. */ alone?: true; /** Half of a paper that joins two boxes from outside (`joinsOn`), as it is drawn or upside down; `board` is the wall it covers. */ joins?: "upright" | "turned" }[];
   /** Boards and other pieces that are not in the 3D box, by their number in the file (from 0). */
   left: number[];
   /** How the boards fold and where they go, with every board of the drawing in it. */
@@ -178,7 +178,60 @@ function papersOn({ cells }: BoardLayout, pieces: readonly PieceDrawing[], used:
       }
     }
   }
+  for (const { piece, halves } of joinsOn(pieces, used, prints)) {
+    panelOf.set(piece, halves[0].wall);
+    prints.push(...halves.map(({ print }) => ({ ...print, ...(moved ? { alone: true as const } : {}) })));
+  }
   return { panelOf, prints };
+}
+
+/** What covers a board is painted this far (mm) past its edges: the cut edges take their colour from there. */
+export const OVER_EDGE = 1;
+
+/** A paper that joins two walls is as big as they are, to this many mm. */
+const JOIN_FITS = 3;
+
+/**
+ * Papers on no board that join a box and its lid from outside: folded once, where the two meet, with one half over a wall of each. The
+ * papers around the boards end short on those two walls. The upper half goes on the lid.
+ */
+function joinsOn(pieces: readonly PieceDrawing[], used: readonly Board[], prints: RigidBox["prints"]): { piece: number; halves: [Half, Half] }[] {
+  const papers = prints.filter((p) => p.side === "outside");
+  const walls = used.flatMap((b) => b.panels.flatMap((p) => {
+    const [fold, ...more] = foldsOf(b, p.id);
+    if (!fold || more.length > 0 || Math.abs(fold.line[1] - fold.line[3]) > 0.05) return [];
+    const box = boxOf(p.poly);
+    const short = !papers.some((q) => box.cx > q.toX && box.cx < q.toX + q.w && box.y0 > q.toY - 1 && box.y1 < q.toY + q.h + 1);
+    const floor = boxOf(panelIn(b, fold.a === p.id ? fold.b : fold.a).poly); // the fold lines do not move along with the panels
+    return short ? [{ id: p.id, lid: /top|lid/i.test(b.group), box, rimBelow: box.cy > floor.cy }] : [];
+  }));
+  return pieces.flatMap((piece, i) => {
+    if (piece.kind !== "outside" || papers.some((p) => p.x === piece.x && p.y === piece.y)) return [];
+    const folds = piece.crease.flatMap((l) => points(l.pts));
+    const at = folds[0]?.y;
+    if (at === undefined || folds.some((p) => Math.abs(p.y - at) > 0.05)) return [];
+    const half = (upper: boolean): Half | null => {
+      const wall = walls.find((w) => w.lid === upper && Math.abs(w.box.w - piece.w) < JOIN_FITS && Math.abs(w.box.h - (upper ? at : piece.h - at)) < JOIN_FITS);
+      if (!wall) return null;
+      const { x0, y0, x1, y1 } = wall.box;
+      // As much of the sheet as the wall is big (the paper ends a hair before its edges), and over the edges that are cut.
+      const [w, h] = [wall.box.w + 2 * OVER_EDGE, wall.box.h + OVER_EDGE];
+      return {
+        wall: wall.id,
+        print: {
+          side: "outside", x: piece.x + (piece.w - w) / 2, y: piece.y + (upper ? at + OVER_EDGE - h : at - OVER_EDGE), w, h,
+          toX: x0 - OVER_EDGE, toY: wall.rimBelow ? y0 : y0 - OVER_EDGE, mirror: null, board: { x0, y0, x1, y1 }, joins: upper === wall.rimBelow ? "upright" : "turned",
+        },
+      };
+    };
+    const [lid, box] = [half(true), half(false)];
+    return lid && box ? [{ piece: i, halves: [lid, box] as [Half, Half] }] : [];
+  });
+}
+interface Half {
+  /** The panel it covers. */
+  wall: string;
+  print: RigidBox["prints"][number];
 }
 
 /** The fold amounts that have a name, for the buttons of the 3D view. */
