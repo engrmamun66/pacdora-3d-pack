@@ -66,7 +66,12 @@ function onLight(color: string): number {
   const light = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
   return 1 - 0.6 * Math.min(1, Math.max(0, (light - 0.72) / 0.23));
 }
-const BROWN: ReadonlySet<PaperTexture> = new Set<PaperTexture>(["natural", "smooth", "ribbed", "recycled"]);
+const BROWN: ReadonlySet<PaperTexture> = new Set<PaperTexture>(["natural", "smooth", "ribbed", "recycled", "kraft-linen"]);
+
+/** One wave of the core from its top to the next top, lit from the left: where it is darker or lighter, and how much. */
+const UNDER_LINER = [[0, "255,236,196,0.1"], [0.25, "66,40,14,0.2"], [0.5, "66,40,14,0.1"], [0.75, "255,236,196,0.26"], [1, "255,236,196,0.1"]] as const;
+/** The same for waves that lie open: a round rib, and a narrow valley that hardly gets light. */
+const OPEN_WAVE = [[0, "255,236,196,0.24"], [0.16, "255,236,196,0.04"], [0.3, "66,40,14,0.22"], [0.44, "52,30,10,0.5"], [0.52, "52,30,10,0.56"], [0.6, "66,40,14,0.3"], [0.72, "255,236,196,0.06"], [0.88, "255,236,196,0.36"], [1, "255,236,196,0.24"]] as const;
 
 /** Paint a pattern over a sheet that is filled with the board colour `color`, at its real size. `thickness` (mm) sets the distance of the core's waves. */
 export function paintPaper(c: CanvasRenderingContext2D, w: number, h: number, paper: PaperPattern, pxPerMm: number, color: string, thickness: number): void {
@@ -83,7 +88,7 @@ export function paintPaper(c: CanvasRenderingContext2D, w: number, h: number, pa
     const pitch = flutePitch(thickness) * pxPerMm;
     c.globalAlpha = Math.min(1, paper.bands) * onLight(color);
     const wave = c.createLinearGradient(0, 0, pitch, 0);
-    for (const [at, ink] of [[0, "255,236,196,0.1"], [0.25, "66,40,14,0.2"], [0.5, "66,40,14,0.1"], [0.75, "255,236,196,0.26"], [1, "255,236,196,0.1"]] as const) wave.addColorStop(at, `rgba(${ink})`);
+    for (const [at, ink] of paper.open ? OPEN_WAVE : UNDER_LINER) wave.addColorStop(at, `rgba(${ink})`);
     c.fillStyle = wave;
     for (let x = 0; x < w; x += pitch) {
       c.setTransform(1, 0, 0, 1, x, 0);

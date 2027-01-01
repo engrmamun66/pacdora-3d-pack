@@ -9,11 +9,12 @@ describe("paper patterns", () => {
 
   it("keeps the ids that are saved in databases (add new ones, never rename one)", () => {
     expect(Object.fromEntries(PAPER_FAMILIES.map((f) => [f, PAPER_PATTERNS[f].map((p) => p.id)]))).toEqual({
-      "white-paperboard": ["original", "smooth", "eggshell", "linen", "laid"],
-      "kraft-paperboard": ["original", "natural", "smooth", "ribbed", "recycled"],
-      "art-paper": ["original", "silk", "linen", "leather"],
-      corrugated: ["original", "natural", "smooth", "washboard", "recycled"],
+      "white-paperboard": ["original", "smooth", "eggshell", "linen", "laid", "hammered"],
+      "kraft-paperboard": ["original", "natural", "smooth", "ribbed", "recycled", "linen"],
+      "art-paper": ["original", "silk", "linen", "leather", "brushed", "diamond"],
+      corrugated: ["original", "natural", "smooth", "washboard", "recycled", "open-flute"],
     });
+    for (const f of PAPER_FAMILIES) expect(PAPER_PATTERNS[f], f).toHaveLength(6); // two full rows of three in the picker of the dieline page
     for (const f of PAPER_FAMILIES) expect(new Set(PAPER_PATTERNS[f].map((p) => p.name)).size).toBe(PAPER_PATTERNS[f].length);
   });
 
@@ -33,6 +34,7 @@ describe("paper patterns", () => {
       for (const p of PAPER_PATTERNS[f]) {
         if (p.relief === "waves") expect(f).toBe("corrugated");
         if (p.bands) expect(p.relief).toBe("waves");
+        if (p.open) expect(p.bands, `${f} ${p.id}`).toBeGreaterThan(0);
         if (p.id !== ORIGINAL && p.relief !== "waves") expect(p.relief, `${f} ${p.id}`).toBe(p.colour); // the light must feel what the eye sees
       }
     }

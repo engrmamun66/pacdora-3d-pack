@@ -62,13 +62,14 @@ The stored value is one id per family, for example
 
 | Family | Ids |
 | --- | --- |
-| White paperboard | `original`, `smooth`, `eggshell`, `linen`, `laid` |
-| Kraft paperboard | `original`, `natural`, `smooth`, `ribbed`, `recycled` |
-| Art paper | `original`, `silk`, `linen`, `leather` |
-| Corrugated board | `original`, `natural`, `smooth`, `washboard`, `recycled` |
+| White paperboard | `original`, `smooth`, `eggshell`, `linen`, `laid`, `hammered` |
+| Kraft paperboard | `original`, `natural`, `smooth`, `ribbed`, `recycled`, `linen` |
+| Art paper | `original`, `silk`, `linen`, `leather`, `brushed`, `diamond` |
+| Corrugated board | `original`, `natural`, `smooth`, `washboard`, `recycled`, `open-flute` |
 
-An id belongs to its family: `smooth` of white card is another pattern than `smooth` of kraft. Two patterns may share a texture
-(`linen` on white card and on art paper), each with its own strength and shine.
+Every family has six: two full rows of three in the picker of the dieline page (a test checks it). An id belongs to its family: `smooth` of white card is another pattern than `smooth` of kraft. Two patterns may share a texture
+(`linen` on white card and on art paper), each with its own strength and shine. Linen on kraft is the same cloth in brown
+inks (`kraft-linen`).
 
 ## How a texture works
 
@@ -80,6 +81,10 @@ An id belongs to its family: `smooth` of white card is another pattern than `smo
 - The brown textures are painted fainter on a light board colour (`onLight` in `paper.ts`), because a client can make a kraft
   box white.
 - Washboard is the `natural` texture plus `bands`: the waves of the core shaded into the colour, on the waves of the relief.
+- Open flute is single-face board: the same waves without a liner over them (`open`). Its `bands` are round ribs with a dark
+  valley, and the relief is deeper. The distance of the ribs follows the thickness of the board, as on Washboard.
+- On white board only the dark side of a shape can be seen. Shape a dent by its slope (`light`), not by a darker middle
+  (`body`): that looked like spots (Hammered).
 - Tried and rejected by the owner: kraft made of thousands of short bent strokes. It looked like felt. Layers of smooth noise
   (`hills`) look like real paper.
 

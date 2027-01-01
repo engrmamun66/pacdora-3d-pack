@@ -248,7 +248,7 @@ function eggshell(): Surface {
 }
 
 /** Two sets of threads that go over and under each other, each thread a little thicker here and thinner there. */
-function linen(): Surface {
+function weave(): Field {
   const height = field();
   const THREADS = 84; // about 1.5 mm each
   const along = field();
@@ -267,7 +267,19 @@ function linen(): Surface {
     }
   }
   grit(height, 83, 0.12);
-  return { height, ink: GREY, body: 20, light: 20, gain: 30 };
+  return height;
+}
+
+/** White or coated card pressed between cloth. */
+const linen = (): Surface => ({ height: weave(), ink: GREY, body: 20, light: 20, gain: 30 });
+
+/** The same cloth pressed into kraft: the clouds and specks of the pulp stay under it. */
+function kraftLinen(): Surface {
+  const tone = field();
+  hills(86, 5, 6, plus(tone, 9));
+  hills(87, 19, 24, plus(tone, 7));
+  hills(88, 90, 160, plus(tone, 6));
+  return { height: weave(), tone, ink: BROWN, body: 25, light: 22, gain: 30, bits: (c) => specks(c, 89, 170, "62,38,16", 0.35) };
 }
 
 /** Close straight lines, crossed every 25 mm by a wide soft one: the wires of the mould. */
@@ -287,31 +299,30 @@ function laid(): Surface {
   return { height, ink: GREY, body: 13, light: 16, gain: 24 };
 }
 
-/** Small uneven cushions with a groove between them. */
-function leather(): Surface {
-  const CELLS = 62; // about 2 mm each
-  const rnd = random(101);
-  const px = Float32Array.from({ length: CELLS * CELLS }, () => 0.12 + rnd() * 0.76);
-  const py = Float32Array.from({ length: CELLS * CELLS }, () => 0.12 + rnd() * 0.76);
-  const up = Float32Array.from({ length: CELLS * CELLS }, () => (rnd() - 0.5) * 0.5);
+/**
+ * A point in every cell of `cells` x `cells`, out of line by chance (`loose`, 0 to 1), and the borders bent a little. For every pixel: how far the nearest
+ * point and the one after it are (squared, 1 = a cell), and which cell the nearest one is in.
+ */
+function nearest(rnd: () => number, cells: number, loose: number, bend: readonly [seed: number, hills: number, amount: number], each: (i: number, first: number, second: number, own: number) => void): void {
+  const px = Float32Array.from({ length: cells * cells }, () => (1 - loose) / 2 + rnd() * loose);
+  const py = Float32Array.from({ length: cells * cells }, () => (1 - loose) / 2 + rnd() * loose);
   const bendX = field();
   const bendY = field();
-  hills(102, 120, 120, plus(bendX, 0.22));
-  hills(103, 120, 120, plus(bendY, 0.22));
-  const height = field();
+  hills(bend[0], bend[1], bend[1], plus(bendX, bend[2]));
+  hills(bend[0] + 1, bend[1], bend[1], plus(bendY, bend[2]));
   for (let y = 0, i = 0; y < TILE_PX; y++) {
     for (let x = 0; x < TILE_PX; x++, i++) {
-      const u = (x / TILE_PX) * CELLS + bendX[i]!;
-      const v = (y / TILE_PX) * CELLS + bendY[i]!;
+      const u = (x / TILE_PX) * cells + bendX[i]!;
+      const v = (y / TILE_PX) * cells + bendY[i]!;
       const cu = Math.floor(u);
       const cv = Math.floor(v);
       let first = 9;
       let second = 9;
       let own = 0;
       for (let b = -1; b <= 1; b++) {
-        const row = ((cv + b + CELLS) % CELLS) * CELLS;
+        const row = ((cv + b + cells) % cells) * cells;
         for (let a = -1; a <= 1; a++) {
-          const k = row + ((cu + a + CELLS) % CELLS);
+          const k = row + ((cu + a + cells) % cells);
           const dx = cu + a + px[k]! - u;
           const dy = cv + b + py[k]! - v;
           const far = dx * dx + dy * dy;
@@ -322,15 +333,68 @@ function leather(): Surface {
           } else if (far < second) second = far;
         }
       }
-      const groove = Math.min(1, (Math.sqrt(second) - Math.sqrt(first)) * 3.2);
-      height[i] = groove * (2 - groove) * 1.5 - 0.9 + up[own]! * groove;
+      each(i, first, second, own);
     }
   }
+}
+
+/** Small uneven cushions with a groove between them. */
+function leather(): Surface {
+  const CELLS = 62; // about 2 mm each
+  const rnd = random(101);
+  const height = field();
+  let up: Field | undefined;
+  nearest(rnd, CELLS, 0.76, [102, 120, 0.22], (i, first, second, own) => {
+    up ??= Float32Array.from({ length: CELLS * CELLS }, () => (rnd() - 0.5) * 0.5);
+    const groove = Math.min(1, (Math.sqrt(second) - Math.sqrt(first)) * 3.2);
+    height[i] = groove * (2 - groove) * 1.5 - 0.9 + up[own]! * groove;
+  });
   grit(height, 104, 0.1);
   return { height, ink: GREY, body: 22, light: 18, gain: 30 };
 }
 
-const MAKERS: Readonly<Record<Exclude<PaperTexture, `old-${string}`>, () => Surface>> = { natural, smooth, ribbed, recycled, soft, eggshell, linen, laid, leather };
+/** Shallow round dents that meet in soft edges, as a round hammer leaves them. */
+function hammered(): Surface {
+  const CELLS = 44; // about 3 mm each
+  const SOFT = 24; // the higher, the sharper the edge where two dents meet
+  const height = field();
+  nearest(random(111), CELLS, 0.55, [112, 46, 0.06], (i, first, second) => {
+    height[i] = (first - Math.log(1 + Math.exp(-SOFT * (second - first))) / SOFT) * 5 - 0.6;
+  });
+  grit(height, 114, 0.08);
+  return { height, ink: GREY, body: 2, light: 52, gain: 40 }; // all slope: a dent is seen by its shaded side, a darker middle would look like a spot
+}
+
+/** Hair-thin lines along the sheet, each a different length. */
+function brushed(): Surface {
+  const height = field();
+  hills(121, 5, 430, plus(height, 0.6));
+  hills(122, 12, 340, plus(height, 0.55));
+  hills(123, 34, 480, plus(height, 0.4));
+  hills(124, 3, 120, plus(height, 0.3));
+  const tone = field();
+  hills(125, 3, 40, plus(tone, 4));
+  return { height, tone, ink: GREY, body: 34, light: 14, gain: 30 };
+}
+
+/** Low cushions in rows, with a pressed line between them: diamonds of about 3.5 by 5.5 mm. */
+function diamond(): Surface {
+  const [ACROSS, DOWN] = [36, 23]; // whole numbers, so the lines meet at the edge of the tile
+  const height = field();
+  for (let y = 0, i = 0; y < TILE_PX; y++) {
+    for (let x = 0; x < TILE_PX; x++, i++) {
+      const [u, v] = [(x / TILE_PX) * ACROSS, (y / TILE_PX) * DOWN];
+      const side = (t: number) => Math.abs(Math.sin(t * Math.PI)); // 0 on a line, 1 in the middle between two
+      const cushion = Math.min(side(u + v), side(u - v));
+      height[i] = Math.sqrt(cushion) * 1.9 - 1.2;
+    }
+  }
+  grit(height, 131, 0.1);
+  hills(132, 120, 130, plus(height, 0.08));
+  return { height, ink: GREY, body: 30, light: 16, gain: 32 };
+}
+
+const MAKERS: Readonly<Record<Exclude<PaperTexture, `old-${string}`>, () => Surface>> = { natural, smooth, ribbed, recycled, soft, eggshell, linen, laid, leather, hammered, "kraft-linen": kraftLinen, brushed, diamond };
 export type DrawnTexture = keyof typeof MAKERS;
 
 export function blankTile(size: number): [HTMLCanvasElement, CanvasRenderingContext2D] {

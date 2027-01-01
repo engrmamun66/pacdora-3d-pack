@@ -13,7 +13,7 @@ export const PAPER_FAMILIES = ["white-paperboard", "kraft-paperboard", "art-pape
 export type PaperFamily = (typeof PAPER_FAMILIES)[number];
 
 /** A drawn paper surface. The "old-" ones are the look from before there were patterns: do not change how they are drawn. */
-export type PaperTexture = "old-fibres" | "old-card" | "old-relief" | "natural" | "smooth" | "ribbed" | "recycled" | "soft" | "eggshell" | "linen" | "laid" | "leather";
+export type PaperTexture = "old-fibres" | "old-card" | "old-relief" | "natural" | "smooth" | "ribbed" | "recycled" | "soft" | "eggshell" | "linen" | "laid" | "leather" | "hammered" | "kraft-linen" | "brushed" | "diamond";
 
 /** How the surface of a paper takes the light. */
 export interface PaperSurface {
@@ -41,6 +41,8 @@ export interface PaperPattern {
   readonly relief: PaperTexture | "waves";
   /** Shade the waves of the core into the colour too, 0 to 1 (corrugated board only). */
   readonly bands?: number;
+  /** The waves lie open, without a liner over them: `bands` gets round ribs with a dark valley between them. */
+  readonly open?: boolean;
   readonly surface: PaperSurface;
 }
 
@@ -58,6 +60,7 @@ export const PAPER_PATTERNS: Readonly<Record<PaperFamily, readonly PaperPattern[
     made("eggshell", "Eggshell", "Soft small bumps, like uncoated art card.", "eggshell", 0.9, { roughness: 0.78, insideRoughness: 0.88, gloss: 0, relief: 1.8 }),
     made("linen", "Linen", "Pressed like woven cloth, as on premium boxes.", "linen", 0.9, { roughness: 0.68, insideRoughness: 0.86, gloss: 0, relief: 1.8 }),
     made("laid", "Laid", "Fine straight lines, like classic letter paper.", "laid", 0.9, { roughness: 0.78, insideRoughness: 0.88, gloss: 0, relief: 1.6 }),
+    made("hammered", "Hammered", "Shallow round dents close together, like fine invitation card.", "hammered", 0.9, { roughness: 0.66, insideRoughness: 0.86, gloss: 0, relief: 1.8 }),
   ],
   "kraft-paperboard": [
     original("Long straw-like fibres and dark specks.", { colour: "old-fibres", strength: 1, relief: "old-relief", surface: { roughness: 0.88, insideRoughness: 0.94, gloss: 0, relief: 1.6 } }),
@@ -65,12 +68,15 @@ export const PAPER_PATTERNS: Readonly<Record<PaperFamily, readonly PaperPattern[
     made("smooth", "Smooth", "Even brown with a hint of streaks along the paper.", "smooth", 1, { roughness: 0.74, insideRoughness: 0.9, gloss: 0, relief: 0.6 }),
     made("ribbed", "Ribbed", "Fine parallel lines, like kraft wrapping paper.", "ribbed", 1, { roughness: 0.82, insideRoughness: 0.92, gloss: 0, relief: 1.8 }),
     made("recycled", "Recycled", "Speckled with dark and light bits and thin hairs.", "recycled", 1, { roughness: 0.92, insideRoughness: 0.95, gloss: 0, relief: 1.4 }),
+    made("linen", "Linen", "Brown card pressed like woven cloth, for gift and craft boxes.", "kraft-linen", 1, { roughness: 0.84, insideRoughness: 0.93, gloss: 0, relief: 1.7 }),
   ],
   "art-paper": [
     original("Smooth, white and glossy.", { colour: null, strength: 0, relief: "old-relief", surface: { roughness: 0.42, insideRoughness: 0.6, gloss: 0.45, relief: 0.12 } }),
     made("silk", "Silk matt", "No shine, soft to the eye: matt lamination.", "soft", 0.35, { roughness: 0.66, insideRoughness: 0.72, gloss: 0, relief: 0.2 }),
     made("linen", "Linen gloss", "Woven pressing under a shiny coat.", "linen", 0.75, { roughness: 0.42, insideRoughness: 0.62, gloss: 0.35, relief: 1.6 }),
     made("leather", "Leather", "Pressed like fine leather grain, with a light shine.", "leather", 0.8, { roughness: 0.46, insideRoughness: 0.64, gloss: 0.25, relief: 1.6 }),
+    made("brushed", "Brushed", "Hair-thin lines along the sheet that catch the light.", "brushed", 0.8, { roughness: 0.4, insideRoughness: 0.62, gloss: 0.35, relief: 1.1 }),
+    made("diamond", "Diamond", "Small pressed diamonds under a light shine, as on perfume boxes.", "diamond", 0.8, { roughness: 0.44, insideRoughness: 0.64, gloss: 0.3, relief: 1.6 }),
   ],
   corrugated: [
     original("Long fibres, with the waves of the core under them.", { colour: "old-fibres", strength: 1, relief: "waves", surface: { roughness: 0.92, insideRoughness: 0.95, gloss: 0, relief: 1.8 } }),
@@ -78,6 +84,7 @@ export const PAPER_PATTERNS: Readonly<Record<PaperFamily, readonly PaperPattern[
     made("smooth", "Smooth", "Even brown liner, clean from close and from far.", "smooth", 1, { roughness: 0.84, insideRoughness: 0.92, gloss: 0, relief: 0.7 }),
     { id: "washboard", name: "Washboard", note: "The waves of the core show through the liner as soft bands.", colour: "natural", strength: 0.7, relief: "waves", bands: 0.6, surface: { roughness: 0.92, insideRoughness: 0.95, gloss: 0, relief: 3 } },
     made("recycled", "Recycled", "Speckled with dark and light bits and thin hairs.", "recycled", 1, { roughness: 0.94, insideRoughness: 0.96, gloss: 0, relief: 1.5 }),
+    { id: "open-flute", name: "Open flute", note: "The waves lie open on the outside, as round ribs: single-face board.", colour: "natural", strength: 0.6, relief: "waves", bands: 1, open: true, surface: { roughness: 0.92, insideRoughness: 0.95, gloss: 0, relief: 5 } },
   ],
 };
 
