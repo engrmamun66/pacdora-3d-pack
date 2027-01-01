@@ -54,7 +54,7 @@ export function ConfirmHost() {
       className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/40"
     >
       <div className="flex flex-col gap-5 p-5">
-        <div className="flex gap-3">
+        <div className={`flex gap-3 ${opts.description ? "" : "items-center"}`}>
           <span className={`grid size-10 shrink-0 place-items-center rounded-full ${danger ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground"}`}>
             <Icon className="size-5" aria-hidden />
           </span>

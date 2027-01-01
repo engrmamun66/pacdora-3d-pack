@@ -841,7 +841,7 @@ export function ArtworkEditor({
       notify.error(`"${name}" is used on this box. Remove it from the box first.`);
       return;
     }
-    if (!(await confirmAction({ title: `Delete "${name}"?`, description: "The picture is removed from your uploads and cannot be brought back." }))) return;
+    if (!(await confirmAction({ title: "Do you want to delete?" }))) return;
     try {
       const res = await fetch(`/api/assets/${encodeURIComponent(id)}`, { method: "DELETE" });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
