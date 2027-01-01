@@ -14,13 +14,18 @@ import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
 import { getAdminPageSize } from "@/server/admin-page-size";
 import { readPage } from "@/lib/admin-paging";
+import { fmtDateTime } from "@/lib/format-date";
 import { MAX_PRODUCT_IMAGES, productImageFiles } from "@/lib/product-images";
 import { templateListWhere } from "@/lib/template-list-filter";
 import { isPublicStatus, templateStatus, templateStatusLabel } from "@/lib/template-status";
 
 export const metadata = { title: "Templates" };
 
-const date = (d: Date) => d.toISOString().slice(0, 10);
+/** Date and time on one line; `what` says which of the two dates it is. */
+function When({ at, what, className = "" }: { at: Date; what: string; className?: string }) {
+  const iso = at.toISOString();
+  return <time dateTime={iso} title={`${what} ${fmtDateTime(iso)}`} className={`block ${className}`}>{fmtDateTime(iso)}</time>;
+}
 
 export default async function AdminTemplates({ searchParams }: PageProps<"/doraadmin/templates">) {
   await requireSuperAdmin();
@@ -38,7 +43,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
       skip: (page - 1) * size,
       take: size,
       select: {
-        id: true, name: true, source: true, status: true, published: true, updatedAt: true, generatorId: true, hasFold: true, splitPieces: true, defaultParameters: true, thumbnail: true, widthMm: true, heightMm: true, productImageKey: true, productImageKeys: true,
+        id: true, name: true, source: true, status: true, published: true, createdAt: true, updatedAt: true, generatorId: true, hasFold: true, splitPieces: true, defaultParameters: true, thumbnail: true, widthMm: true, heightMm: true, productImageKey: true, productImageKeys: true,
         categories: { select: { id: true, name: true, kind: true }, orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
         _count: { select: { projects: true } },
       },
@@ -93,7 +98,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
               <th scope="col" className="px-4 py-2.5 font-medium">Source</th>
               <th scope="col" className="px-4 py-2.5 font-medium" title="A box made of separate pieces, joined by hand">Split</th>
               <th scope="col" className="px-4 py-2.5 font-medium">Status</th>
-              <th scope="col" className="px-4 py-2.5 font-medium">Updated</th>
+              <th scope="col" className="px-4 py-2.5 font-medium whitespace-nowrap">Created<span className="block font-normal">Updated</span></th>
               <th scope="col" className="px-4 py-2.5 text-right font-medium">Actions</th>
             </tr>
           </thead>
@@ -128,7 +133,7 @@ export default async function AdminTemplates({ searchParams }: PageProps<"/doraa
                   <td className="px-4 py-3 text-xs">{t.source === "svg" ? "Imported SVG" : "Built-in"}</td>
                   <td className="px-4 py-3 text-xs whitespace-nowrap">{t.splitPieces > 0 ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">{t.splitPieces} pieces</span> : <span className="text-muted-foreground">No</span>}</td>
                   <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs ${isPublicStatus(templateStatus(t.status)) ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>{templateStatusLabel(t.status)}</span></td>
-                  <td className="px-4 py-3 whitespace-nowrap text-xs">{date(t.updatedAt)}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-xs tabular-nums"><When at={t.createdAt} what="Created" /><When at={t.updatedAt} what="Updated" className="mt-0.5 text-muted-foreground" /></td>
                   <td className="px-4 py-3"><TemplateRowActions slug={t.id} name={t.name} source={t.source} status={templateStatus(t.status)} has3d={t.source === "builtin" || t.hasFold || t.splitPieces > 0} dev={str("dev") === "true"} /></td>
                 </LastEditedRow>
               );
