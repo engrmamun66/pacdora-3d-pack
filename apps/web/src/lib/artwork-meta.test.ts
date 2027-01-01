@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_NAME, MAX_TAGS, MAX_TAG_LENGTH, cleanCategory, cleanName, isBackgroundCategory, numberedNames, parseTags } from "./artwork-meta";
+import { MAX_NAME, MAX_TAGS, MAX_TAG_LENGTH, cleanCategory, cleanName, firstSetsFirst, isBackgroundCategory, numberedNames, parseTags } from "./artwork-meta";
 
 describe("parseTags", () => {
   it("splits on comma, semicolon and new line, lower-cases and drops empties and repeats", () => {
@@ -49,5 +49,17 @@ describe("isBackgroundCategory", () => {
   });
   it("leaves artwork categories out", () => {
     for (const c of ["Patterns", "Icons", "Stamps", "", "Background"]) expect(isBackgroundCategory(c)).toBe(false);
+  });
+});
+
+describe("firstSetsFirst", () => {
+  it("puts metal, wood, materials and patterns in front and keeps the order of the rest", () => {
+    const sets = ["Backgrounds: Abstract", "Backgrounds: Materials", "Backgrounds: Metal", "Backgrounds: Minimal", "Backgrounds: Patterns", "Backgrounds: Wood", "Badges"];
+    expect(firstSetsFirst(sets, (s) => s)).toEqual(["Backgrounds: Metal", "Backgrounds: Wood", "Backgrounds: Materials", "Backgrounds: Patterns", "Backgrounds: Abstract", "Backgrounds: Minimal", "Badges"]);
+  });
+  it("keeps the order inside a set, and leaves the list it was given alone", () => {
+    const rows = [{ id: 1, category: "Badges" }, { id: 2, category: "Backgrounds: Wood" }, { id: 3, category: "Backgrounds: Wood" }];
+    expect(firstSetsFirst(rows, (r) => r.category).map((r) => r.id)).toEqual([2, 3, 1]);
+    expect(rows.map((r) => r.id)).toEqual([1, 2, 3]);
   });
 });

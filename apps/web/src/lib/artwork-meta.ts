@@ -11,6 +11,18 @@ const BACKGROUND_SET_PREFIX = "Backgrounds:";
 /** True for a category whose pictures are box backgrounds (not artwork to place on top). */
 export const isBackgroundCategory = (category: string) => category === BACKGROUND_CATEGORY || category.startsWith(BACKGROUND_SET_PREFIX);
 
+/** The sets that are used most. Every list shows them before the others, in this order. */
+const FIRST_SETS = ["Metal", "Wood", "Materials", "Patterns"].map((set) => `${BACKGROUND_SET_PREFIX} ${set}`);
+
+/** The same list with the most used sets in front; everything else keeps its order. */
+export function firstSetsFirst<T>(list: readonly T[], categoryOf: (item: T) => string): T[] {
+  const rank = (item: T) => {
+    const at = FIRST_SETS.indexOf(categoryOf(item));
+    return at < 0 ? FIRST_SETS.length : at;
+  };
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Collapse white space and cut to a length. */
 const tidy = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
 

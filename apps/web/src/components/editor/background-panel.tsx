@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Loader2, Move, Plus, Replace, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import { BACKGROUND_FITS, BACKGROUND_REPEATS, type BackgroundFit, type BackgroundRepeat, type BoxBackground, backgroundRepeat } from "@packaging/schema";
 import { InfoTip } from "@/components/templates-admin/help-tip";
+import { firstSetsFirst } from "@/lib/artwork-meta";
 import { assetUrl } from "./fabric-map";
 import { PercentField } from "./fields";
 
@@ -138,7 +139,7 @@ export function BackgroundPanel({
   const [count, setCount] = useState(layers.length);
   const [source, setSource] = useState<"ready" | "mine">("ready");
   const [category, setCategory] = useState("");
-  const categories = useMemo(() => [...new Set(library.map((l) => l.category ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b)), [library]);
+  const categories = useMemo(() => firstSetsFirst([...new Set(library.map((l) => l.category ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b)), (c) => c), [library]);
   /** Previous / next set, in the order of the list ("All sets" first); it goes round at the ends. */
   const stepSet = (delta: number) => {
     const all = ["", ...categories];

@@ -1,0 +1,958 @@
+[
+  {
+    "file": "bg-metal-01.jpg",
+    "name": "Brushed steel",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "steel",
+      "brushed",
+      "silver",
+      "stainless"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-02.jpg",
+    "name": "Brushed gold",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "gold",
+      "brushed",
+      "luxury"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-03.jpg",
+    "name": "Gold foil",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "gold",
+      "foil",
+      "crumpled",
+      "luxury"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-04.jpg",
+    "name": "Brushed copper",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "copper",
+      "brushed",
+      "orange"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-05.jpg",
+    "name": "Hammered copper",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "copper",
+      "hammered",
+      "beaten"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-06.jpg",
+    "name": "Diamond plate",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "steel",
+      "diamond",
+      "plate",
+      "tread",
+      "floor",
+      "industrial"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-07.jpg",
+    "name": "Rose gold",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "rose",
+      "gold",
+      "brushed",
+      "pink",
+      "luxury"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-08.jpg",
+    "name": "Hammered brass",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "brass",
+      "hammered",
+      "beaten",
+      "yellow"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-09.jpg",
+    "name": "Silver foil",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "silver",
+      "foil",
+      "crumpled",
+      "aluminium"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-10.jpg",
+    "name": "Gunmetal",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "gunmetal",
+      "dark",
+      "brushed",
+      "black"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-11.jpg",
+    "name": "Perforated steel",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "steel",
+      "perforated",
+      "holes",
+      "grille",
+      "speaker"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-12.jpg",
+    "name": "Hammered silver",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "silver",
+      "hammered",
+      "beaten"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-13.jpg",
+    "name": "Engine turned steel",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "steel",
+      "engine",
+      "turned",
+      "swirl",
+      "circles",
+      "machined"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-14.jpg",
+    "name": "Liquid chrome",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "chrome",
+      "liquid",
+      "mirror",
+      "wavy",
+      "silver"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-15.jpg",
+    "name": "Galvanised zinc",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "zinc",
+      "galvanised",
+      "crystals",
+      "sheet"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-16.jpg",
+    "name": "Rusted iron",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "iron",
+      "rust",
+      "rusty",
+      "orange",
+      "old"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-17.jpg",
+    "name": "Corrugated iron",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "iron",
+      "corrugated",
+      "sheet",
+      "roof",
+      "ridges"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-18.jpg",
+    "name": "Copper patina",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "copper",
+      "patina",
+      "verdigris",
+      "teal",
+      "old"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-19.jpg",
+    "name": "Riveted panels",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "steel",
+      "panels",
+      "rivets",
+      "industrial",
+      "aircraft"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-metal-20.jpg",
+    "name": "Heat tinted titanium",
+    "tags": [
+      "background",
+      "texture",
+      "metal",
+      "titanium",
+      "heat",
+      "tinted",
+      "rainbow",
+      "blue",
+      "purple"
+    ],
+    "category": "Backgrounds: Metal"
+  },
+  {
+    "file": "bg-wood-01.jpg",
+    "name": "Oak grain",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "oak",
+      "grain",
+      "veneer"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-02.jpg",
+    "name": "Walnut grain",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "walnut",
+      "grain",
+      "dark"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-03.jpg",
+    "name": "Oak planks",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "oak",
+      "planks",
+      "floor"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-04.jpg",
+    "name": "Walnut planks",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "walnut",
+      "planks",
+      "floor",
+      "dark"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-05.jpg",
+    "name": "Oak herringbone",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "oak",
+      "herringbone",
+      "parquet",
+      "floor"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-06.jpg",
+    "name": "Pine with knots",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "pine",
+      "knots",
+      "light"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-07.jpg",
+    "name": "Whitewashed planks",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "white",
+      "whitewashed",
+      "planks",
+      "shabby"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-08.jpg",
+    "name": "Weathered planks",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "grey",
+      "weathered",
+      "planks",
+      "barn",
+      "rustic"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-09.jpg",
+    "name": "Cherry grain",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "cherry",
+      "red",
+      "grain"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-10.jpg",
+    "name": "Walnut herringbone",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "walnut",
+      "herringbone",
+      "parquet",
+      "dark"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-11.jpg",
+    "name": "Maple grain",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "maple",
+      "light",
+      "pale",
+      "grain"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-12.jpg",
+    "name": "Reclaimed planks",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "reclaimed",
+      "mixed",
+      "planks",
+      "rustic"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-13.jpg",
+    "name": "Ebony grain",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "ebony",
+      "black",
+      "dark",
+      "grain"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-14.jpg",
+    "name": "Chestnut chevron",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "chestnut",
+      "chevron",
+      "parquet",
+      "floor"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-15.jpg",
+    "name": "Bamboo",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "bamboo",
+      "cane",
+      "asian"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-16.jpg",
+    "name": "Chipboard",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "chipboard",
+      "osb",
+      "strand",
+      "board"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-wood-17.jpg",
+    "name": "End grain blocks",
+    "tags": [
+      "background",
+      "texture",
+      "wood",
+      "end",
+      "grain",
+      "blocks",
+      "butcher",
+      "block",
+      "rings"
+    ],
+    "category": "Backgrounds: Wood"
+  },
+  {
+    "file": "bg-material-01.jpg",
+    "name": "Natural linen",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "linen",
+      "fabric",
+      "cloth",
+      "natural"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-02.jpg",
+    "name": "Tan leather",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "leather",
+      "tan",
+      "brown"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-03.jpg",
+    "name": "Concrete",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "concrete",
+      "cement",
+      "grey",
+      "wall"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-04.jpg",
+    "name": "Blue denim",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "denim",
+      "jeans",
+      "blue",
+      "fabric"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-05.jpg",
+    "name": "Burlap",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "burlap",
+      "jute",
+      "sack",
+      "rustic"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-06.jpg",
+    "name": "Terrazzo stone",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "terrazzo",
+      "stone",
+      "chips",
+      "floor"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-07.jpg",
+    "name": "Cream knit",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "knit",
+      "wool",
+      "sweater",
+      "cream"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-08.jpg",
+    "name": "Black leather",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "leather",
+      "black",
+      "dark"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-09.jpg",
+    "name": "Crumpled kraft paper",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "kraft",
+      "paper",
+      "crumpled",
+      "brown"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-10.jpg",
+    "name": "Cork",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "cork",
+      "board",
+      "natural"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-11.jpg",
+    "name": "Emerald velvet",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "velvet",
+      "emerald",
+      "green",
+      "luxury",
+      "fabric"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-12.jpg",
+    "name": "Carbon fibre",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "carbon",
+      "fibre",
+      "black",
+      "weave",
+      "tech"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-13.jpg",
+    "name": "Granite",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "granite",
+      "stone",
+      "speckled",
+      "grey"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-14.jpg",
+    "name": "Grey felt",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "felt",
+      "wool",
+      "grey",
+      "fabric"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-material-15.jpg",
+    "name": "Navy linen",
+    "tags": [
+      "background",
+      "texture",
+      "material",
+      "linen",
+      "fabric",
+      "navy",
+      "blue",
+      "cloth"
+    ],
+    "category": "Backgrounds: Materials"
+  },
+  {
+    "file": "bg-pattern-01.jpg",
+    "name": "Houndstooth",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "houndstooth",
+      "check",
+      "classic",
+      "black",
+      "white"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-02.jpg",
+    "name": "Moroccan lattice",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "moroccan",
+      "lattice",
+      "trellis",
+      "teal",
+      "gold"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-03.jpg",
+    "name": "Tumbling blocks",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "cubes",
+      "blocks",
+      "3d",
+      "geometric"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-04.jpg",
+    "name": "Rattan cane",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "rattan",
+      "cane",
+      "webbing",
+      "woven",
+      "natural"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-05.jpg",
+    "name": "Damask",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "damask",
+      "floral",
+      "classic",
+      "burgundy",
+      "luxury"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-06.jpg",
+    "name": "Azulejo tiles",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "azulejo",
+      "portuguese",
+      "tiles",
+      "blue",
+      "ceramic"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-07.jpg",
+    "name": "Basket weave",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "basket",
+      "weave",
+      "woven",
+      "brown"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-08.jpg",
+    "name": "Leopard spots",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "leopard",
+      "animal",
+      "print",
+      "spots"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-09.jpg",
+    "name": "Asanoha",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "asanoha",
+      "japanese",
+      "star",
+      "hemp",
+      "leaf",
+      "indigo"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-10.jpg",
+    "name": "Palm leaves",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "palm",
+      "leaves",
+      "tropical",
+      "jungle",
+      "green"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-11.jpg",
+    "name": "Greek key",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "greek",
+      "key",
+      "meander",
+      "gold",
+      "navy",
+      "classic"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-12.jpg",
+    "name": "Ikat diamonds",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "ikat",
+      "diamonds",
+      "boho",
+      "ethnic"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-13.jpg",
+    "name": "Zebra stripes",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "zebra",
+      "animal",
+      "print",
+      "stripes",
+      "black",
+      "white"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-14.jpg",
+    "name": "Argyle",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "argyle",
+      "diamonds",
+      "knit",
+      "classic"
+    ],
+    "category": "Backgrounds: Patterns"
+  },
+  {
+    "file": "bg-pattern-15.jpg",
+    "name": "Shippo circles",
+    "tags": [
+      "background",
+      "texture",
+      "pattern",
+      "shippo",
+      "japanese",
+      "circles",
+      "overlapping"
+    ],
+    "category": "Backgrounds: Patterns"
+  }
+]

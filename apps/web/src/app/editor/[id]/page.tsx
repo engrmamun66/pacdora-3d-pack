@@ -10,6 +10,7 @@ import { EditorSkeleton } from "@/components/editor/editor-skeleton";
 import { IMPORTED_GENERATOR_ID, type WindowSpec } from "@packaging/dieline-engine";
 import { loadImportedSource } from "@/server/imported-templates";
 import { readViewSettings } from "@/lib/view-settings";
+import { firstSetsFirst } from "@/lib/artwork-meta";
 import { getWatermark } from "@/server/site-settings";
 import { listLayouts } from "@/server/layouts";
 import { ensureLinks } from "@/server/portal";
@@ -38,7 +39,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
   const library = await db.artworkItem.findMany({
     orderBy: [{ category: "asc" }, { createdAt: "desc" }],
     select: { id: true, name: true, tags: true, category: true },
-    take: 1000,
+    take: 2000,
   });
   const favorites = await db.artworkFavorite.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, select: { artworkId: true } });
   const imported = project.doc.template.generatorId === IMPORTED_GENERATOR_ID ? await loadImportedSource(project.doc.template.presetId) : null;
@@ -68,7 +69,7 @@ async function EditorView({ params, searchParams }: { params: PageProps<"/editor
       windows={(project.doc.windows ?? []) as WindowSpec[]}
       artwork={project.doc.artwork}
       assets={assets}
-      library={library}
+      library={firstSetsFirst(library, (l) => l.category)}
       favoriteIds={favorites.map((f) => f.artworkId)}
       threeD={project.doc.threeD}
       material={project.doc.template.material?.typeId ?? null}

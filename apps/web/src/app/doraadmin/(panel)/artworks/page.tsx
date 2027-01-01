@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LayoutGrid, List } from "lucide-react";
 import { PageHeader } from "@/components/admin/page-header";
 import { AddArtworkButton, ArtworkGrid } from "@/components/admin/artwork-manager";
+import { firstSetsFirst } from "@/lib/artwork-meta";
 import { db } from "@/server/db";
 import { requireSuperAdmin } from "@/server/admin";
 
@@ -26,7 +27,7 @@ export default async function ArtworksPage({ searchParams }: PageProps<"/doraadm
     }),
     db.artworkItem.groupBy({ by: ["category"], _count: { _all: true }, orderBy: { category: "asc" } }),
   ]);
-  const categories = groups.filter((g) => g.category).map((g) => ({ name: g.category, count: g._count._all }));
+  const categories = firstSetsFirst(groups.filter((g) => g.category), (g) => g.category).map((g) => ({ name: g.category, count: g._count._all }));
   const total = groups.reduce((n, g) => n + g._count._all, 0);
   /** A link to this page with some filters changed; the gallery is the default view, so it is not written in the URL. */
   const href = (c: string, v: "gallery" | "list" = view) => {

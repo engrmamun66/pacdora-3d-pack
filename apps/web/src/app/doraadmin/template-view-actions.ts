@@ -6,7 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { FoldSetup, WindowSpec } from "@packaging/dieline-engine";
 import { getPreset } from "@packaging/dieline-engine";
 import type { FlatDielineData, SheetPiece } from "@packaging/svg-import";
-import { isBackgroundCategory } from "@/lib/artwork-meta";
+import { firstSetsFirst, isBackgroundCategory } from "@/lib/artwork-meta";
 import { readViewSettings, viewSettingsSchema, type ViewSettings } from "@/lib/view-settings";
 import { artworkFitSchema, productImages, type ArtworkFit, type ProductImage } from "@/lib/product-images";
 import { readTemplateWindows } from "@/lib/template-windows";
@@ -51,7 +51,7 @@ export async function loadArtworkChoices(): Promise<ArtworkChoice[]> {
   await requireSuperAdmin();
   const rows = await db.artworkItem.findMany({ orderBy: [{ category: "asc" }, { createdAt: "desc" }], select: { id: true, name: true, category: true }, take: 2000 });
   const [covers, others] = [rows.filter((r) => isBackgroundCategory(r.category)), rows.filter((r) => !isBackgroundCategory(r.category))];
-  return [...covers, ...others];
+  return [...firstSetsFirst(covers, (r) => r.category), ...others];
 }
 
 /** Remember the artwork the product images of a template are made with (null = the plain board); it starts at its normal size, in the middle. Clients' projects are not touched. */
