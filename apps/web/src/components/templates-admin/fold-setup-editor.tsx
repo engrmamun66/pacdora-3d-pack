@@ -128,6 +128,9 @@ const centroid = (poly: readonly number[]): [number, number] => {
   return [x / n, y / n];
 };
 
+/** A link-like button at the end of the message beside the tools menu: Cancel, Done. */
+const hintLink = "shrink-0 font-medium underline underline-offset-2 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50 rounded-sm";
+
 /**
  * The admin's 3D fold screen for an imported dieline: pick the panels, say which one stays
  * flat, and for every fold line its order, direction and angle, with a live 3D preview.
@@ -1054,6 +1057,28 @@ export function FoldSetupEditor({
               {onEditLines ? <DropdownMenuItem onClick={onEditLines}><Pencil aria-hidden /> Edit fold lines</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu>
+          {/* What the tool waits for, beside the menu, and a link to stop it: no need to know the Esc key (it still works). */}
+          {tool ? (
+            <p role="status" className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm" title={tool === "move" ? "Move parts: drag a part of the dieline to its place on the sheet. After saving it lies there everywhere, also for clients; the box itself stays the same. The arrow keys move the part you clicked by 1 mm, with Shift by 10 mm. Undo takes a move back, Esc stops." : undefined}>
+              <span>
+                {tool === "move"
+                  ? "Move parts: drag a part of the dieline to its place on the sheet. The arrow keys move the part you clicked by 1 mm, with Shift by 10 mm."
+                  : tool === "merge"
+                    ? "Merge: click the fold line (the numbered dot) between two panels to join them into one."
+                    : cutFrom
+                      ? "Split: now click a second point. The cut runs through both points, from one edge of the panel to the other (nearly straight cuts snap to horizontal or vertical)."
+                      : "Split: click a point inside the panel you want to cut."}
+              </span>
+              {cutFrom ? <button type="button" className={hintLink} onClick={() => { setCutFrom(null); setCutTo(null); }}>Start again</button> : null}
+              <button type="button" className={hintLink} onClick={() => pickTool(tool)}>{tool === "move" ? "Done" : "Cancel"}</button>
+            </p>
+          ) : null}
+          {pick ? (
+            <p ref={pickHint} role="status" className="flex min-w-0 scroll-mt-20 flex-wrap items-baseline gap-x-2 text-sm">
+              <span>Click the panel {pieceNameOf(fold, pick.rootId)} goes to, on the drawing or on the 3D box.</span>
+              <button type="button" className={hintLink} onClick={() => setPick(null)}>Cancel</button>
+            </p>
+          ) : null}
           {boards ? <p className="text-sm text-muted-foreground">{fold === boards.automatic ? "Worked out automatically. Any change here makes it your own setup." : "Set up by hand. “Use automatic” in the menu goes back."}</p> : null}
           {onWindows ? (
             <Button type="button" variant="dark" size="sm" className="ml-auto" disabled={!geo.geo} title={geo.geo ? "Cut window holes that new projects start with" : "Set up the 3D fold first"} onClick={() => setWindowsOpen(true)}>
@@ -1063,20 +1088,6 @@ export function FoldSetupEditor({
         </div>
       </div>
 
-      {tool ? (
-        <p role="status" className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-          {tool === "move"
-            ? "Move parts: drag a part of the dieline to its place on the sheet. After saving it lies there everywhere, also for clients; the box itself stays the same. The arrow keys move the part you clicked by 1 mm, with Shift by 10 mm. Undo takes a move back, Esc stops."
-            : tool === "merge"
-            ? "Merge: click the fold line (the numbered dot) between two panels to join them into one. Esc to stop."
-            : cutFrom
-              ? "Split: now click a second point. The cut runs through both points, from one edge of the panel to the other (nearly straight cuts snap to horizontal or vertical). Esc to start again."
-              : "Split: click a point inside the panel you want to cut. Esc to stop."}
-        </p>
-      ) : null}
-      {pick ? (
-        <p ref={pickHint} role="status" className="scroll-mt-20 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">Click the panel {pieceNameOf(fold, pick.rootId)} goes to, on the drawing or on the 3D box. Esc to stop.</p>
-      ) : null}
       {windowResult && windowResult.problems.length > 0 ? (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {windowResult.problems.length === 1 ? "A window hole does not fit" : `${windowResult.problems.length} window holes do not fit`} the dieline: {windowResult.problems[0]!.message} Open Window holes and move or delete {windowResult.problems.length === 1 ? "it" : "them"}; saving is blocked until then.
