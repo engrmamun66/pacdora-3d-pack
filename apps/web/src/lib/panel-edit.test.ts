@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateFoldSetup, type FoldSetup } from "@packaging/dieline-engine";
-import { mergePanels, splitPanel } from "./panel-edit";
+import { emptyAreaAt, fillEmptyPanel, mergePanels, splitPanel } from "./panel-edit";
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [x0, y0, x1, y0, x1, y1, x0, y1];
 const area = (poly: readonly number[]) => {
@@ -129,5 +129,63 @@ describe("splitPanel", () => {
     expect(back.setup!.panels.map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
     expect(area(back.setup!.panels[1]!.polygon)).toBeCloseTo(5000, 6);
     expect(back.setup!.hinges.map((h) => `${h.parentId}>${h.childId}:${h.order}`)).toEqual(["p1>p2:1", "p2>p3:2"]);
+  });
+});
+
+describe("fillEmptyPanel", () => {
+  /**
+   * A body (p1 base, with p2 above it) and a lid piece (p3 base, with p4 beside it), with an empty strip between them:
+   *   p2 y -50..0, p1 y 0..100 (x 0..100); strip y 100..140; p3 y 140..240; p4 x 100..150, y 140..240; p5 (left flap of p1) x -40..0, y 0..140, p6 (right flap of p1) x 100..140, y 0..140.
+   */
+  const sheet = (): FoldSetup => ({
+    rootId: "p1",
+    panels: [
+      panel("p1", rect(0, 0, 100, 100)),
+      panel("p2", rect(0, -50, 100, 0)),
+      panel("p5", rect(-40, 0, 0, 140)),
+      panel("p6", rect(100, 0, 140, 140)),
+      panel("p3", rect(0, 140, 100, 240)),
+      panel("p4", rect(100, 140, 150, 240)),
+    ],
+    hinges: [
+      { id: "h1", parentId: "p1", childId: "p2", line: [0, 0, 100, 0], angleDeg: 90, order: 1 },
+      { id: "h3", parentId: "p1", childId: "p5", line: [0, 0, 0, 100], angleDeg: 90, order: 1 },
+      { id: "h4", parentId: "p1", childId: "p6", line: [100, 0, 100, 100], angleDeg: 90, order: 1 },
+      { id: "h2", parentId: "p3", childId: "p4", line: [100, 140, 100, 240], angleDeg: 90, order: 1 },
+    ],
+    parts: [{ rootId: "p3", placement: { mode: "open", openDeg: 30 } }],
+  });
+  const creases = [{ pts: [0, 100, 100, 100] }, { pts: [0, 140, 100, 140] }];
+
+  it("makes a panel of the empty strip and joins the two pieces into one", () => {
+    const r = fillEmptyPanel(sheet(), creases, [50, 120]);
+    expect(r.error).toBeUndefined();
+    const s = r.setup!;
+    expect(s.panels.map((p) => p.id)).toContain("p7");
+    const added = s.panels.find((p) => p.id === "p7")!;
+    expect(area(added.polygon)).toBeCloseTo(100 * 40, 6);
+    expect(added.label).toBe("Panel 7");
+    expect(s.parts ?? []).toHaveLength(0);
+    expect(s.groundId).toBe("p1"); // it keeps resting on the base of the main body
+    expect(s.hinges.find((h) => h.childId === "p7")).toMatchObject({ parentId: "p1", angleDeg: 90 });
+    expect(s.hinges.find((h) => h.parentId === "p7")).toMatchObject({ childId: "p3", angleDeg: 90 });
+    // What hung off the lid now folds after the two new lines.
+    const lid = s.hinges.find((h) => h.childId === "p4")!;
+    expect(lid.order).toBeGreaterThan(s.hinges.find((h) => h.childId === "p3")!.order);
+    expect(validateFoldSetup(s)).toEqual([]);
+  });
+
+  it("gives an error when no fold line runs along the edges", () => {
+    expect(fillEmptyPanel(sheet(), [], [50, 120]).error).toMatch(/fold line/i);
+  });
+
+  it("says so when the point is on a panel, or the empty place is open to the outside or not square", () => {
+    expect(fillEmptyPanel(sheet(), creases, [50, 50]).error).toMatch(/on a panel/);
+    expect(fillEmptyPanel(sheet(), creases, [500, 500]).error).toMatch(/outside/);
+    expect(emptyAreaAt(sheet(), [120, 120]).error).toBeDefined();
+  });
+
+  it("finds the empty strip as a rectangle", () => {
+    expect(emptyAreaAt(sheet(), [50, 120]).area).toEqual({ x0: 0, y0: 100, x1: 100, y1: 140 });
   });
 });

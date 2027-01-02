@@ -1,10 +1,11 @@
 import { validateFoldSetup, type FoldHingeSpec, type FoldPanelSpec, type FoldSetup } from "@packaging/dieline-engine";
-import { compactOrders } from "./fold-edit";
+import { compactOrders, pieceOf, rootAt, rootsOf } from "./fold-edit";
 
 /**
  * Hand edits of the panels of an imported dieline, for the sheets the automatic detection gets wrong:
  *  - mergePanels: two panels joined by a fold line become one panel (the fold line goes away);
- *  - splitPanel: a panel is cut by a straight line into two panels joined by a new fold line.
+ *  - splitPanel: a panel is cut by a straight line into two panels joined by a new fold line;
+ *  - fillEmptyPanel: a square empty area between panels, where the detection found no panel, becomes a panel.
  * Pure functions: each returns the new setup, or an `error` in plain words (the setup is then untouched).
  */
 
@@ -371,4 +372,180 @@ export function splitPanel(setup: FoldSetup, panelId: string, a: Pt, b: Pt): Pan
   const panels = setup.panels.map((x) => (x.id === panelId ? kept : x));
   panels.splice(at + 1, 0, added);
   return check(compactOrders({ ...setup, panels, hinges: [...hinges, hingeNew] }));
+}
+
+/* ---------- fill an empty area ---------- */
+
+/** The four ways a ray can run from a point: x or y is the axis it runs along, sign its direction. */
+const SIDES = ["top", "bottom", "left", "right"] as const;
+type Side = (typeof SIDES)[number];
+/** An area of the sheet no panel covers, as a rectangle x0..x1, y0..y1 (mm). */
+export interface EmptyArea {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+/** Smallest side (mm) of an area that can become a panel, and the part of an area's sides panels must border. */
+const MIN_SIDE = 1;
+const BORDERED = 0.9;
+/** The area of a panel inside a rectangle, mm2 (the panel is clipped by the four sides in turn). */
+function areaInside(poly: readonly Pt[], r: EmptyArea): number {
+  let cur = [...poly];
+  const clip = (keep: (p: Pt) => boolean, cut: (a: Pt, b: Pt) => Pt) => {
+    const out: Pt[] = [];
+    for (let i = 0; i < cur.length; i++) {
+      const a = cur[i]!;
+      const b = cur[(i + 1) % cur.length]!;
+      if (keep(a)) out.push(a);
+      if (keep(a) !== keep(b)) out.push(cut(a, b));
+    }
+    cur = out;
+  };
+  clip((p) => p[0] >= r.x0, (a, b) => [r.x0, a[1] + ((b[1] - a[1]) * (r.x0 - a[0])) / (b[0] - a[0])]);
+  clip((p) => p[0] <= r.x1, (a, b) => [r.x1, a[1] + ((b[1] - a[1]) * (r.x1 - a[0])) / (b[0] - a[0])]);
+  clip((p) => p[1] >= r.y0, (a, b) => [a[0] + ((b[0] - a[0]) * (r.y0 - a[1])) / (b[1] - a[1]), r.y0]);
+  clip((p) => p[1] <= r.y1, (a, b) => [a[0] + ((b[0] - a[0]) * (r.y1 - a[1])) / (b[1] - a[1]), r.y1]);
+  return cur.length < 3 ? 0 : Math.abs(signedArea(cur));
+}
+
+/** The side of an area as a segment, and the position along it of a point (0 at the start). */
+function sideOf(r: EmptyArea, side: Side): { a: Pt; b: Pt } {
+  return side === "top" ? { a: [r.x0, r.y0], b: [r.x1, r.y0] } : side === "bottom" ? { a: [r.x0, r.y1], b: [r.x1, r.y1] } : side === "left" ? { a: [r.x0, r.y0], b: [r.x0, r.y1] } : { a: [r.x1, r.y0], b: [r.x1, r.y1] };
+}
+
+/** The parts (from, to, in mm along the side) of an axis-parallel side that lie along segments `segs`, within the hinge tolerance. */
+function alongSide(side: { a: Pt; b: Pt }, segs: readonly (readonly [Pt, Pt])[]): [number, number][] {
+  const horizontal = side.a[1] === side.b[1];
+  const i = horizontal ? 0 : 1; // the axis it runs along
+  const o = horizontal ? 1 : 0; // the other one
+  const out: [number, number][] = [];
+  for (const [p, q] of segs) {
+    if (Math.abs(p[o] - side.a[o]) > TOL || Math.abs(q[o] - side.a[o]) > TOL) continue;
+    const from = Math.max(Math.min(p[i], q[i]), side.a[i]);
+    const to = Math.min(Math.max(p[i], q[i]), side.b[i]);
+    if (to - from > TOL) out.push([from - side.a[i], to - side.a[i]]);
+  }
+  return out;
+}
+const unionLength = (spans: readonly [number, number][]) => {
+  let total = 0;
+  let end = -Infinity;
+  for (const [from, to] of [...spans].sort((x, y) => x[0] - y[0])) {
+    if (to <= end) continue;
+    total += to - Math.max(from, end);
+    end = to;
+  }
+  return total;
+};
+const edgesOf = (poly: readonly Pt[]): [Pt, Pt][] => poly.map((p, i) => [p, poly[(i + 1) % poly.length]!] as [Pt, Pt]);
+
+/**
+ * The empty area around a point of the sheet: a rectangle, found by going from the point to the first panel edge to the left, right, up
+ * and down. It counts only if no panel reaches into it and panels border most of all four sides, so an area that is open to the
+ * outside of the sheet, or is not square, gives `error` in plain words.
+ */
+export function emptyAreaAt(setup: FoldSetup, at: Pt): { area: EmptyArea; error?: undefined } | { area?: undefined; error: string } {
+  if (panelAt(setup, at)) return { error: "That place is on a panel already. Click an empty place between panels." };
+  const polys = setup.panels.map((p) => toPts(p.polygon));
+  let x0 = -Infinity;
+  let x1 = Infinity;
+  let y0 = -Infinity;
+  let y1 = Infinity;
+  for (const poly of polys) {
+    for (const [a, b] of edgesOf(poly)) {
+      if (a[1] > at[1] !== b[1] > at[1]) {
+        const x = a[0] + ((at[1] - a[1]) * (b[0] - a[0])) / (b[1] - a[1]);
+        if (x <= at[0]) x0 = Math.max(x0, x);
+        else x1 = Math.min(x1, x);
+      }
+      if (a[0] > at[0] !== b[0] > at[0]) {
+        const y = a[1] + ((at[0] - a[0]) * (b[1] - a[1])) / (b[0] - a[0]);
+        if (y <= at[1]) y0 = Math.max(y0, y);
+        else y1 = Math.min(y1, y);
+      }
+    }
+  }
+  if (![x0, x1, y0, y1].every(Number.isFinite)) return { error: "This empty place is open to the outside of the sheet. It needs a panel on all four sides to be filled." };
+  const area: EmptyArea = { x0, y0, x1, y1 };
+  if (x1 - x0 < MIN_SIDE || y1 - y0 < MIN_SIDE) return { error: "This empty place is too narrow to be a panel." };
+  const intruder = polys.some((poly) => areaInside(poly, area) > MIN_AREA);
+  const edges = polys.flatMap(edgesOf);
+  const covered = SIDES.every((side) => {
+    const s = sideOf(area, side);
+    return unionLength(alongSide(s, edges)) >= BORDERED * Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+  });
+  if (intruder || !covered) return { error: "This empty place is not square: a panel or a slanted edge gets in the way. Only an empty area with straight, square sides can be filled in." };
+  return { area };
+}
+
+/**
+ * Make a panel of the empty area around `at` (see `emptyAreaAt`). It is joined by fold lines to the panels next to it, where a fold line
+ * (`creases`, in the sheet's millimetres) runs along their shared edge: to the one nearest the main base it hangs by a fold of 90 degrees,
+ * and a panel of another piece next to it, on a fold line too, now hangs off the new panel, so the two pieces become one.
+ */
+export function fillEmptyPanel(setup: FoldSetup, creases: readonly { readonly pts: readonly number[]; readonly closed?: boolean }[], at: Pt): PanelEdit {
+  const found = emptyAreaAt(setup, at);
+  if (found.error !== undefined) return { error: found.error };
+  const area = found.area;
+
+  const segs: [Pt, Pt][] = creases.flatMap((c) => (c.closed ? edgesOf(toPts(c.pts)) : edgesOf(toPts(c.pts)).slice(0, -1)));
+  const candidates: { panelId: string; line: [number, number, number, number]; length: number }[] = [];
+  for (const side of SIDES) {
+    const s = sideOf(area, side);
+    const run = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+    const fold = alongSide(s, segs);
+    for (const panel of setup.panels) {
+      const shared = alongSide(s, edgesOf(toPts(panel.polygon)));
+      // Only the stretch where a fold line lies along the shared edge is a hinge.
+      const hinge = shared.flatMap(([from, to]) => fold.map(([f, t]): [number, number] => [Math.max(from, f), Math.min(to, t)])).filter(([from, to]) => to - from > MIN_CUT);
+      if (hinge.length === 0) continue;
+      const from = Math.min(...hinge.map((h) => h[0]));
+      const to = Math.max(...hinge.map((h) => h[1]));
+      const k = run === 0 ? 0 : 1 / run;
+      const line: [number, number, number, number] = [s.a[0] + (s.b[0] - s.a[0]) * from * k, s.a[1] + (s.b[1] - s.a[1]) * from * k, s.a[0] + (s.b[0] - s.a[0]) * to * k, s.a[1] + (s.b[1] - s.a[1]) * to * k];
+      candidates.push({ panelId: panel.id, line, length: to - from });
+    }
+  }
+  if (candidates.length === 0) return { error: "No fold line runs along the edges of this empty place, so it cannot be joined to a panel. Draw the fold lines first (Edit fold lines in the menu)." };
+
+  const newId = `p${Math.max(0, ...setup.panels.map((x) => idNumber(x.id, "p"))) + 1}`;
+  const labelNumber = Math.max(0, ...setup.panels.map((x) => Number(/^Panel (\d+)$/.exec(x.label)?.[1] ?? 0))) + 1;
+  let hingeNumber = Math.max(0, ...setup.hinges.map((x) => idNumber(x.id, "h")));
+  const added: FoldPanelSpec = { id: newId, label: `Panel ${labelNumber}`, role: "body", printable: true, polygon: [area.x0, area.y0, area.x1, area.y0, area.x1, area.y1, area.x0, area.y1] };
+
+  // The one nearest the main base (then the longest fold) is the parent; every other piece next to a fold line is joined to it.
+  const ranked = [...candidates].sort((a, b) => pieceOf(setup, a.panelId) - pieceOf(setup, b.panelId) || b.length - a.length);
+  const first = ranked[0]!;
+  const parentHinge = setup.hinges.find((h) => h.childId === first.panelId);
+  const order = (parentHinge?.order ?? 0) + 1;
+  let cur: FoldSetup = { ...setup, panels: [...setup.panels.slice(0, setup.panels.findIndex((x) => x.id === first.panelId) + 1), added, ...setup.panels.slice(setup.panels.findIndex((x) => x.id === first.panelId) + 1)] };
+  const hinge = (parentId: string, childId: string, line: [number, number, number, number], at: number): FoldHingeSpec => ({ id: `h${++hingeNumber}`, parentId, childId, line, angleDeg: 90, order: at });
+  cur = { ...cur, hinges: [...cur.hinges, hinge(first.panelId, newId, first.line, order)] };
+  for (const c of ranked.slice(1)) {
+    if (pieceOf(cur, c.panelId) === pieceOf(cur, newId)) continue; // a loop: this side stays a plain edge
+    cur = rootAt(cur, c.panelId);
+    if (!rootsOf(cur).includes(c.panelId) || c.panelId === cur.rootId) continue;
+    const foldAt = order + 1;
+    // What hangs off the joined panel folds after the new fold line.
+    const below = new Set<string>([c.panelId]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const h of cur.hinges) if (below.has(h.parentId) && !below.has(h.childId)) {
+        below.add(h.childId);
+        grew = true;
+      }
+    }
+    const main = pieceOf(cur, newId);
+    const home = rootsOf(cur)[main]!;
+    cur = {
+      ...cur,
+      hinges: [...cur.hinges.map((h) => (below.has(h.parentId) ? { ...h, order: h.order + foldAt, ...(h.earlier ? { earlier: h.earlier.map((f) => ({ ...f, order: f.order + foldAt })) } : {}) } : h)), hinge(newId, c.panelId, c.line, foldAt)],
+      // The joined panel is not the base of a piece any more; a piece placed against it is placed against the piece it is in now.
+      parts: (cur.parts ?? []).filter((q) => q.rootId !== c.panelId).map((q) => (q.placement?.relativeTo === c.panelId ? { ...q, placement: { ...q.placement, relativeTo: home } } : q)),
+    };
+  }
+  // With extra pieces the box rests on the base of the main body; as one piece it would be left to the automatic choice, which may stand it on a wall.
+  if ((setup.parts?.length ?? 0) > (cur.parts?.length ?? 0) && cur.groundId === undefined) cur = { ...cur, groundId: cur.rootId };
+  return check(compactOrders(cur));
 }

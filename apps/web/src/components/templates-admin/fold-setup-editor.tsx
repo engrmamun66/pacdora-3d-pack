@@ -1,7 +1,7 @@
 "use client";
 
 import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AppWindow, ArrowDownToLine, Check, ListOrdered, Menu, Merge, Minus, Move, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
+import { AppWindow, ArrowDownToLine, Check, ListOrdered, Menu, Merge, Minus, Move, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, SquarePlus, Undo2, Wand2, X } from "lucide-react";
 import { applyWindows, canMovePieces, createImportedGenerator, detectFoldSetup, hasPieceMoves, MAX_LIFT_MM, movePiece, pieceBoxes, placeLines, unmovePieces, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type PieceMove, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
@@ -11,7 +11,7 @@ import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-
 import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setLift, setMainName, setTurnWhileFolding, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
 import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, letMove, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setStillShift, setTarget, shiftPart, stillShift, takePlace } from "@/lib/assembly-edit";
 import { BOARD_ROOM, carryWindows, dragStep, PIECE_ROOM, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
-import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
+import { cutPreview, emptyAreaAt, fillEmptyPanel, mergePanels, panelAt, splitPanel, type EmptyArea, type PanelEdit } from "@/lib/panel-edit";
 import { rigidStops, type RigidBox } from "@/lib/rigid-box";
 import { notify } from "@/lib/notify";
 import { ConstructionEditor, PieceLinksEditor } from "./construction-editor";
@@ -194,7 +194,9 @@ export function FoldSetupEditor({
   const [sortHover, setSortHover] = useState<string | null>(null);
   // Hand tools for the panels: "merge" (click a fold line to join the two panels it separates) and "split" (two clicks draw a cut across a panel).
   // And "move", next to the zoom buttons: a whole piece (a lid, a tray) is dragged to another place on the sheet.
-  const [tool, setTool] = useState<"merge" | "split" | "move" | null>(null);
+  const [tool, setTool] = useState<"merge" | "split" | "fill" | "move" | null>(null);
+  // Fill tool: the empty area under the pointer, shown before it is clicked.
+  const [fillHover, setFillHover] = useState<EmptyArea | null>(null);
   const [cutFrom, setCutFrom] = useState<[number, number] | null>(null);
   const [cutTo, setCutTo] = useState<[number, number] | null>(null);
   const [mergeHover, setMergeHover] = useState<string | null>(null);
@@ -902,12 +904,14 @@ export function FoldSetupEditor({
     onChange(r.setup);
     setSel(null);
     setMergeHover(null);
+    setFillHover(null);
     setCutFrom(null);
     setCutTo(null);
     notify.success(done);
     return true;
   };
-  const pickTool = (t: "merge" | "split" | "move") => {
+  const pickTool = (t: "merge" | "split" | "fill" | "move") => {
+    setFillHover(null);
     setTool((cur) => (cur === t ? null : t));
     setPick(null);
     setCutFrom(null);
@@ -924,6 +928,11 @@ export function FoldSetupEditor({
     pickTool("move");
   };
   const onSheetClick = (e: React.MouseEvent) => {
+    if (tool === "fill") {
+      const at = toSheet(e);
+      if (at) applyEdit(fillEmptyPanel(fold, lines.crease, at), "Panel made from the empty place. Set its fold angle in the list below.");
+      return;
+    }
     if (tool !== "split") return setSel(null);
     const at = toSheet(e);
     if (!at) return;
@@ -1048,6 +1057,7 @@ export function FoldSetupEditor({
             <DropdownMenuContent align="start" className="w-60">
               {boards ? null : <><DropdownMenuItem disabled={stale} onClick={() => pickTool("merge")}><Merge aria-hidden /> Merge panels{tool === "merge" ? <Check className="ml-auto" aria-label="On" /> : null}</DropdownMenuItem>
               <DropdownMenuItem disabled={stale} onClick={() => pickTool("split")}><Scissors aria-hidden /> Split panel{tool === "split" ? <Check className="ml-auto" aria-label="On" /> : null}</DropdownMenuItem>
+              <DropdownMenuItem disabled={stale} onClick={() => pickTool("fill")}><SquarePlus aria-hidden /> Fill empty panel{tool === "fill" ? <Check className="ml-auto" aria-label="On" /> : null}</DropdownMenuItem>
               <DropdownMenuSeparator /></>}
               <DropdownMenuItem disabled={history.past.length === 0} aria-keyshortcuts="Control+Z Meta+Z" onClick={undoEdit}><Undo2 aria-hidden /> Undo<DropdownMenuShortcut>Ctrl Z</DropdownMenuShortcut></DropdownMenuItem>
               <DropdownMenuItem disabled={history.future.length === 0} aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" onClick={redoEdit}><Redo2 aria-hidden /> Redo<DropdownMenuShortcut>Ctrl Y</DropdownMenuShortcut></DropdownMenuItem>
@@ -1065,7 +1075,9 @@ export function FoldSetupEditor({
                   ? "Move parts: drag a part of the dieline to its place on the sheet. The arrow keys move the part you clicked by 1 mm, with Shift by 10 mm."
                   : tool === "merge"
                     ? "Merge: click the fold line (the numbered dot) between two panels to join them into one."
-                    : cutFrom
+                    : tool === "fill"
+                      ? "Fill empty panel: click the empty place between panels that should be a panel. It joins the fold lines next to it."
+                      : cutFrom
                       ? "Split: now click a second point. The cut runs through both points, from one edge of the panel to the other (nearly straight cuts snap to horizontal or vertical)."
                       : "Split: click a point inside the panel you want to cut."}
               </span>
@@ -1140,7 +1152,7 @@ export function FoldSetupEditor({
             <HelpTip label="About the colours and numbers">
               {boards ? "Each part of the box has its own colour. " : "Colours show how deep a panel is from the base. "}{oneList ? <>The <span className="text-blue-600">blue</span> number on the base of a part is the step it goes to its place in. </> : null}Numbers on the fold lines are the fold steps; a line with several numbers folds in each of those steps. <span className="text-teal-700 dark:text-teal-300">Green</span> folds inward, <span className="text-orange-600">orange</span> outward. Double click a panel to see its part and its fold in the list below.
             </HelpTip>
-            <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" ? "cursor-crosshair" : drag ? "cursor-move" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : undefined}>
+            <svg ref={sheetSvg} viewBox={`${(zoomed ?? base).x} ${(zoomed ?? base).y} ${(zoomed ?? base).w} ${(zoomed ?? base).h}`} style={{ touchAction: "none" }} className={`h-(--section-h) w-full select-none ${tool === "split" || tool === "fill" ? "cursor-crosshair" : drag ? "cursor-move" : "cursor-grab active:cursor-grabbing"}`} role="img" aria-label="Flat sheet: panels in colour, fold lines numbered by fold step. Drag with any mouse button to move." onPointerDown={startPan} onContextMenu={(e) => e.preventDefault()} onClickCapture={(e) => { if (dragged.current) { e.stopPropagation(); dragged.current = false; } }} onClick={onSheetClick} onPointerMove={tool === "split" && cutFrom ? (e) => setCutTo(toSheet(e)) : tool === "fill" ? (e) => { const at = toSheet(e); setFillHover(at ? emptyAreaAt(fold, at).area ?? null : null); } : undefined} onPointerLeave={tool === "fill" ? () => setFillHover(null) : undefined}>
               {sheet.panels.map((p) => {
                 const d = depth.get(p.id) ?? 0;
                 const on = sel?.kind === "panel" && sel.id === p.id;
@@ -1176,7 +1188,7 @@ export function FoldSetupEditor({
                       onPointerEnter={() => setHoverId(p.id)}
                       onPointerLeave={() => setHoverId((cur) => (cur === p.id ? null : cur))}
                       onClick={(e) => {
-                        if (tool === "split") return; // the click goes on to the sheet: it is a point of the cut
+                        if (tool === "split" || tool === "fill") return; // the click goes on to the sheet: it is a point of the cut, or of the empty place
                         e.stopPropagation();
                         if (tool) return;
                         if (picking) putOn(p.id);
@@ -1255,6 +1267,7 @@ export function FoldSetupEditor({
                   })}
                 </g>
               ) : null}
+              {tool === "fill" && fillHover ? <rect x={fillHover.x0} y={fillHover.y0} width={fillHover.x1 - fillHover.x0} height={fillHover.y1 - fillHover.y0} fill="#2563eb" fillOpacity={0.25} stroke="#2563eb" strokeWidth={size / 260} pointerEvents="none" /> : null}
               {cutFrom ? (
                 <g pointerEvents="none">
                   {chord ? <line x1={chord.p[0]} y1={chord.p[1]} x2={chord.q[0]} y2={chord.q[1]} stroke="#2563eb" strokeWidth={size / 200} strokeDasharray={`${size / 90} ${size / 180}`} /> : null}
