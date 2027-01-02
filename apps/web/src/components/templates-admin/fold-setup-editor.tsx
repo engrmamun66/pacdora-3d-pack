@@ -1070,7 +1070,7 @@ export function FoldSetupEditor({
                       : "Split: click a point inside the panel you want to cut."}
               </span>
               {cutFrom ? <button type="button" className={hintLink} onClick={() => { setCutFrom(null); setCutTo(null); }}>Start again</button> : null}
-              <button type="button" className={hintLink} onClick={() => pickTool(tool)}>{tool === "move" ? "Done" : "Cancel"}</button>
+              <button type="button" className={hintLink} onClick={() => (tool === "move" ? toggleMove() : pickTool(tool))}>{tool === "move" ? "Done" : "Cancel"}</button>
             </p>
           ) : null}
           {pick ? (
