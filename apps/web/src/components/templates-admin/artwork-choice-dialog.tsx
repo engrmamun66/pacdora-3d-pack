@@ -17,7 +17,8 @@ const NARROW = 368;
 /**
  * Pick one picture of the artwork library (or none). Mount it to open it: the list is loaded then. A click shows the picture on the box
  * (`onPick`) and the dialog stays open; it stands beside the 3D view (`stage`), so the box can be seen. Apply closes it and keeps the
- * picture, and so does a double click on one; everything else that closes it does not: `onClose` says which.
+ * picture, and so does a double click on one; everything else that closes it does not: `onClose` says which. Beside the 3D view its top
+ * edge is fixed, so the header, Previous and Next stay where they are when a category has few or many pictures.
  */
 export function ArtworkChoiceDialog({ current, stage, onPick, onClose }: { current: ArtworkChoice | null; stage: RefObject<HTMLElement | null>; onPick: (a: ArtworkChoice | null) => void; onClose: (apply: boolean) => void }) {
   const ref = useRef<HTMLDialogElement | null>(null);
@@ -94,7 +95,7 @@ export function ArtworkChoiceDialog({ current, stage, onPick, onClose }: { curre
       }}
       aria-labelledby="artwork-choice-title"
       style={room ? { marginLeft: room.left, width: `min(46rem, ${room.width}px)` } : undefined}
-      className={`${room ? "my-auto mr-0" : "mx-auto mt-auto mb-3 w-[min(46rem,calc(100vw-1.5rem))]"} overflow-hidden rounded-xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-transparent`}
+      className={`${room ? "mt-6 mb-auto mr-0" : "mx-auto mt-auto mb-3 w-[min(46rem,calc(100vw-1.5rem))]"} overflow-hidden rounded-xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-transparent`}
     >
       <div className={`flex flex-col ${room ? "max-h-[min(44rem,calc(100dvh-1.5rem))]" : "max-h-[50dvh]"}`}>
         <div className="flex items-center justify-between gap-3 border-b px-5 py-3">
