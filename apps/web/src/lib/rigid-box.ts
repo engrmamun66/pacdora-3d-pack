@@ -124,6 +124,7 @@ export function rigidBox(pieces: readonly PieceDrawing[], thickness = RIGID_THIC
       ...(setup.groundId && shown(setup.groundId) ? { groundId: setup.groundId } : {}),
       ...(setup.frontId && shown(setup.frontId) ? { frontId: setup.frontId } : {}),
       ...(setup.turnWhileFolding === false ? { turnWhileFolding: false } : {}),
+      ...(setup.lift ? { lift: setup.lift } : {}),
     },
     cutLoops: panels.map((p) => ({ points: p.polygon })), slitLines: [], creaseLines: [], glueAreas: [], bleedLoop: [], safeAreas: [], annotations: [], checks: [],
     cutBounds: bounds, bleedBounds: bounds,

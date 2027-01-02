@@ -8,6 +8,7 @@ import type { DielineGeometry, WatermarkSpec } from "@packaging/dieline-engine";
 import { buildCartonModel, disposeCartonModel, type CartonModel, type TextureRect } from "@packaging/model3d";
 import { cameraToView, STANDARD_VIEW, viewToCamera, type ViewSettings } from "@/lib/view-settings";
 import { type Focus, shownView, startZoom, stepBack, storedView } from "@/lib/fold-focus";
+import { restingPanels } from "@/lib/rest-panels";
 import { layoutInstances, layoutView, type LayoutSpec } from "@/lib/scene-layout";
 import { drawWatermark } from "@/lib/watermark-canvas";
 import { PLAIN_PAPER, type PaperPattern } from "@/lib/paper-patterns";
@@ -698,14 +699,25 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
    */
   const restingHeight = (obj: THREE.Object3D, whole: THREE.Box3, base = three.current?.model?.base) => {
     const panel = base ? obj.getObjectByName(base.panelId) : undefined;
-    return base && panel ? Math.max(whole.min.y, new THREE.Box3().setFromObject(panel).min.y - base.under * Math.max(obj.scale.x, obj.scale.y, obj.scale.z)) : whole.min.y;
+    if (base && panel) return Math.max(whole.min.y, new THREE.Box3().setFromObject(panel).min.y - base.under * Math.max(obj.scale.x, obj.scale.y, obj.scale.z));
+    // No panel to rest on: the lowest of the panels that are not small flaps. A corner flap that sticks out below must not hold the box up.
+    const tree = geo.foldTree;
+    const fit = restingPanels(tree.panels);
+    const flaps = new Set(tree.panels.filter((q) => !fit.has(q.id)).map((q) => q.id));
+    const childOf = new Map(tree.hinges.map((h) => [h.id, h.childId]));
+    let lowest = Infinity;
+    for (const c of obj.children[0]?.children ?? []) {
+      const id = c.name.startsWith("fold-") ? childOf.get(c.name.slice(5)) : c.name;
+      if (id === undefined || !flaps.has(id)) lowest = Math.min(lowest, new THREE.Box3().setFromObject(c).min.y);
+    }
+    return Number.isFinite(lowest) ? Math.max(whole.min.y, lowest) : whole.min.y;
   };
   /** How far one box, standing at the origin, is lifted to rest on the floor, and what auto focus then looks at. */
   const rest = (m: CartonModel): { lift: number; focus: Focus | null } => {
     m.object.updateMatrixWorld(true);
     const now = new THREE.Box3().setFromObject(m.object);
     const low = restingHeight(m.object, now, m.base);
-    const lift = Number.isFinite(low) ? FLOOR - low : m.size.y / 2 + FLOOR;
+    const lift = (Number.isFinite(low) ? FLOOR - low : m.size.y / 2 + FLOOR) + (geo.foldTree.lift ?? 0);
     const c = now.getCenter(new THREE.Vector3());
     return { lift, focus: now.isEmpty() ? null : { center: [c.x, c.y + lift - FLOOR, c.z], back: stepBack(now.getSize(new THREE.Vector3()).length(), m.size.length()) } };
   };
@@ -759,7 +771,7 @@ export const CartonView = forwardRef<CartonViewHandle, CartonViewProps>(function
       obj.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(obj);
       // A box that leans rests on its lowest corner or edge, not on its base.
-      obj.position.y += FLOOR - (it.pitchDeg || it.rollDeg ? box.min.y : restingHeight(obj, box)) + it.y * u.y;
+      obj.position.y += FLOOR - (it.pitchDeg || it.rollDeg ? box.min.y : restingHeight(obj, box)) + it.y * u.y + (geo.foldTree.lift ?? 0) * it.scale;
       obj.updateMatrixWorld(true);
       whole.union(box.setFromObject(obj));
       placed.push(obj);

@@ -1,4 +1,4 @@
-import type { Construction, FoldHingeSpec, FoldPanelSpec, FoldSetup, FoldStop, PartPlacement } from "@packaging/dieline-engine";
+import { MAX_LIFT_MM, type Construction, type FoldHingeSpec, type FoldPanelSpec, type FoldSetup, type FoldStop, type PartPlacement } from "@packaging/dieline-engine";
 
 /** Pure edits of a fold setup, used by the admin fold screen. Every function returns a new setup. */
 
@@ -444,6 +444,13 @@ export function setFront(fold: FoldSetup, panelId: string | null): FoldSetup {
   const { frontId: _old, ...rest } = fold;
   void _old;
   return panelId && fold.panels.some((p) => p.id === panelId) ? { ...rest, frontId: panelId } : rest;
+}
+
+/** How far the box stands above the floor in 3D, mm (negative = lower). 0 is the floor and is not stored. */
+export function setLift(fold: FoldSetup, mm: number): FoldSetup {
+  const { lift: _old, ...rest } = fold;
+  void _old;
+  return Number.isFinite(mm) && mm !== 0 ? { ...rest, lift: Math.min(MAX_LIFT_MM, Math.max(-MAX_LIFT_MM, mm)) } : rest;
 }
 
 /** Whether the box may turn about the vertical while it folds; on is the default and is not stored. */

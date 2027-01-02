@@ -163,6 +163,8 @@ export interface FoldTree {
    * of a box. Absent = automatic (the sheet's own up direction, or the main base with extra parts).
    */
   readonly groundId?: string;
+  /** How far (mm) the box stands above the floor in 3D; negative = it sinks into it. Absent = it rests on the floor. */
+  readonly lift?: number;
   /**
    * The panel that faces the viewer in 3D when the box is closed (its printed side to the front). The model is
    * turned about the vertical for it, so what lies on the ground stays there. Absent = as the ground panel leaves it.

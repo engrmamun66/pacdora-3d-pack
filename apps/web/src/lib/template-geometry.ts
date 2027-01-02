@@ -79,6 +79,8 @@ const foldSchema = z.object({
   groundId: z.string().min(1).max(40).optional(),
   /** The panel facing the viewer in 3D; absent = automatic. */
   frontId: z.string().min(1).max(40).optional(),
+  /** How far (mm) the box stands above the floor in 3D; absent = on the floor. */
+  lift: z.number().finite().min(-1000).max(1000).optional(),
   /** false = the bottom lies still while the box folds; absent = the box may turn. */
   turnWhileFolding: z.boolean().optional(),
   parts: z

@@ -2,13 +2,13 @@
 
 import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppWindow, ArrowDownToLine, Check, ListOrdered, Menu, Merge, Minus, Move, Pencil, Play, Plus, Redo2, RotateCcw, Scissors, Undo2, Wand2, X } from "lucide-react";
-import { applyWindows, canMovePieces, createImportedGenerator, detectFoldSetup, hasPieceMoves, movePiece, pieceBoxes, placeLines, unmovePieces, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type PieceMove, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
+import { applyWindows, canMovePieces, createImportedGenerator, detectFoldSetup, hasPieceMoves, MAX_LIFT_MM, movePiece, pieceBoxes, placeLines, unmovePieces, THICKNESS_RANGE, validateFoldSetup, type DielineGeometry, type FlatDieline, type FoldRing, type FoldSetup, type PanelRole, type PieceMove, type WindowSpec, partFits, type WatermarkSpec } from "@packaging/dieline-engine";
 import { frontTurnDeg, modelTurnDeg, turnsWhileFolding } from "@packaging/model3d";
 import type { FlatDielineData } from "@packaging/svg-import";
 import { Toggle } from "@/components/admin/pages/fields";
 import { Button } from "@/components/ui/button";
 import { CartonView, type CartonViewHandle } from "@/components/viewer3d/carton-view";
-import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setMainName, setTurnWhileFolding, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
+import { applyFoldSteps, depthOf, makeBase, moveHinge, pieceMap, pieceNameOf, pieceOf, rootsOf, setFront, setGround, setLift, setMainName, setTurnWhileFolding, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "@/lib/fold-edit";
 import { applyAssemblySteps, assemblyQueue, assemblySteps, goes, isHidden, letMove, makeMainPiece, moveFoldRow, moveKey, partsOn, seatOf, setBase, setLevel, setMainPart, setSeatStep, setStillShift, setTarget, shiftPart, stillShift, takePlace } from "@/lib/assembly-edit";
 import { BOARD_ROOM, carryWindows, dragStep, PIECE_ROOM, pieceGaps, startOnSheet, type DragStep } from "@/lib/piece-drag";
 import { cutPreview, mergePanels, panelAt, splitPanel, type PanelEdit } from "@/lib/panel-edit";
@@ -19,7 +19,7 @@ import { HelpTip, InfoTip } from "./help-tip";
 import { PiecesEditor } from "./pieces-editor";
 import { HingeList } from "./hinge-list";
 import { FoldRowPanel } from "./fold-row-panel";
-import { GoesTo, PartPlacePanel } from "./part-place-panel";
+import { GoesTo, PartPlacePanel, Shift } from "./part-place-panel";
 import { StillPlacePanel } from "./still-place-panel";
 import { FoldSeamsDialog } from "./fold-seams-dialog";
 import { PanelKindHelp } from "./panel-kind-help";
@@ -1345,10 +1345,17 @@ export function FoldSetupEditor({
                 Show Labels
               </label>
             </div>
-            {boards ? null : <div className="flex items-center gap-1.5 border-t bg-background px-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t bg-background px-3 py-2">
+              {boards ? null : <span className="flex items-center gap-1.5">
               <Toggle label="Turn while folding" on={fold.turnWhileFolding !== false} disabled={!canTurn} onChange={(on) => onChange(setTurnWhileFolding(fold, on))} hint={canTurn ? undefined : fold.groundId ? "No effect: the bottom of this box does not turn while it folds." : "No effect: no panel is set as bottom of the 3D view."} />
               <InfoTip label="Turn while folding">On: the box turns around on the floor while it folds. Off: its bottom lies still and only the other panels move. The closed box looks the same either way.</InfoTip>
-            </div>}
+              </span>}
+              <span className="ml-auto flex items-center gap-1.5 text-xs">
+                Height above the floor
+                <Shift label="How far the box stands above the floor in the 3D view, in millimetres (negative = lower)" min={-MAX_LIFT_MM} max={MAX_LIFT_MM} value={fold.lift ?? 0} onChange={(mm) => onChange(setLift(fold, mm))} />
+                <InfoTip label="Height above the floor">Moves the whole box up or down in the 3D view, in every 3D view of this template. 0 = it rests on the floor (small flaps that stick out below are not counted). Use a negative number to sink it.</InfoTip>
+              </span>
+            </div>
             {geo.geo ? <SceneTools viewRef={view} keepViewByDefault /> : null}
           </div>
         </div>

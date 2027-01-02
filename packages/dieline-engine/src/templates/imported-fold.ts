@@ -164,6 +164,8 @@ export interface FoldSetup {
   readonly groundId?: string;
   /** The panel that faces the viewer in 3D when the box is closed (its front). Absent = automatic. */
   readonly frontId?: string;
+  /** How far (mm) the box stands above the floor in 3D (negative = lower). Absent = it rests on the floor. */
+  readonly lift?: number;
   /**
    * Whether the box may turn about the vertical while it folds, when its ground panel is not the base. false = the ground
    * panel lies still, the way it lies in the closed box. Absent = true.
@@ -179,6 +181,8 @@ export const PLACEMENT_MODES = ["closed", "open", "beside", "inside", "auto"] as
 export const PLACEMENT_SIDES = ["right", "left", "front", "back"] as const;
 /** Largest distance or shift (mm) accepted for a part. */
 export const MAX_PART_SHIFT_MM = 5000;
+/** How far the whole box can be moved up or down from the floor, in mm. */
+export const MAX_LIFT_MM = 1000;
 
 /** One fold line of a ring of panels: its two end points (mm, sheet frame) and the two panels it joins. */
 export interface FoldRingLine {
@@ -294,6 +298,7 @@ export function validateFoldSetup(setup: FoldSetup): string[] {
   if (!byId.has(setup.rootId)) problems.push(`The root panel "${setup.rootId}" does not exist.`);
   if (setup.groundId !== undefined && !byId.has(setup.groundId)) problems.push(`The ground panel "${setup.groundId}" does not exist.`);
   if (setup.frontId !== undefined && !byId.has(setup.frontId)) problems.push(`The front panel "${setup.frontId}" does not exist.`);
+  if (setup.lift !== undefined && !(Number.isFinite(setup.lift) && Math.abs(setup.lift) <= MAX_LIFT_MM)) problems.push(`The height of the box above the floor must be within ${MAX_LIFT_MM} mm.`);
 
   for (const p of panels) {
     const poly = p.polygon ?? [];

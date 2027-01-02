@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type FoldSetup, validateFoldSetup } from "@packaging/dieline-engine";
-import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setMainName, setStepAngle, setStepNumber, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
+import { applyFoldSequence, applyFoldSteps, compactOrders, depthOf, linesKey, makeBase, makeMain, moveHinge, pieceMap, pieceNameOf, pieceOf, rootAt, rootsOf, setFront, setGround, setLift, setMainName, setStepAngle, setStepNumber, setTurnWhileFolding, shiftSteps, sortedFolds, sortedHinges, stepCount, stepsOf, updateHinge, updatePanel, updatePartMeta } from "./fold-edit";
 
 const sq = [0, 0, 10, 0, 10, 10, 0, 10];
 const setup: FoldSetup = {
@@ -423,5 +423,16 @@ describe("shiftSteps", () => {
     expect(shiftSteps(low, 0, -1)).toBe(low);
     const high = sheet([1, 2, 100]);
     expect(shiftSteps(high, 0, 1)).toBe(high);
+  });
+});
+
+describe("setLift", () => {
+  it("stores the height above the floor, keeps it within its limits, and drops it at 0", () => {
+    expect(setLift(setup, 25).lift).toBe(25);
+    expect(setLift(setup, -40).lift).toBe(-40);
+    expect(setLift(setup, 99999).lift).toBe(1000);
+    expect("lift" in setLift(setLift(setup, 25), 0)).toBe(false);
+    expect(validateFoldSetup(setLift(setup, 25))).toEqual([]);
+    expect(validateFoldSetup({ ...setup, lift: 5000 }).length).toBeGreaterThan(0);
   });
 });
